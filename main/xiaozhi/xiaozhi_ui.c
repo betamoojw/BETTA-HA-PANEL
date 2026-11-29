@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723
+ * Copyright (c) 2026 BetaMoojw
  * The view owns its timer and drawing. Audio workers only publish snapshots.
  */
 /** @file

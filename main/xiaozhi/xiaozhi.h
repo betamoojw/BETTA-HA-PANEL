@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723
+ * Copyright (c) 2026 BetaMoojw
  */
 /** @file
  * @brief Assistant lifecycle, commands and status shared with HTTP and LVGL.

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
+/* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 BetaMoojw */
 /** @file
  * @brief Windowed FFT and band aggregation for assistant audio visualization.
  */

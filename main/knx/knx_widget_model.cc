@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-FNCL-1.1
-// Copyright (c) 2026 andre68723
+// Copyright (c) 2026 BetaMoojw
 
 /** @file
  * @brief Translate KNX feedback and commands for the existing widget models.

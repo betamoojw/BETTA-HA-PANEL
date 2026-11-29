@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723
+ * Copyright (c) 2026 BetaMoojw
  * Protocol reference: kruzio1985/BETTA-HA-PANEL-10-Guiton-JC8012P4A1C,
  * commit 7668ebe60ed736c838e0ea5b565a5e77df0b0b2f, main/xiaozhi/ (Cpt_Kirk,
  * ForgeUI-derived implementation). Reimplemented with a single session owner.

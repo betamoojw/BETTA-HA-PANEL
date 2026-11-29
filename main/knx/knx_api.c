@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723 */
+ * Copyright (c) 2026 BetaMoojw */
 
 /** @file
  * @brief Guarded HTTP routes for KNX commissioning, status and queued commands.

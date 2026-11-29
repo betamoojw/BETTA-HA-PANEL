@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723
+ * Copyright (c) 2026 BetaMoojw
  */
 /** @file
  * @brief Validate and persist the pinned custom wake model.

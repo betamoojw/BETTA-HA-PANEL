@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723
+ * Copyright (c) 2026 BetaMoojw
  *
  * Tool names and audience semantics follow betamoojw/xiaozhi-esp32
  * c435f99a88066029ec2dbd2d758c8cc9d051565b. This is an ESP-IDF C

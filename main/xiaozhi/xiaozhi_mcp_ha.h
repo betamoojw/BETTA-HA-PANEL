@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723
+ * Copyright (c) 2026 BetaMoojw
  */
 /** @file
  * @brief Assistant tool entry point for layout-scoped Home Assistant requests.

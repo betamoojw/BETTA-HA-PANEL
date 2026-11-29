@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
+/* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 BetaMoojw
  * Device AEC follows betamoojw/xiaozhi-esp32 (a73e9a7e), using the pinned
  * ESP-SR direct full-duplex AEC API instead of its combined AFE/WakeNet graph.
  */

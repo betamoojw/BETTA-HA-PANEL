@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
- * Copyright (c) 2026 andre68723
+ * Copyright (c) 2026 BetaMoojw
  * LCD-X ES8311 output / ES7210 input; pins come from the vendor BSP.
  * TDM routing follows BoxAudioCodec in betamoojw/xiaozhi-esp32 a73e9a7e.
  */

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
+/* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 BetaMoojw
  * WakeNet lifecycle follows EspWakeWord in betamoojw/xiaozhi-esp32 feat/knx_ip.
  * Models and inference are supplied by the pinned Espressif ESP-SR dependency.
  */

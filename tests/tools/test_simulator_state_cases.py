@@ -327,7 +327,9 @@ class CheckRunnerTest(unittest.TestCase):
         self.assertEqual(self.run_check(["--quick"], ci=True).returncode, 2)
         builds = self.run_check(["--build", "--list"])
         self.assertEqual(builds.returncode, 0)
-        self.assertEqual(sum(line.startswith("build ") for line in builds.stdout.splitlines()), 5)
+        targets = [line.partition(" <- ")[0].removeprefix("build ")
+                   for line in builds.stdout.splitlines() if line.startswith("build ")]
+        self.assertCountEqual(targets, ["panel4", "panel86-v1", "panel86-v3", "panel10", "paneljc", "paneljc-v2", "tab5"])
         docs = self.run_check(["--group", "docs", "--list"])
         self.assertIn("documentation build", docs.stdout)
         self.assertNotIn("tooling tests", docs.stdout)

@@ -123,3 +123,54 @@ point-by-point comparison. Physical KNX actuator traffic was outside this test.
 
 The serial log, power observations, browser requests and paginated API
 readbacks are archived in `.local/validation/panel10-knx-4a662b7-com24-20261128/`.
+
+## Panel10 registry verification on COM24, November 29, 2026
+
+The Waveshare 10.1-inch LCD-X ran commit `29ba6c0`, built on Windows with
+ESP-IDF 6.1.1 at **10:47:09** (UTC+8). The operator confirmed the panel's
+new address, `192.168.71.134`. Before flashing, both the editor export and
+the running registry already contained the 302 objects in
+`tests/knx/knxConfig.json`. The operator selected this day's registry as
+the final configuration. The 76-object registry belonged to the November 28 run.
+
+The mounted LittleFS backup matched the pre-flash layout and registry.
+Only the active `ota_0` application at `0x20000` was written. The
+6,815,744-byte serial readback matched the 6,731,584-byte image and the
+original 84,160-byte tail. The inactive slot and protected regions matched
+their pre-write checksums before reset.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Panel10 application | `170ae85430102d114767ce07f1ff60e56d5519186de9f7b25be3e232a1c95dba` |
+| Full `ota_0` readback | `a4a4d42d095c43228d8876eeecb389d079db51b932be884158e10b043d6db9fe` |
+
+Boot 282 reported source `29ba6c05`, valid `ota_0` and idle OTA. In the
+panel-hosted editor, importing the repository file produced an unsaved draft.
+Saving returned HTTP 200. **Reload saved** and a newly opened editor both
+showed 302 objects. All 16 runtime API pages matched the file's object IDs,
+names, group addresses, DPT strings and read/write permissions in order.
+
+The operator confirmed at least 10 seconds without power. From the first
+poll that saw both connections down, COM24 returned after 14.527 seconds
+and HTTP after 28.938 seconds. Boot 283 reported a power-on reset, the same
+source and build time, valid `ota_0` and idle OTA. These readings confirmed
+that the panel had not rolled back. The startup log recorded
+`knx: Configuration: valid, objects=302, enabled=1`. A fresh editor showed
+302 objects and the 16 API pages again matched the fixture. Both the saved
+JSON and running registry retained `DPT-7.010` at `11/7/21` and
+`DPT-20.1000` at `11/7/93`.
+
+The import was the editor's only registry write. The pre-flash, saved,
+cold-boot and final registry readbacks were byte-identical (SHA-256
+`262606f22935ffda3fb95b9fc921a9391aaf2d5c5164b1431394301bb8956939`).
+The 10-page, 61-widget layout also matched byte for byte, including the
+**Light Angle** and **Power history** bindings. The backup contained no
+local graph samples for point-by-point comparison. The browser timed out
+after 75 seconds waiting for the final backup download. A fresh export
+succeeded and matched the pre-flash
+export except for its creation time. After sign-out, a layout request
+returned HTTP 401. This run covered registry persistence and editor reload;
+physical KNX actuator traffic was outside its scope.
+
+The build, backups, serial capture, browser requests and device readbacks
+are archived in `.local/validation/panel10-knx-29ba6c0-com24-20261129/`.

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
+import hashlib
 import struct
 import sys
 import random
@@ -104,6 +105,23 @@ class WakeModelTests(unittest.TestCase):
         with mock.patch('prepare_custom_wake_model.packed_resource', return_value=b'wrong model'):
             with self.assertRaisesRegex(ValueError, 'differs from the pinned resource'):
                 verified_resource()
+
+    def test_aligned_pins_check_size_and_digest_independently(self):
+        raw = b'fixture'
+        digest = hashlib.sha256(raw).hexdigest()
+        for space in (' ', '   ', '\t'):
+            for size, sha, valid in ((len(raw), digest, True), (0, digest, False),
+                                     (len(raw), 'f' * 64, False)):
+                header = (f'#define XIAOZHI_CUSTOM_BYTES{space}{size}U\n'
+                          f'#define XIAOZHI_CUSTOM_SHA256{space}"{sha}"\n')
+                with self.subTest(space=space, size=size, sha=sha), \
+                     mock.patch.object(Path, 'read_text', return_value=header), \
+                     mock.patch('prepare_custom_wake_model.packed_resource', return_value=raw):
+                    if valid:
+                        self.assertEqual(verified_resource(), (raw, {'sha256': digest, 'bytes': len(raw)}))
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'differs from the pinned resource'):
+                            verified_resource()
 
     @unittest.skipUnless(SOURCE.is_dir(), 'Pinned ESP-SR model is checked after the panel10 dependencies are fetched')
     def test_installed_pinned_resource(self):

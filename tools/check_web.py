@@ -233,13 +233,25 @@ def check_markdown_links():
                     fail(f"{name} line {n}: link to {target!r} does not exist")
 
 
+C_STRING_LITERAL = r'"(?:[^"\\]|\\.)*"'
+
+
+def firmware_translation_table(text, table):
+    match = re.search(rf'\bstatic\s+const\s+char\s*\*\s*{table}\s*=\s*'
+                      rf'(?P<strings>(?:{C_STRING_LITERAL}\s*)+);', text)
+    if match is None:
+        raise ValueError(f"Missing string initializer for {table}")
+    return match
+
+
 def check_firmware_i18n():
     text = (ROOT / "main" / "settings" / "i18n_store.c").read_text(encoding="utf-8")
     # I18N_BUILTIN_DE writes real German (umlauts, ß) since it is real German either way -- the
     # ASCII substitutes ("verfuegbar" for "verfügbar") only ever existed to dodge this rule, at
     # the cost of every accented word looking broken. EN still holds to plain ASCII.
-    de_first_line = text[: text.index('static const char *I18N_BUILTIN_DE =')].count("\n") + 1
-    de_last_line = text[: text.index('static const char *I18N_BUILTIN_EN =')].count("\n")
+    de = firmware_translation_table(text, "I18N_BUILTIN_DE")
+    de_first_line = text.count("\n", 0, de.start()) + 1
+    de_last_line = text.count("\n", 0, de.end()) + 1
     # "°" (heating/climate temperature format strings): a degree sign has no reasonable ASCII
     # spelling to substitute the way an umlaut does, so it stays even where the rest doesn't.
     allowed = "°"
@@ -253,9 +265,8 @@ def check_firmware_i18n():
 
 def firmware_translation_values(text, table):
     """Decode the C strings separately, then check the actual JSON including duplicate members."""
-    start = text.index(f"static const char *{table} =")
-    end = text.index("\n\n", start)
-    parts = re.findall(r'^\s*("(?:[^"\\]|\\.)*")\s*;?\s*$', text[start:end], re.M)
+    initializer = firmware_translation_table(text, table).group("strings")
+    parts = re.findall(C_STRING_LITERAL, initializer)
     def unique_object(pairs):
         result = {}
         for key, value in pairs:

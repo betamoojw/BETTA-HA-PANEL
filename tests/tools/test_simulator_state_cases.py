@@ -150,6 +150,18 @@ class SharedCatalogueTest(unittest.TestCase):
 
 
 class CheckerFailuresTest(unittest.TestCase):
+    def test_firmware_translation_initializer_survives_formatting(self):
+        import check_web
+        # Adjacent C strings include a semicolon in the value. A second table
+        # immediately follows the first one without a separating blank line.
+        strings = json.dumps('{"lvgl":{') + '\n' + json.dumps('"key":"A;B"}}')
+        for gap in ('', ' ', '\n    '):
+            with self.subTest(gap=gap):
+                text = f'static const char *{gap}I18N_BUILTIN_EN ={gap}{strings};\n'
+                text += 'static const char *other = "ignored";'
+                self.assertEqual(check_web.firmware_translation_values(text, "I18N_BUILTIN_EN"),
+                                 {"key": "A;B"})
+
     def test_shared_clock_preserves_explicit_real_mode(self):
         from generate_simulator_gallery import use_fixed_clock, FIXED_TZ
         try:

@@ -26,10 +26,16 @@ def packed_resource(source=None):
             payload += data; offset += len(data)
     return header + payload
 
+def pinned_macro(header, name, literal):
+    matches = re.findall(rf'^[ \t]*#[ \t]*define[ \t]+{name}[ \t]+{literal}[ \t]*$', header, re.M)
+    if len(matches) != 1:
+        raise ValueError(f'Expected one valid definition of {name}')
+    return matches[0]
+
 def verified_resource():
-    header = (ROOT / 'main/xiaozhi/xiaozhi_custom_resource.h').read_text()
-    expected = re.search(r'XIAOZHI_CUSTOM_SHA256 "([a-f0-9]{64})"', header)[1]
-    size = int(re.search(r'XIAOZHI_CUSTOM_BYTES (\d+)U', header)[1])
+    header = (ROOT / 'main/xiaozhi/xiaozhi_custom_resource.h').read_text(encoding='utf-8')
+    expected = pinned_macro(header, 'XIAOZHI_CUSTOM_SHA256', r'"([a-f0-9]{64})"')
+    size = int(pinned_macro(header, 'XIAOZHI_CUSTOM_BYTES', r'([0-9]+)U'))
     raw = packed_resource()
     if len(raw) != size or hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError('Installed ESP-SR model differs from the pinned resource')

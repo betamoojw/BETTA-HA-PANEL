@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723; adapted from cptkirki/BETTA-HA-PANEL 3dc138a.
+ * Modified 2026 by BetaMoojw; adapted from cptkirki/BETTA-HA-PANEL 3dc138a.
  */
 /** @file
  * @brief Optional IP101 Ethernet lifecycle and link/IP readiness tracking.
@@ -12,6 +13,9 @@
 #include "sdkconfig.h"
 
 #if CONFIG_APP_ETHERNET_IP101
+#  if CONFIG_APP_PANEL_86_ETH_2RO
+#    include "net/net_mgr.h"
+#  endif
 #  include "esp_eth.h"
 #  include "esp_eth_mac_esp.h"
 #  include "esp_eth_netif_glue.h"
@@ -65,6 +69,13 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     {
         xEventGroupClearBits(s_events, ETH_IP_BIT);
     }
+    else
+    {
+        return;
+    }
+#  if CONFIG_APP_PANEL_86_ETH_2RO
+    net_mgr_sync_default_route();
+#  endif
 }
 
 esp_err_t eth_mgr_init(void)
@@ -84,7 +95,7 @@ esp_err_t eth_mgr_init(void)
     esp_event_handler_instance_t eth_handler = NULL, ip_handler = NULL;
     eth_mac_config_t mac_cfg = ETH_MAC_DEFAULT_CONFIG();
     eth_esp32_emac_config_t emac = ETH_ESP32_EMAC_DEFAULT_CONFIG();
-    /* LCD-X expansion wiring: RMII RX 28/29/30, TX 34/35/49,
+    /* ETH-2RO and the optional LCD-X module: RMII RX 28/29/30, TX 34/35/49,
      * MDC 31, MDIO 52, external 50 MHz clock 50, PHY reset 51. */
     eth_phy_config_t phy_cfg = ETH_PHY_DEFAULT_CONFIG();
     phy_cfg.phy_addr = 1;
@@ -103,7 +114,7 @@ esp_err_t eth_mgr_init(void)
         goto fail;
     }
     esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_ETH();
-    base.route_prio = 200; /* Wi-Fi STA is 100; do not pin the default netif. */
+    base.route_prio = 200; /* Wi-Fi STA is 100. */
     esp_netif_config_t netif_cfg = {.base = &base, .stack = ESP_NETIF_NETSTACK_DEFAULT_ETH};
     s_netif = esp_netif_new(&netif_cfg);
     err = ESP_ERR_NO_MEM;

@@ -31,6 +31,19 @@ bool net_mgr_is_connected(void)
     return net_mgr_active_netif() != NULL;
 }
 
+#if CONFIG_APP_PANEL_86_ETH_2RO
+void net_mgr_sync_default_route(void)
+{
+    /* IDF's priority scan also considers an interface that is up without an IPv4
+     * lease. Keep sockets on the same usable interface we report to the editor. */
+    esp_netif_t *active = net_mgr_active_netif();
+    if (active && active != esp_netif_get_default_netif())
+    {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_set_default_netif(active));
+    }
+}
+#endif
+
 bool net_mgr_connection_changed(net_mgr_snapshot_t *previous)
 {
     esp_netif_t *active = net_mgr_active_netif();

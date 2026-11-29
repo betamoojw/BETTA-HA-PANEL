@@ -22,8 +22,9 @@ const char *update_check_variant_for_project(const char *project_name)
         const char *project;
         const char *variant;
     } k_variants[] = {
-        {"betta-ha-panel", "panel4"},     {"betta-ha-panel-s3", "panels3"}, {"betta-ha-panel-10.1", "panel10"},
-        {"betta-ha-panel-jc", "paneljc"}, {"betta-ha-panel-tab5", "tab5"},  {"betta-ha-panel-jc-v2", "paneljc-v2"},
+        {"betta-ha-panel", "panel4"},           {"betta-ha-panel-s3", "panels3"},       {"betta-ha-panel-10.1", "panel10"},
+        {"betta-ha-panel-jc", "paneljc"},       {"betta-ha-panel-tab5", "tab5"},        {"betta-ha-panel-jc-v2", "paneljc-v2"},
+        {"betta-ha-panel-86-v1", "panel86-v1"}, {"betta-ha-panel-86-v3", "panel86-v3"},
     };
 
     if (project_name == NULL)

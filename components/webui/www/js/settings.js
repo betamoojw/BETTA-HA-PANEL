@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+ * Modified 2026 by BetaMoojw
  *
  * Settings pages: Wi-Fi, OTA, device status, alerts, backup, security, saving
  *
@@ -2015,6 +2016,8 @@ function renderBuildTime() {
 // paneljc panel revision detail) is the tooltip.
 const BOARD_SHORT_LABELS = {
   "betta-ha-panel": "4\" (Waveshare)",
+  "betta-ha-panel-86-v1": "4\" (ETH-2RO v1.x)",
+  "betta-ha-panel-86-v3": "4\" (ETH-2RO v3.x)",
   "betta-ha-panel-10.1": "10.1\" (panel10)",
   "betta-ha-panel-jc": "10.1\" (JC8012P4A1)",
   "betta-ha-panel-jc-v2": "10.1\" (JC8012P4A1 V2)",
@@ -2022,6 +2025,18 @@ const BOARD_SHORT_LABELS = {
 };
 
 function renderBoardLabel() {
+  const io = document.getElementById("panel86Io");
+  if (io) {
+    io.hidden = !/^betta-ha-panel-86-v[13]$/.test(editor.appProject) || !userIsAdmin();
+    io.ontoggle = async () => {
+      if (!io.open || io.hidden) return;
+      const form = io.querySelector(".form");
+      try {
+        const { openBoardIo } = await import("/board/panel86.js");
+        if (io.open && !io.hidden) await openBoardIo(form, editor.i18nLanguage);
+      } catch (error) { form.textContent = error.message; }
+    };
+  }
   if (!el.boardLabel) return;
   const short = BOARD_SHORT_LABELS[editor.appProject] || "";
   if (el.boardLabelValue) el.boardLabelValue.textContent = short;

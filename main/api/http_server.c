@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+ * Modified 2026 by BetaMoojw
  */
 /** @file
  * @brief HTTP server lifecycle and embedded editor asset delivery.
@@ -59,7 +60,15 @@ static esp_err_t asset_get_handler_impl(httpd_req_t *req)
     {
         return httpd_resp_send_404(req);
     }
-    return send_embedded(req, asset->start, asset->end, asset->content_type, strcmp(asset->content_type, "text/html") != 0);
+    bool cache = strcmp(asset->content_type, "text/html") != 0;
+#if CONFIG_APP_PANEL_86_ETH_2RO
+    /* The optional hardware controls module has a stable URL across upgrades. */
+    if (strcmp(asset->uri, "/board/panel86.js") == 0)
+    {
+        cache = false;
+    }
+#endif
+    return send_embedded(req, asset->start, asset->end, asset->content_type, cache);
 }
 
 static esp_err_t favicon_get_handler_impl(httpd_req_t *req)
@@ -102,6 +111,9 @@ esp_err_t http_server_start(void)
     }
     cfg.task_priority = http_task_prio;
     cfg.max_uri_handlers = 92;
+#if CONFIG_APP_PANEL_86_ETH_2RO
+    cfg.max_uri_handlers += 4; /* Controls module, status, relay output and RS485. */
+#endif
     cfg.max_open_sockets = http_socket_client_budget(CONFIG_LWIP_MAX_SOCKETS);
     if (cfg.max_open_sockets < 4)
         return ESP_ERR_INVALID_STATE;

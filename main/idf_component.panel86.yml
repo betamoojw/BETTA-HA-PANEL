@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 BetaMoojw
+# LCD-4B display/touch and hosted Wi-Fi, plus the bottom board's Ethernet PHY.
+dependencies:
+  idf: ">=6.1.1"
+  esp_knx_ip:
+    git: https://github.com/betamoojw/esp32_knx_ip.git
+    path: components/esp_knx_ip
+    version: 19059496b9c8230cf7473f6b729d2176350d1eb6
+  waveshare/esp32_p4_wifi6_touch_lcd_4b:
+    version: "3.0.1"
+    override_path: "../third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b"
+  espressif/ip101: "1.1.0"
+  espressif/esp_wifi_remote: "1.6.5"
+  espressif/esp_hosted: "3.1.0"
+  espressif/esp_lvgl_adapter: "0.7.9"
+  espressif/esp_codec_dev: "1.6.2"
+  espressif/esp_lcd_touch: "1.2.1"
+  espressif/esp_lcd_touch_gt911: "1.2.1"
+  lvgl/lvgl: "9.6.0~1"
+  joltwallet/littlefs: "1.23.1"
+  espressif/esp_websocket_client: "1.8.0"
+  espressif/mqtt: "1.1.0"
+  espressif/cjson: "1.7.19~2"
+  espressif/usb: "*"

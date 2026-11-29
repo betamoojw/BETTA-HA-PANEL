@@ -5,15 +5,21 @@
  * @brief Operational IPv4 route selection, independent of provisioning Wi-Fi.
  */
 #pragma once
+#include "cJSON.h"
+#include "esp_err.h"
+#include "esp_netif.h"
+#include "sdkconfig.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "esp_err.h"
-#include "esp_netif.h"
-#include "cJSON.h"
 
 /** @return Borrowed interface with a usable IPv4 address, preferring Ethernet, or NULL. */
 esp_netif_t *net_mgr_active_netif(void);
+
+#if CONFIG_APP_PANEL_86_ETH_2RO
+/** @brief Apply the usable upstream route to lwIP after an ETH-2RO link or lease change. */
+void net_mgr_sync_default_route(void);
+#endif
 
 /** @brief Caller-owned snapshot of the selected interface and IPv4 address. */
 typedef struct

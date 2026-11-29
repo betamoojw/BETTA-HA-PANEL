@@ -18,6 +18,28 @@
             }
         },
         {
+            "name": "panel86-v1",
+            "displayName": "Waveshare ETH-2RO (ESP32-P4 v1.x)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/panel86-v1",
+            "cacheVariables": {
+                "IDF_TARGET": "esp32p4",
+                "SDKCONFIG_DEFAULTS": "config/sdkconfig.defaults;config/sdkconfig.defaults.panel4;config/sdkconfig.defaults.panel86.v1",
+                "SDKCONFIG": "${sourceDir}/build/panel86-v1/sdkconfig"
+            }
+        },
+        {
+            "name": "panel86-v3",
+            "displayName": "Waveshare ETH-2RO (ESP32-P4 v3.x)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/panel86-v3",
+            "cacheVariables": {
+                "IDF_TARGET": "esp32p4",
+                "SDKCONFIG_DEFAULTS": "config/sdkconfig.defaults;config/sdkconfig.defaults.panel4;config/sdkconfig.defaults.panel86.v3",
+                "SDKCONFIG": "${sourceDir}/build/panel86-v3/sdkconfig"
+            }
+        },
+        {
             "name": "panel10",
             "displayName": "Panel 10.1\" 1280x800 (betta large)",
             "description": "Build for the 10.1-inch 1280x800 MIPI-DSI panel.",

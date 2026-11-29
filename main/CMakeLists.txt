@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1
 # Copyright (c) 2026 Cpt_Kirk
 # Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+# Modified 2026 by BetaMoojw
 
 # ESP-IDF 6.0 removed the built-in "json" (cJSON) component in favor of the
 # "espressif/cjson" managed component; the registered component name changed
@@ -46,6 +47,10 @@ else()
     )
 endif()
 
+if(CONFIG_APP_PANEL_86_ETH_2RO)
+    list(APPEND PANEL_DRIVER_SRCS "drivers/panel86_io.c" "api/api_panel86_io.c")
+endif()
+
 # Report exactly which managed-component versions the build system actually
 # resolved (not just what the manifest requested) via /api/version - useful
 # for support/diagnostics, e.g. confirming an ESP-IDF 6.x migration picked up
@@ -60,8 +65,8 @@ elseif(CONFIG_APP_PANEL_VARIANT_10INCH_JC)
     set(APP_DEPENDENCIES_LOCK "${CMAKE_SOURCE_DIR}/dependencies.lock.paneljc")
 elseif(CONFIG_APP_PANEL_VARIANT_TAB5_1280)
     set(APP_DEPENDENCIES_LOCK "${CMAKE_SOURCE_DIR}/dependencies.lock.tab5")
-elseif(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
-    set(APP_DEPENDENCIES_LOCK "${CMAKE_SOURCE_DIR}/dependencies.lock.panel10")
+elseif(CONFIG_APP_PANEL_86_ETH_2RO)
+    set(APP_DEPENDENCIES_LOCK "${CMAKE_SOURCE_DIR}/dependencies.lock.panel86")
 else()
     set(APP_DEPENDENCIES_LOCK "${CMAKE_SOURCE_DIR}/dependencies.lock")
 endif()
@@ -522,6 +527,9 @@ idf_component_register(
 )
 
 # Hardware accelerators exist only on P4; S3 uses RGB and software JPEG.
+if(CONFIG_APP_PANEL_86_ETH_2RO)
+    idf_component_optional_requires(PRIVATE esp_driver_uart)
+endif()
 if(IDF_TARGET STREQUAL "esp32p4")
     idf_component_optional_requires(PRIVATE esp_driver_ppa esp_driver_jpeg esp_eth ip101)
 endif()

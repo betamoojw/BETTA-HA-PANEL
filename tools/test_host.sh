@@ -12,6 +12,9 @@ cjson="managed_components/espressif__cjson/cJSON"
 case "$variant" in
   panels3) variant_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1) ;;
   panel4) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1) ;;
+  panel86-v1|panel86-v3)
+    variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1 -DCONFIG_APP_PANEL_86_ETH_2RO=1 -DCONFIG_APP_ETHERNET_IP101=1)
+    if [[ "$variant" == panel86-v1 ]]; then variant_flags+=(-DCONFIG_ESP32P4_SELECTS_REV_LESS_V3=1); fi ;;
   tab5) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_TAB5_1280=1) ;;
   panel10) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_10INCH_1280=1) ;;
   paneljc) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_10INCH_JC=1 -DCONFIG_APP_PANELJC_PANEL_V2=0) ;;
@@ -121,6 +124,10 @@ cc -std=c11 -Wall -Wextra -Werror -Wno-sign-compare -I tests/host/xiaozhi_api_st
   -I main "${cjson_flags[@]}" tests/host/test_xiaozhi_api.c main/xiaozhi/xiaozhi_api.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_xiaozhi_api"
 "$out/test_xiaozhi_api"
+cc -std=c11 -Wall -Wextra -Werror -I tests/host/panel86_stubs -I tests/host/xiaozhi_api_stubs -I tests/host/stubs \
+  -I main "${cjson_flags[@]}" tests/host/test_panel86_io.c main/drivers/panel86_io.c main/api/api_panel86_io.c \
+  "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_panel86_io"
+"$out/test_panel86_io"
 # The wake wrapper uses ESP-SR's public types with mocked inference/audio.
 # Run when the panel10 dependency has been fetched; no firmware or device needed.
 sr="managed_components/espressif__esp-sr"

@@ -22,6 +22,7 @@ nav = [
     { "Choose your display" = "choose-display.md" },
     { "Display guides" = [
       { 'Waveshare 4-inch panel' = "hardware/panel4.md" },
+      { 'Waveshare ETH-2RO' = "hardware/panel86.md" },
       { 'M5Stack Tab5' = "hardware/tab5.md" },
       { 'Waveshare 10.1-inch panel' = "hardware/panel10.md" },
       { 'Guition JC8012P4A1' = "hardware/paneljc.md" },

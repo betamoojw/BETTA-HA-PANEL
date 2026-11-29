@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+ * Modified 2026 by BetaMoojw
  */
 /** @file
  * @brief Central registration of panel HTTP routes and their request guards.
@@ -9,6 +10,9 @@
  * methods aligned with the authorization policy when adding or moving a route.
  */
 #include "api/api_routes.h"
+#if CONFIG_APP_PANEL_86_ETH_2RO
+#  include "api/api_panel86_io.h"
+#endif
 #include "api/api_camera_local.h"
 #include "xiaozhi/xiaozhi.h"
 #include "knx/knx.h"
@@ -563,5 +567,8 @@ esp_err_t api_routes_register(httpd_handle_t server)
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(server, &post_notifications), "api_routes", "POST /api/notifications");
 
     ESP_RETURN_ON_ERROR(api_license_register(server), "api_routes", "register license management");
+#if CONFIG_APP_PANEL_86_ETH_2RO
+    ESP_RETURN_ON_ERROR(api_panel86_io_register(server), "api_routes", "register ETH-2RO bottom board");
+#endif
     return api_camera_local_register(server);
 }

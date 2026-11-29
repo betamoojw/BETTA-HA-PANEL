@@ -27,6 +27,7 @@ The changes are listed in the [release notes]($site/release-notes.html); install
 | Variant | Hardware | Status |
 | --- | --- | --- |
 | \`panel4\` | Waveshare ESP32-P4-WIFI6-Touch-LCD-4B | maintainer device |
+| \`panel86-v1\` / \`panel86-v3\` | Waveshare ESP32-P4-86-Panel-ETH-2RO, P4 v1.x / v3.x respectively | compile-checked only |
 | \`paneljc\` | Guition JC8012P4A1 "V1" | maintainer device |
 | \`tab5\` | M5Stack Tab5 | maintainer device |
 | \`panel10\` | Waveshare 10.1-inch | **compile-checked only, testers wanted** |

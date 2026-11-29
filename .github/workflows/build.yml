@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [panel4, panel10, paneljc, paneljc-v2, tab5]
+        variant: [panel4, panel86-v1, panel86-v3, panel10, paneljc, paneljc-v2, tab5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:

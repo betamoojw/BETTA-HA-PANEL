@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
 <img src="docs/img/brand/BETTA-OS.jpg" alt="BETTA OS logo" width="72" />
 
 # BETTA HA Panel
@@ -53,13 +54,14 @@ The [feature guide](docs/features.md), [widget library](docs/widgets/README.md) 
 | Variant | Device | Screen | Fork verification |
 | --- | --- | --- | --- |
 | `panel4` | Waveshare ESP32-P4-WIFI6-Touch-LCD-4B, 4-inch | 720 × 720 | Runs on hardware |
+| `panel86-v1` / `panel86-v3` | [Waveshare ESP32-P4-86-Panel-ETH-2RO](docs/hardware/panel86.md), 4-inch | 720 × 720 | Compile checked for P4 v1.x and v3.x |
 | `panels3` | [Guition ESP32-S3-4848S040](docs/hardware/panels3.md), 4-inch | 480 × 480 | Build/simulator, physical display/touch and LAN editor/API checked; OTA trial pending |
 | `tab5` | **M5Stack Tab5**, 5-inch | 1280 × 720 / 720 × 1280, automatic rotation | ST7121/v1.3 device trial on 2026-10-05 |
 | `panel10` | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 | 1280 × 800 | LCD-X v3.2 display/touch, LAN and basic camera automation trial passed; expanded camera output trial pending |
 | `paneljc` | Guition JC8012P4A1, 10.1-inch, original/V1 panel | 1280 × 800 | Runs on hardware |
 | `paneljc-v2` | Guition JC8012P4A1, 10.1-inch, V2 panel | 1280 × 800 | Compile checked |
 
-All five variants share the dashboard engine and web editor. Choose the build for
+These variants share the dashboard engine and web editor. Choose the build for
 your exact display device and panel revision. Ports, memory limits, revision identification
 and Tab5's pending hardware checks are in [the hardware guide](docs/choose-display.md).
 

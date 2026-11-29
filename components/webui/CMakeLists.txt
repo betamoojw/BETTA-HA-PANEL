@@ -133,6 +133,9 @@ set(WEBUI_GEN_CSS "${WEBUI_GEN_DIR}/${WEBUI_CSS_NAME}")
 
 set(WEBUI_ASSETS index.html "${WEBUI_CSS_NAME}" "${WEBUI_JS_NAME}")
 list(APPEND WEBUI_ASSETS "img/doorbell-example.png")
+if(CONFIG_APP_PANEL_86_ETH_2RO)
+    list(APPEND WEBUI_ASSETS "board/panel86.js")
+endif()
 
 set(_assets_decl "")
 set(_assets_table "")
@@ -202,7 +205,9 @@ add_custom_command(
 
 foreach(asset ${WEBUI_ASSETS})
     set(asset_src "${WEBUI_GEN_DIR}/${asset}")
-    if(asset STREQUAL "img/doorbell-example.png")
+    if(asset STREQUAL "board/panel86.js")
+        set(asset_src "${CMAKE_CURRENT_LIST_DIR}/www/${asset}")
+    elseif(asset STREQUAL "img/doorbell-example.png")
         add_custom_command(
             OUTPUT "${asset_src}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${WEBUI_GEN_DIR}/img"

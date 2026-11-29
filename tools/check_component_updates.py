@@ -33,14 +33,16 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REGISTRY = "https://components.espressif.com/api/components/{ns}/{name}"
 
-# Each manifest has its own lock; JC V1/V2 share one manifest and dependency set.
+# Silicon/display revisions of a board can share one manifest and dependency set.
 VARIANTS = {
     "paneljc": ("dependencies.lock.paneljc", "main/idf_component.paneljc.yml"),
     "panel4": ("dependencies.lock", "main/idf_component.panel4.yml"),
+    "panel86-v1": ("dependencies.lock.panel86", "main/idf_component.panel86.yml"),
+    "panel86-v3": ("dependencies.lock.panel86", "main/idf_component.panel86.yml"),
     "panel10": ("dependencies.lock.panel10", "main/idf_component.panel10.yml"),
     "tab5": ("dependencies.lock.tab5", "main/idf_component.tab5.yml"),
 }
-DEFAULT_VARIANTS = ["paneljc", "panel4", "panel10", "tab5"]
+DEFAULT_VARIANTS = ["paneljc", "panel4", "panel86-v1", "panel10", "tab5"]
 
 # Components whose major version is followed on purpose (esp_hosted: the v2.x release line, and the ESP32-C6 firmware must match it):
 # newer majors are not offered for them.

@@ -81,7 +81,7 @@ scripts/build.sh panel4 -p <port> flash monitor       # exit the monitor with Ct
 scripts/package_release.sh <built-version> panel4     # factory and OTA files plus SHA256SUMS in release/out/<version>/
 ```
 
-Variants: `panel4`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`, `panels3`. `package_release.sh` checks the version the build
+Variants: `panel4`, `panel86-v1`, `panel86-v3`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`, `panels3`. `package_release.sh` checks the version the build
 reports (for example `v0.9.2-rc2`) and publishes nothing. `flash` writes bootloader, table and app separately, not a
 merged factory file; flash the factory file with the [USB procedure](../getting-started.md#2-flash-the-panel).
 
@@ -111,6 +111,47 @@ The option leaves the 32 MiB partition table and LCD/touch configuration intact.
 Qualification requires link/DHCP, unplug/replug, address change, Wi-Fi fallback,
 HA reconnection, OTA reachability and the network watchdog on the wired hardware.
 Host tests and the disabled-driver build do not establish those hardware results.
+
+## Waveshare ETH-2RO
+
+Use `scripts/build.sh panel86-v1 build` for P4 v1.x or `scripts/build.sh panel86-v3 build` for
+P4 v3.x. On Windows use `./scripts/build.ps1` with the same arguments. These presets share
+`dependencies.lock.panel86`, the 32 MiB P4 partition table and the LCD-4B defaults. They have
+separate build directories, silicon limits, PSRAM clocks, OTA project names and update assets.
+See the [board guide](../hardware/panel86.md) for the wiring, editor controls and hardware acceptance checks.
+
+The 2026-11-29 Windows builds used ESP-IDF 6.1.1 and the `dev` worktree based on `f5a91997`.
+Each OTA slot holds 6,815,744 bytes. The applications and bootloaders carry the same revision
+bounds as the Waveshare [v1.x profile](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/642bb78010b6a5782d3ee88fefcb08206391db9e/examples/factory/sdkconfig.defaults.rev1_3)
+and [v3.x profile](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/642bb78010b6a5782d3ee88fefcb08206391db9e/examples/factory/sdkconfig.defaults.rev3_x).
+All three generated partition tables were byte-identical.
+
+| Preset | Application bytes | Free bytes per OTA slot | Application SHA-256 prefix |
+| --- | ---: | ---: | --- |
+| `panel86-v1` | 6,473,280 | 342,464 | `125bcf8d0ac7` |
+| `panel86-v3` | 6,490,384 | 325,360 | `48985cc18378` |
+| `panel4` (control) | 6,385,568 | 430,176 | `dcd83fe5a62a` |
+
+The board-specific I/O handlers, IP101 driver and editor module were present in both ETH-2RO
+images and absent from the `panel4` build. All three retained the display, touch and Wi-Fi drivers.
+
+Host tests ran the production network event handlers with simulated leases. They covered a station
+address arriving during setup AP startup, Ethernet taking priority after DHCP, a lost Ethernet
+lease with the link still up, cable loss, and a stale Ethernet event. The dashboard started once
+despite a busy radio. A failed radio mode change preserved the setup AP for a retry, and a failed
+settings reload preserved the boot settings.
+
+The OTA regression fed split application headers to the production upload path. It checked both
+ends of each revision range, out-of-range chips, cross-board images (including `panel4` on the
+same silicon), and missing or invalid descriptors. Each rejection occurred before the first
+simulated flash operation. To include the three local BINs, set `PANEL86_IMAGE_DIR` to the build
+root and run `python tests/tools/test_panel86.py` with a host C compiler.
+
+The I/O regression checked both GPIO latches low before output enable, failed initialization
+and retry, independent channels, UART idle/busy, partial writes, bounded TX completion, RX and
+administrator access. The editor used simulated I/O in a local browser. Physical PSRAM stability,
+display and touch, link failover, relay contact levels during reset, RS485 with a peer and actual
+OTA boot/rollback remain open on both revisions.
 
 ## 32 MiB P4 preservation checks
 

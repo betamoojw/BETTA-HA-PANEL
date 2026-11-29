@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1
 # Copyright (c) 2026 Cpt_Kirk
 # Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+# Modified 2026 by BetaMoojw
 cmake_minimum_required(VERSION 3.16)
 
 set(BETTAOS_RELEASE_VERSION "v0.9.2")
@@ -16,7 +17,15 @@ set(_PV_SUFFIX "")
 set(_PROJECT_NAME "betta-ha-panel")
 set(_PANEL_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/main/idf_component.panel4.yml")
 foreach(_sdk ${SDKCONFIG_DEFAULTS})
-    if(_sdk MATCHES "panels3")
+    if(_sdk MATCHES "sdkconfig[.]defaults[.]panel86[.]v([13])$")
+        set(_PV_SUFFIX "-86-v${CMAKE_MATCH_1}")
+        if(CMAKE_MATCH_1 STREQUAL "1")
+            set(_PROJECT_NAME "betta-ha-panel-86-v1")
+        else()
+            set(_PROJECT_NAME "betta-ha-panel-86-v3")
+        endif()
+        set(_PANEL_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/main/idf_component.panel86.yml")
+    elseif(_sdk MATCHES "panels3")
         set(_PV_SUFFIX "-s3")
         set(_PROJECT_NAME "betta-ha-panel-s3")
         set(_PANEL_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/main/idf_component.panels3.yml")
@@ -64,7 +73,9 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 set(_DEFAULT_FONT lv_font_unscii_8)
 idf_build_set_property(COMPILE_DEFINITIONS "LV_FONT_DEFAULT=&${_DEFAULT_FONT}" APPEND)
 idf_build_set_property(COMPILE_DEFINITIONS "LV_FONT_CUSTOM_DECLARE=LV_FONT_DECLARE(${_DEFAULT_FONT})" APPEND)
-if(_PV_SUFFIX STREQUAL "-jc" OR _PV_SUFFIX STREQUAL "-jc-v2")
+if(_PV_SUFFIX MATCHES "^-86-v[13]$")
+    idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.panel86)
+elseif(_PV_SUFFIX STREQUAL "-jc" OR _PV_SUFFIX STREQUAL "-jc-v2")
     # V1 and V2 share the same manifest/dependency set - only the display
     # driver's init table differs, gated at compile time via Kconfig.
     idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.paneljc)
@@ -76,6 +87,21 @@ elseif(_PV_SUFFIX STREQUAL "-tab5")
     idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.tab5)
 endif()
 project(${_PROJECT_NAME})
+
+# A cached sdkconfig overrides defaults. Never label an image for a different
+# board or silicon family: the project name is also the OTA discriminator.
+if(_PV_SUFFIX MATCHES "^-86-v[13]$")
+    if(NOT CONFIG_APP_PANEL_86_ETH_2RO OR NOT CONFIG_APP_PANEL_VARIANT_4INCH_720 OR
+       NOT CONFIG_APP_ETHERNET_IP101 OR NOT CONFIG_SPIRAM_MODE_HEX OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB OR
+       (_PV_SUFFIX STREQUAL "-86-v1" AND NOT (CONFIG_ESP_REV_MIN_FULL EQUAL 100 AND
+           CONFIG_ESP_REV_MAX_FULL EQUAL 199 AND CONFIG_SPIRAM_SPEED_200M)) OR
+       (_PV_SUFFIX STREQUAL "-86-v3" AND NOT (CONFIG_ESP_REV_MIN_FULL EQUAL 300 AND
+           CONFIG_ESP_REV_MAX_FULL EQUAL 399 AND CONFIG_SPIRAM_SPEED_250M)))
+        message(FATAL_ERROR "ETH-2RO sdkconfig does not match ${_PROJECT_NAME}; use a fresh build directory")
+    endif()
+elseif(CONFIG_APP_PANEL_86_ETH_2RO)
+    message(FATAL_ERROR "ETH-2RO requires the panel86-v1 or panel86-v3 preset")
+endif()
 
 # tools/apply_component_patches.py re-applies the small edits this project needs in components fetched
 # into managed_components/ (a manifest change, or a build at a commit whose manifest differs from the

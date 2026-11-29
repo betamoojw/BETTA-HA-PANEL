@@ -5,7 +5,7 @@
 # Deletes build directories and old packaged releases to free disk space. Each firmware build directory takes about
 # 300-500 MB; scripts/build.sh recreates one from config/ in a few minutes.
 #
-#   scripts/clean.sh <variant>...     delete build/<variant> (panel4 panel10 paneljc paneljc-v2 tab5)
+#   scripts/clean.sh <variant>...     delete build/<variant>
 #   scripts/clean.sh --unowned        delete the variants that are only compile-checked here
 #                                   (panel10, paneljc-v2); keeps panel4 and paneljc
 #   scripts/clean.sh --all            delete every build directory, including build/simulator
@@ -16,7 +16,7 @@
 # otherwise be downloaded again on the next build.
 set -eu
 cd "$(dirname "$0")/.."
-variants="panel4 panel10 paneljc paneljc-v2 tab5"
+variants="panel4 panel10 paneljc paneljc-v2 tab5 panel86-v1 panel86-v3"
 
 remove() {
   local dir="build/$1"

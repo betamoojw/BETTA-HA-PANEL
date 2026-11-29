@@ -8,6 +8,7 @@
 </figure>
 
 `panel4` targets the ESP32-P4-WIFI6-Touch-LCD-4B. The maintainer uses a v1.3 unit; normal display, touch, Wi-Fi and dashboard operation have been exercised on hardware.
+For the assembly with RJ45, RS485 and two relays, use the [ETH-2RO firmware](panel86.md) for its chip revision.
 
 ## Specifications
 

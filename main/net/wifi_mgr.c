@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+ * Modified 2026 by BetaMoojw
  */
 /** @file
  * @brief Station and setup AP lifecycle, scans, and recovery for native and Hosted Wi-Fi.
@@ -28,6 +29,9 @@
 #include "net/setup_passphrase.h"
 #include "net/wifi_diag_store.h"
 #include "net/c6_memory.h"
+#if CONFIG_APP_PANEL_86_ETH_2RO
+#  include "net/net_mgr.h"
+#endif
 
 #if CONFIG_ESP_HOSTED
 #  include "esp_app_desc.h"
@@ -618,7 +622,22 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 
     if (s_setup_ap_active)
     {
+#if CONFIG_APP_PANEL_86_ETH_2RO
+        /* Recovery owns reconnect attempts while provisioning. GOT_IP still goes
+         * through the normal station lease handler, even if APSTA just started. */
+        if ((event_base == IP_EVENT && event_id == IP_EVENT_STA_LOST_IP) ||
+            (event_base == WIFI_EVENT && (event_id == WIFI_EVENT_STA_DISCONNECTED || event_id == WIFI_EVENT_STA_STOP)))
+        {
+            s_wifi_connected = false;
+            if (s_wifi_event_group)
+            {
+                xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+            }
+        }
+        if (event_base == IP_EVENT && event_id != IP_EVENT_STA_GOT_IP)
+#else
         if (event_base == IP_EVENT)
+#endif
         {
             return;
         }
@@ -698,6 +717,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         s_diag_reconnect_attempts = 0;
         fail_notified = false;
         s_wifi_connected = true;
+#if CONFIG_APP_PANEL_86_ETH_2RO
+        net_mgr_sync_default_route();
+#endif
         c6_memory_allow(!s_c6_update_deferred);
         s_last_recover_disc_conn_ms = 0;
         s_last_recover_stop_start_ms = 0;
@@ -1788,11 +1810,13 @@ esp_err_t wifi_mgr_start_setup_ap(const wifi_mgr_ap_config_t *cfg)
     }
     (void) wifi_mgr_apply_country_code();
 
+#  if !CONFIG_APP_PANEL_86_ETH_2RO
     s_wifi_connected = false;
     if (s_wifi_event_group != NULL)
     {
         xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
     }
+#  endif
     wifi_mgr_set_setup_ap_state(true, ap_ssid);
     c6_memory_allow(!s_c6_update_deferred);
     ESP_LOGW(TAG_WIFI, "Setup AP active: SSID=%s", s_setup_ap_ssid);
@@ -1867,6 +1891,13 @@ static void wifi_mgr_recovery_task(void *arg)
         {
             break;
         }
+#if CONFIG_APP_PANEL_86_ETH_2RO
+        /* app_main retires the AP once either upstream route is usable. */
+        if (!net_mgr_is_connected())
+        {
+            (void) wifi_mgr_recovery_probe();
+        }
+#else
         if (wifi_mgr_recovery_probe())
         {
             ESP_LOGW(TAG_WIFI, "Wi-Fi recovery: the saved network answers, restarting");
@@ -1874,6 +1905,7 @@ static void wifi_mgr_recovery_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(500));
             esp_restart();
         }
+#endif
     }
     vTaskDelete(NULL);
 }
@@ -1910,23 +1942,49 @@ esp_err_t wifi_mgr_stop_setup_ap(void)
     {
         return ESP_OK;
     }
-
+    if (!wifi_mgr_api_lock(2000))
+    {
+        return ESP_ERR_TIMEOUT;
+    }
+#  if CONFIG_APP_PANEL_86_ETH_2RO
+    /* A scan can hold this lock while the last upstream lease disappears. */
+    if (!net_mgr_is_connected())
+    {
+        wifi_mgr_api_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
+#  endif
     wifi_mode_t mode = WIFI_MODE_NULL;
     esp_err_t mode_err = esp_wifi_get_mode(&mode);
     if (mode_err == ESP_OK && (mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA))
     {
         esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
-        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+#  if !CONFIG_APP_PANEL_86_ETH_2RO
+        if (err == ESP_ERR_INVALID_STATE)
         {
+            err = ESP_OK;
+        }
+#  endif
+        if (err != ESP_OK)
+        {
+            wifi_mgr_api_unlock();
             return err;
         }
     }
     else if (mode_err != ESP_OK && mode_err != ESP_ERR_WIFI_NOT_INIT)
     {
+        wifi_mgr_api_unlock();
         return mode_err;
     }
 
     wifi_mgr_set_setup_ap_state(false, NULL);
+#  if CONFIG_APP_PANEL_86_ETH_2RO
+    if (s_cached_sta_cfg_valid && !s_wifi_connected)
+    {
+        (void) wifi_mgr_request_connect(true, "wired handoff");
+    }
+#  endif
+    wifi_mgr_api_unlock();
     return ESP_OK;
 #endif
 }

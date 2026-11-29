@@ -20,7 +20,7 @@ Direct entry points live in `scripts/`; internal checks, generators and shared m
 | Strict docs | `uv run --locked --only-group docs zensical build --clean --strict` |
 | Documentation examples | `uv run --locked --group screenshots python tools/generate_docs_examples.py` |
 | One firmware variant | `scripts/build.sh <variant> build` with ESP-IDF 6.1.1 active |
-| Explicit all-five build gate | `scripts/check.sh --build` with ESP-IDF 6.1.1 active |
+| Explicit P4 build gate | `scripts/check.sh --build` with ESP-IDF 6.1.1 active |
 
 Only the existing check.sh stamp declarations map changed inputs to checks. Unmapped changes force the selected
 level. Logs and warnings remain available on cached runs. No JSON interface or additional dispatcher. SDL checks use the shared fixed test clock;
@@ -40,7 +40,8 @@ level. Logs and warnings remain available on cached runs. No JSON interface or a
 
 Subsystem ownership: `docs/development.md` and `docs/development/components.md`.
 Measured device evidence and failure history: `docs/development/learnings.md`; do not treat old measurements as
-current device qualification. Variants: `panel4`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`.
+current device qualification. P4 variants: `panel4`, `panel86-v1`, `panel86-v3`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`.
+Both ETH-2RO presets have local build/host coverage only. Use the board guide's checklist for physical qualification.
 Panel10 and paneljc-v2 are compile-checked only; host/SDL success does not establish hardware behavior.
 
 ## Change map

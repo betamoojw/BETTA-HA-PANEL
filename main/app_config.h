@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+ * Modified 2026 by BetaMoojw
  */
 /** @file
  * @brief Board reference geometry, firmware limits, and compile-time defaults.
@@ -76,8 +77,17 @@
 #  define APP_CONTENT_BOX_WIDTH  1280
 #  define APP_CONTENT_BOX_HEIGHT 680
 #else /* CONFIG_APP_PANEL_VARIANT_4INCH_720 (default) */
-#  define APP_NAME               "betta-ha-panel"
-#  define APP_BOARD_DESCRIPTION  "Waveshare ESP32-P4-WIFI6-Touch-LCD-4B"
+#  if CONFIG_APP_PANEL_86_ETH_2RO
+#    if CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#      define APP_NAME "betta-ha-panel-86-v1"
+#    else
+#      define APP_NAME "betta-ha-panel-86-v3"
+#    endif
+#    define APP_BOARD_DESCRIPTION "Waveshare ESP32-P4-86-Panel-ETH-2RO"
+#  else
+#    define APP_NAME              "betta-ha-panel"
+#    define APP_BOARD_DESCRIPTION "Waveshare ESP32-P4-WIFI6-Touch-LCD-4B"
+#  endif
 #  define APP_SCREEN_WIDTH       720
 #  define APP_SCREEN_HEIGHT      720
 #  define APP_CONTENT_BOX_WIDTH  720

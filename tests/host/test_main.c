@@ -1378,6 +1378,8 @@ static void test_wifi_signal_level(void)
 static void test_update_check(void)
 {
     CHECK(strcmp(update_check_variant_for_project("betta-ha-panel"), "panel4") == 0);
+    CHECK(strcmp(update_check_variant_for_project("betta-ha-panel-86-v1"), "panel86-v1") == 0);
+    CHECK(strcmp(update_check_variant_for_project("betta-ha-panel-86-v3"), "panel86-v3") == 0);
     CHECK(strcmp(update_check_variant_for_project("betta-ha-panel-jc"), "paneljc") == 0);
     CHECK(strcmp(update_check_variant_for_project("betta-ha-panel-jc-v2"), "paneljc-v2") == 0);
     CHECK(update_check_variant_for_project("other") == NULL);

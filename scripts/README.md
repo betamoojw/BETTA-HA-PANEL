@@ -21,7 +21,7 @@ Internal helpers and generators live in [tools/](../tools/README.md).
 | [**auto_update_device_test.sh**](auto_update_device_test.sh)<br><br>`<panel-ip>`<br>`state`, `install`<br>`rollback`, `reset` | **Exercise automatic updates on a test device.** Inspect the reported update state or run the installation, rollback and reset scenarios described in the test procedure.<br><br>**Start with `state`** for inspection. The other modes deliberately change the device or its update state. [Automatic-update test procedure](../docs/development/release.md#test-the-automatic-update) |
 | [**panel_screenshot.sh**](panel_screenshot.sh)<br><br>`<panel-ip> [out.png]` | **Capture what the panel currently shows**, including open popups and overlays, and save it as a PNG.<br><br>Uses the panel's **LVGL screenshot API**. The image is a software snapshot, not proof of the physical framebuffer or touch behaviour. [Screenshot guide](../docs/development/testing.md#screenshots) |
 
-**Firmware variants:** `panel4`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`.
+**Firmware variants:** `panel4`, `panel86-v1`, `panel86-v3`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`, `panels3`.
 The local editor's all-widgets demo requires a wide display; Panel4 uses the compact demo.
 
 Daily check: `uv run --locked --only-group checks scripts/check.sh --changed`.

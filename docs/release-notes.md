@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
 
 # Release notes
 
@@ -7,6 +8,9 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 ## v0.9.2
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
+
+- [Waveshare ETH-2RO](hardware/panel86.md) has separate P4 v1.x and v3.x images with IP101 Ethernet,
+  Wi-Fi fallback, two relay outputs and raw RS485 in the editor. Hardware qualification is pending.
 
 - The boot splash, on-panel firmware update screen and documentation use the multicolor BETTA OS logo.
   On the 480 × 480 Guition panel the update screen also shows the progress bar, percentage and transferred bytes below the logo.

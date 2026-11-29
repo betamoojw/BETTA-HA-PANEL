@@ -3,5 +3,6 @@
  */
 #pragma once
 #include <stdint.h>
-typedef struct { uint8_t data[24]; } esp_image_header_t;
+#define ESP_IMAGE_HEADER_MAGIC 0xe9
+typedef struct { uint8_t magic, remaining[23]; } esp_image_header_t;
 typedef struct { uint8_t data[8]; } esp_image_segment_header_t;

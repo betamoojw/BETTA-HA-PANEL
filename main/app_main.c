@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
+ * Modified 2026 by BetaMoojw
  */
 /** @file
  * @brief Firmware startup and selection of dashboard or Wi-Fi provisioning mode.
@@ -34,6 +35,11 @@
 #include "util/chip_temperature.h"
 #include "app_events.h"
 #include "drivers/display_init.h"
+#if CONFIG_APP_PANEL_86_ETH_2RO
+#  include "drivers/panel86_io.h"
+#  include "ui/ui_memory.h"
+#  include <stdlib.h>
+#endif
 #include "drivers/touch_init.h"
 #include "ha/ha_client.h"
 #include "ha/ha_cover_fetcher.h"
@@ -178,6 +184,119 @@ static ui_license_warning_status_t app_license_warning_status(void)
                                           .suppressed = ui_display_protection_is_active()};
 }
 
+/** Start update discovery and scheduled installation once an uplink is available. */
+static void app_start_update_checks(void)
+{
+    esp_err_t update_err = update_check_start(s_runtime_settings.ota_update_check, s_runtime_settings.ota_include_prereleases);
+    if (update_err != ESP_OK)
+    {
+        ESP_LOGW(TAG_APP, "Update check not started: %s", esp_err_to_name(update_err));
+    }
+    auto_update_task_start(s_runtime_settings.ota_auto_install);
+}
+
+/** Bring up the interactive dashboard and its HA/MQTT data sources once per boot. */
+static void app_start_dashboard(bool ha_configured)
+{
+    ui_boot_splash_set_status(ui_i18n_get("boot.initializing_touch", "Initializing touch"));
+    esp_err_t touch_err = touch_init();
+    if (touch_err != ESP_OK)
+    {
+        ESP_LOGW(TAG_TOUCH, "Touch init failed, continuing without touch input: %s", esp_err_to_name(touch_err));
+    }
+
+    esp_err_t remote_err = ui_remote_display_init();
+    if (remote_err != ESP_OK && remote_err != ESP_ERR_NOT_SUPPORTED)
+    {
+        ESP_LOGW(TAG_DISPLAY, "Live display initialization deferred: %s", esp_err_to_name(remote_err));
+    }
+    ui_boot_splash_set_status(ui_i18n_get("boot.loading_dashboard", "Loading dashboard"));
+    ESP_ERROR_CHECK(ui_runtime_init());
+    esp_err_t reload_err = ui_runtime_reload_layout();
+    if (reload_err != ESP_OK)
+    {
+        ESP_LOGW(TAG_APP, "Initial layout reload deferred: %s", esp_err_to_name(reload_err));
+        app_event_t reload = {.type = EV_LAYOUT_UPDATED};
+        (void) app_events_publish(&reload, 0);
+    }
+    ESP_ERROR_CHECK(ui_runtime_start());
+    ui_boot_splash_request_hide();
+    ESP_ERROR_CHECK(display_orientation_start());
+
+    if (ha_configured)
+    {
+        ha_client_config_t ha_cfg = {
+            .ws_url = s_runtime_settings.ha_ws_url,
+            .access_token = s_runtime_settings.ha_access_token,
+            .rest_enabled = s_runtime_settings.ha_rest_enabled,
+        };
+        esp_err_t ha_err = ha_client_start(&ha_cfg);
+        if (ha_err != ESP_OK)
+        {
+            ESP_LOGW(TAG_HA_CLIENT, "HA client start failed: %s", esp_err_to_name(ha_err));
+        }
+    }
+    esp_err_t cover_err = ha_cover_fetcher_init();
+    if (cover_err != ESP_OK)
+    {
+        ESP_LOGW(TAG_HA_CLIENT, "HA cover fetcher init failed: %s", esp_err_to_name(cover_err));
+    }
+
+    if (runtime_settings_has_mqtt(&s_runtime_settings))
+    {
+        mqtt_mgr_config_t mqtt_cfg = {
+            .broker_host = s_runtime_settings.mqtt_broker_host,
+            .broker_port = s_runtime_settings.mqtt_broker_port,
+            .tls_enabled = s_runtime_settings.mqtt_tls_enabled,
+            .username = s_runtime_settings.mqtt_username,
+            .password = s_runtime_settings.mqtt_password,
+            .topic_prefix = s_runtime_settings.mqtt_topic_prefix,
+            .device_name = s_runtime_settings.mqtt_device_name,
+        };
+        esp_err_t mqtt_err = mqtt_mgr_start(&mqtt_cfg);
+        if (mqtt_err != ESP_OK)
+        {
+            ESP_LOGW(TAG_MQTT, "MQTT client start failed: %s", esp_err_to_name(mqtt_err));
+        }
+    }
+}
+
+#if CONFIG_APP_PANEL_86_ETH_2RO
+/** @brief Hand off a late wired or wireless lease without restarting the relay outputs. */
+static void app_finish_panel86_provisioning(void)
+{
+    while (!net_mgr_is_connected())
+    {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    /* Settings can change in the editor during provisioning. A failed read resets
+     * its destination to defaults, so replace the boot snapshot only on success. */
+    runtime_settings_t *latest = ui_calloc_prefer_psram(1, sizeof(*latest));
+    esp_err_t err = latest ? runtime_settings_load(latest) : ESP_ERR_NO_MEM;
+    if (err == ESP_OK)
+    {
+        s_runtime_settings = *latest;
+    }
+    else
+    {
+        ESP_LOGW(TAG_APP, "Using boot settings after provisioning: %s", esp_err_to_name(err));
+    }
+    free(latest);
+    ui_remote_display_prepare_dashboard();
+    app_start_update_checks();
+    app_start_dashboard(runtime_settings_has_ha(&s_runtime_settings));
+    /* The dashboard can run over Ethernet even while the radio is busy. */
+    while (wifi_mgr_is_setup_ap_active())
+    {
+        if (net_mgr_is_connected() && wifi_mgr_stop_setup_ap() == ESP_OK)
+        {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(2000));
+    }
+}
+#endif
+
 /** @brief Start the firmware on the ESP-IDF main task.
  *
  * Initialize storage and preserve crash diagnostics before starting network and
@@ -186,6 +305,9 @@ static ui_license_warning_status_t app_license_warning_status(void)
  */
 void app_main(void)
 {
+#if CONFIG_APP_PANEL_86_ETH_2RO
+    ESP_ERROR_CHECK_WITHOUT_ABORT(panel86_relays_init());
+#endif
     const esp_app_desc_t *app_desc = esp_app_get_description();
     const char *app_version = (app_desc != NULL && app_desc->version[0] != '\0') ? app_desc->version : "unknown";
 
@@ -237,6 +359,10 @@ void app_main(void)
     (void) time_sync_set_timezone(s_runtime_settings.time_tz);
     display_orientation_configure(s_runtime_settings.hardware_auto_rotation, s_runtime_settings.hardware_rotation);
     ESP_ERROR_CHECK(display_init());
+#if CONFIG_APP_PANEL_86_ETH_2RO
+    /* The LCD-4B BSP has now enabled the 3.3 V VO4 rail for GPIO47/48. */
+    ESP_ERROR_CHECK_WITHOUT_ABORT(panel86_rs485_init());
+#endif
     display_configure_brightness(s_runtime_settings.hardware_active_brightness_percent,
                                  s_runtime_settings.hardware_dim_brightness_percent,
                                  s_runtime_settings.hardware_dim_timeout_seconds);
@@ -341,12 +467,7 @@ void app_main(void)
     ESP_ERROR_CHECK(http_server_start());
     if (network_ready)
     {
-        esp_err_t update_err = update_check_start(s_runtime_settings.ota_update_check, s_runtime_settings.ota_include_prereleases);
-        if (update_err != ESP_OK)
-        {
-            ESP_LOGW(TAG_APP, "Update check not started: %s", esp_err_to_name(update_err));
-        }
-        auto_update_task_start(s_runtime_settings.ota_auto_install);
+        app_start_update_checks();
     }
 
 #if CONFIG_APP_PANEL_VARIANT_S3_480
@@ -360,67 +481,7 @@ void app_main(void)
 
     if (network_ready)
     {
-        ui_boot_splash_set_status(ui_i18n_get("boot.initializing_touch", "Initializing touch"));
-        esp_err_t touch_err = touch_init();
-        if (touch_err != ESP_OK)
-        {
-            ESP_LOGW(TAG_TOUCH, "Touch init failed, continuing without touch input: %s", esp_err_to_name(touch_err));
-        }
-
-        esp_err_t remote_err = ui_remote_display_init();
-        if (remote_err != ESP_OK && remote_err != ESP_ERR_NOT_SUPPORTED)
-        {
-            ESP_LOGW(TAG_DISPLAY, "Live display initialization deferred: %s", esp_err_to_name(remote_err));
-        }
-        ui_boot_splash_set_status(ui_i18n_get("boot.loading_dashboard", "Loading dashboard"));
-        ESP_ERROR_CHECK(ui_runtime_init());
-        esp_err_t reload_err = ui_runtime_reload_layout();
-        if (reload_err != ESP_OK)
-        {
-            ESP_LOGW(TAG_APP, "Initial layout reload deferred: %s", esp_err_to_name(reload_err));
-            app_event_t reload = {.type = EV_LAYOUT_UPDATED};
-            (void) app_events_publish(&reload, 0);
-        }
-        ESP_ERROR_CHECK(ui_runtime_start());
-        ui_boot_splash_request_hide();
-        ESP_ERROR_CHECK(display_orientation_start());
-
-        if (ha_configured)
-        {
-            ha_client_config_t ha_cfg = {
-                .ws_url = s_runtime_settings.ha_ws_url,
-                .access_token = s_runtime_settings.ha_access_token,
-                .rest_enabled = s_runtime_settings.ha_rest_enabled,
-            };
-            esp_err_t ha_err = ha_client_start(&ha_cfg);
-            if (ha_err != ESP_OK)
-            {
-                ESP_LOGW(TAG_HA_CLIENT, "HA client start failed: %s", esp_err_to_name(ha_err));
-            }
-        }
-        esp_err_t cover_err = ha_cover_fetcher_init();
-        if (cover_err != ESP_OK)
-        {
-            ESP_LOGW(TAG_HA_CLIENT, "HA cover fetcher init failed: %s", esp_err_to_name(cover_err));
-        }
-
-        if (runtime_settings_has_mqtt(&s_runtime_settings))
-        {
-            mqtt_mgr_config_t mqtt_cfg = {
-                .broker_host = s_runtime_settings.mqtt_broker_host,
-                .broker_port = s_runtime_settings.mqtt_broker_port,
-                .tls_enabled = s_runtime_settings.mqtt_tls_enabled,
-                .username = s_runtime_settings.mqtt_username,
-                .password = s_runtime_settings.mqtt_password,
-                .topic_prefix = s_runtime_settings.mqtt_topic_prefix,
-                .device_name = s_runtime_settings.mqtt_device_name,
-            };
-            esp_err_t mqtt_err = mqtt_mgr_start(&mqtt_cfg);
-            if (mqtt_err != ESP_OK)
-            {
-                ESP_LOGW(TAG_MQTT, "MQTT client start failed: %s", esp_err_to_name(mqtt_err));
-            }
-        }
+        app_start_dashboard(ha_configured);
     }
     else
     {
@@ -434,4 +495,10 @@ void app_main(void)
     ota_validate_start();
     net_watchdog_start(has_wifi_credentials || eth_mgr_is_active(), ha_configured);
     ui_watchdog_start();
+#if CONFIG_APP_PANEL_86_ETH_2RO
+    if (!network_ready)
+    {
+        app_finish_panel86_provisioning();
+    }
+#endif
 }

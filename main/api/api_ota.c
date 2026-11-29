@@ -13,6 +13,7 @@
 #include "net/auto_update_task.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -448,16 +449,25 @@ static esp_err_t ota_stream_validate_header(api_ota_stream_t *stream)
         return ESP_ERR_INVALID_ARG;
     }
 
-    const esp_image_header_t *image_header = (const esp_image_header_t *) stream->header_buf;
-    if (image_header->magic != ESP_IMAGE_HEADER_MAGIC)
+    if (stream->header_buf[offsetof(esp_image_header_t, magic)] != ESP_IMAGE_HEADER_MAGIC)
     {
         ota_stream_set_error(stream, "Selected file is not an ESP app image");
         return ESP_ERR_INVALID_RESPONSE;
     }
 
-    const esp_app_desc_t *new_app = (const esp_app_desc_t *) (stream->header_buf + OTA_APP_DESC_OFFSET);
+    /* The stream prefix is bytes and can be unaligned. Read descriptor fields
+     * at their SDK offsets without casting the buffer to an esp_app_desc_t. */
+    const uint8_t *descriptor = stream->header_buf + OTA_APP_DESC_OFFSET;
+    uint32_t magic;
+    memcpy(&magic, descriptor + offsetof(esp_app_desc_t, magic_word), sizeof(magic));
+    if (magic != ESP_APP_DESC_MAGIC_WORD)
+    {
+        ota_stream_set_error(stream, "Selected file has no ESP application descriptor");
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    const char *project = (const char *) descriptor + offsetof(esp_app_desc_t, project_name);
     const esp_app_desc_t *running_app = esp_app_get_description();
-    if (running_app != NULL && strncmp(new_app->project_name, running_app->project_name, sizeof(new_app->project_name)) != 0)
+    if (!running_app || strncmp(project, running_app->project_name, sizeof(running_app->project_name)) != 0)
     {
         ota_stream_set_error(stream, "OTA image project name does not match this firmware");
         return ESP_ERR_INVALID_RESPONSE;
@@ -477,8 +487,9 @@ static esp_err_t ota_stream_validate_header(api_ota_stream_t *stream)
         return ESP_ERR_INVALID_RESPONSE;
     }
 
-    strlcpy(stream->version, new_app->version, sizeof(stream->version));
-    strlcpy(stream->project_name, new_app->project_name, sizeof(stream->project_name));
+    memcpy(stream->version, descriptor + offsetof(esp_app_desc_t, version), sizeof(stream->version) - 1);
+    stream->version[sizeof(stream->version) - 1] = '\0';
+    strlcpy(stream->project_name, running_app->project_name, sizeof(stream->project_name));
     ota_set_image_info(stream->version, stream->project_name);
     stream->header_checked = true;
     return ESP_OK;

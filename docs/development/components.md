@@ -273,6 +273,7 @@ versions reported by `/api/version`:
 | Variant | Lock file |
 | --- | --- |
 | Panel4 | `dependencies.lock` |
+| ETH-2RO P4 v1.x and v3.x | `dependencies.lock.panel86` |
 | Panel10 | `dependencies.lock.panel10` |
 | JC V1 and V2 | `dependencies.lock.paneljc` |
 | Tab5 | `dependencies.lock.tab5` |
@@ -288,7 +289,7 @@ registry version (see `tools/README.md`). Run it before touching `dependencies.l
 
 ## Dependency pins
 
-Variant manifests and lock files are authoritative. The five P4 variants select
+Variant manifests and lock files are authoritative. The P4 variants select
 `esp_codec_dev` 1.6.2. JC/Tab5 select `esp_sccb_intf` 1.0.0 and
 `libpng` 1.6.59~1. Panel10 also selects SCCB 1.0.0 but retains its `libpng` 1.6.58~2
 and `zlib` 1.3.2~1 pins; Panel4 retains `libpng` 1.6.58~2. S3 has no camera or codec dependency.

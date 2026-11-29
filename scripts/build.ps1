@@ -2,7 +2,7 @@
 # Copyright (c) 2026 andre68723
 # Native Windows counterpart to build.sh; activate ESP-IDF before invoking.
 param(
-    [ValidateSet('panel4', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3')]
+    [ValidateSet('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3')]
     [string]$Variant
 )
 $ErrorActionPreference = 'Stop'
@@ -14,6 +14,10 @@ $defaults = "config/sdkconfig.defaults;config/sdkconfig.defaults.$Variant"
 if ($Variant -eq 'panels3') {
     $targetChip = 'esp32s3'
     $defaults = 'config/sdkconfig.defaults.panels3'
+} elseif ($Variant -match '^panel86-(v[13])$') {
+    $defaults = 'config/sdkconfig.defaults;config/sdkconfig.defaults.panel4;config/sdkconfig.defaults.panel86.' + $Matches[1]
+    # The ETH-2RO component include paths exceed the Windows process command-line limit.
+    $IdfArguments = @('-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON') + $IdfArguments
 } elseif ($Variant -eq 'paneljc-v2') {
     $defaults = 'config/sdkconfig.defaults;config/sdkconfig.defaults.paneljc;config/sdkconfig.defaults.paneljc.v2'
 }

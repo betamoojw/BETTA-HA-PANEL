@@ -2,8 +2,11 @@
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  *
  * The connectivity popups of the top bar: the Wi-Fi chip opens the Wi-Fi card, the Home Assistant chip opens the Home
- * Assistant card (status, host, firmware version) and the MQTT chip the MQTT card (status, broker, device id). Both refresh themselves every two seconds while open.
- * Call from the LVGL task.
+ * Assistant card (status, host, firmware version) and the MQTT chip the MQTT card (status, broker, device id). Both refresh themselves
+ * every two seconds while open. Call from the LVGL task.
+ */
+/** @file
+ * @brief Present Wi-Fi, Home Assistant, and MQTT diagnostics from top-bar connectivity controls.
  */
 #pragma once
 

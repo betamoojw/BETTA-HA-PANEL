@@ -5,23 +5,26 @@
  * RGB565 fallback contain the same pixels from docs/img/brand/BETTA-OS.jpg.
  * main/CMakeLists.txt selects one representation. See main/ui/assets/README.md.
  */
+/** @file
+ * @brief Expose the linker-embedded PNG through the shared boot and OTA LVGL image descriptor.
+ */
 #ifdef __has_include
-    #if __has_include("lvgl.h")
-        #ifndef LV_LVGL_H_INCLUDE_SIMPLE
-            #define LV_LVGL_H_INCLUDE_SIMPLE
-        #endif
-    #endif
+#  if __has_include("lvgl.h")
+#    ifndef LV_LVGL_H_INCLUDE_SIMPLE
+#      define LV_LVGL_H_INCLUDE_SIMPLE
+#    endif
+#  endif
 #endif
 
 #if defined(LV_LVGL_H_INCLUDE_SIMPLE)
-    #include "lvgl.h"
+#  include "lvgl.h"
 #else
-    #include "lvgl/lvgl.h"
+#  include "lvgl/lvgl.h"
 #endif
 
 /* Set by main/CMakeLists.txt from the size of the PNG file. */
 #ifndef SMART86OS_BETTA_PNG_SIZE
-#error "SMART86OS_BETTA_PNG_SIZE must be defined by the build"
+#  error "SMART86OS_BETTA_PNG_SIZE must be defined by the build"
 #endif
 
 extern const uint8_t _binary_SMART86OS_Betta_png_start[] asm("_binary_SMART86OS_Betta_png_start");

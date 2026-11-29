@@ -5,6 +5,9 @@
  * Sonos favorites widget. Uses a Sonos media_player.* as target and the
  * Home Assistant sensor.sonos_favorites entity as source for favorite IDs.
  */
+/** @file
+ * @brief Present named Sonos favorites and send the selected favorite to the configured player.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdbool.h>
@@ -24,24 +27,26 @@
 #include "ui/ui_bindings.h"
 #include "ui/ui_i18n.h"
 
-#define W_SONOS_TAG "w_sonos_favorites"
-#define W_SONOS_DEFAULT_SENSOR "sensor.sonos_favorites"
-#define W_SONOS_MAX_FAVORITES 16
-#define W_SONOS_ROW_POOL W_SONOS_MAX_FAVORITES
-#define W_SONOS_ID_LEN 96
-#define W_SONOS_NAME_LEN 72
+#define W_SONOS_TAG              "w_sonos_favorites"
+#define W_SONOS_DEFAULT_SENSOR   "sensor.sonos_favorites"
+#define W_SONOS_MAX_FAVORITES    16
+#define W_SONOS_ROW_POOL         W_SONOS_MAX_FAVORITES
+#define W_SONOS_ID_LEN           96
+#define W_SONOS_NAME_LEN         72
 #define W_SONOS_STATION_BUTTON_H 44
-#define W_SONOS_ROW_GAP 10
+#define W_SONOS_ROW_GAP          10
 /* Fixed column for the play symbol in front of each favorite name. */
 #define W_SONOS_ICON_COL_W 24
-#define W_SONOS_ICON_GAP 8
+#define W_SONOS_ICON_GAP   8
 
-typedef struct {
+typedef struct
+{
     char item_id[W_SONOS_ID_LEN];
     char name[W_SONOS_NAME_LEN];
 } w_sonos_favorite_t;
 
-typedef struct {
+typedef struct
+{
     char player_entity_id[APP_MAX_ENTITY_ID_LEN];
     char favorites_entity_id[APP_MAX_ENTITY_ID_LEN];
     char player_state[APP_MAX_STATE_LEN];
@@ -65,7 +70,8 @@ static void *w_sonos_calloc(size_t count, size_t size)
 {
 #if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
     void *ptr = heap_caps_calloc(count, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (ptr != NULL) {
+    if (ptr != NULL)
+    {
         return ptr;
     }
 #endif
@@ -74,7 +80,8 @@ static void *w_sonos_calloc(size_t count, size_t size)
 
 static void w_sonos_copy_text(char *dst, size_t dst_size, const char *src)
 {
-    if (dst == NULL || dst_size == 0U) {
+    if (dst == NULL || dst_size == 0U)
+    {
         return;
     }
     snprintf(dst, dst_size, "%s", src != NULL ? src : "");
@@ -103,7 +110,8 @@ static void w_sonos_style_station_button(lv_obj_t *button)
     lv_obj_set_style_radius(button, ui_style_radius(16), LV_PART_MAIN);
     const lv_color_t btn_bg = ui_style_control_color(UI_CONTROL_ACTION, true);
     ui_style_action_button(button, NULL, UI_CONTROL_ACTION, true);
-    if (ui_style_is_flat()) {
+    if (ui_style_is_flat())
+    {
         lv_obj_set_style_border_width(button, 2, LV_PART_MAIN);
     }
     lv_obj_set_style_pad_left(button, 14, LV_PART_MAIN);
@@ -124,10 +132,12 @@ static void w_sonos_apply_layout(w_sonos_ctx_t *ctx)
     const int col_w2 = (list_w - W_SONOS_ROW_GAP) / 2;
 
     int max_w = 0;
-    for (size_t i = 0; i < ctx->favorite_count; i++) {
+    for (size_t i = 0; i < ctx->favorite_count; i++)
+    {
         lv_point_t sz;
         lv_text_get_size(&sz, ctx->favorites[i].name, ui_font_role(UI_TEXT_META), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (sz.x > max_w) {
+        if (sz.x > max_w)
+        {
             max_w = sz.x;
         }
     }
@@ -136,7 +146,8 @@ static void w_sonos_apply_layout(w_sonos_ctx_t *ctx)
     const int label_w = station_w - label_extra;
     const lv_font_t *font = (max_w > label_w) ? ui_font_role(UI_TEXT_META) : ui_font_role(UI_TEXT_META);
 
-    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++) {
+    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++)
+    {
         lv_obj_set_size(ctx->rows[i], station_w, W_SONOS_STATION_BUTTON_H);
         lv_obj_t *label = ctx->row_labels[i];
         lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
@@ -147,7 +158,8 @@ static void w_sonos_apply_layout(w_sonos_ctx_t *ctx)
 
 static void w_sonos_render(w_sonos_ctx_t *ctx)
 {
-    if (ctx == NULL || ctx->card == NULL) {
+    if (ctx == NULL || ctx->card == NULL)
+    {
         return;
     }
 
@@ -157,24 +169,34 @@ static void w_sonos_render(w_sonos_ctx_t *ctx)
     lv_label_set_text(ctx->status_label, state);
 
     const bool has_favorites = ctx->favorite_count > 0U;
-    if (has_favorites) {
+    if (has_favorites)
+    {
         lv_obj_set_hidden(ctx->placeholder_label, true);
-    } else {
+    }
+    else
+    {
         lv_obj_set_hidden(ctx->placeholder_label, false);
-        if (ctx->unavailable) {
+        if (ctx->unavailable)
+        {
             lv_label_set_text(ctx->placeholder_label, ui_i18n_get("common.unavailable", "unavailable"));
-        } else {
+        }
+        else
+        {
             lv_label_set_text(ctx->placeholder_label, ui_i18n_get("sonos_favorites.empty", "No favorites found."));
         }
     }
 
     w_sonos_apply_layout(ctx);
-    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++) {
-        if (i < ctx->favorite_count) {
+    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++)
+    {
+        if (i < ctx->favorite_count)
+        {
             lv_obj_set_hidden(ctx->rows[i], false);
             lv_label_set_text(ctx->row_labels[i], ctx->favorites[i].name);
             ctx->row_bound_index1[i] = i + 1U;
-        } else {
+        }
+        else
+        {
             lv_obj_set_hidden(ctx->rows[i], true);
             ctx->row_bound_index1[i] = 0U;
         }
@@ -183,7 +205,8 @@ static void w_sonos_render(w_sonos_ctx_t *ctx)
 
 static void w_sonos_parse_favorites(w_sonos_ctx_t *ctx, const ha_state_t *state)
 {
-    if (ctx == NULL || state == NULL) {
+    if (ctx == NULL || state == NULL)
+    {
         return;
     }
 
@@ -191,27 +214,32 @@ static void w_sonos_parse_favorites(w_sonos_ctx_t *ctx, const ha_state_t *state)
     ctx->favorites_seen = true;
     ctx->unavailable = strcmp(state->state, "unavailable") == 0 || strcmp(state->state, "unknown") == 0;
 
-    if (state->attributes_json[0] == '\0') {
+    if (state->attributes_json[0] == '\0')
+    {
         return;
     }
 
     cJSON *attrs = cJSON_Parse(state->attributes_json);
-    if (!cJSON_IsObject(attrs)) {
+    if (!cJSON_IsObject(attrs))
+    {
         cJSON_Delete(attrs);
         return;
     }
 
     cJSON *items = cJSON_GetObjectItemCaseSensitive(attrs, "items");
-    if (cJSON_IsObject(items)) {
-        for (cJSON *item = items->child; item != NULL && ctx->favorite_count < W_SONOS_MAX_FAVORITES; item = item->next) {
-            if (item->string == NULL || !cJSON_IsString(item) || item->valuestring == NULL ||
-                item->string[0] == '\0' || item->valuestring[0] == '\0') {
+    if (cJSON_IsObject(items))
+    {
+        for (cJSON *item = items->child; item != NULL && ctx->favorite_count < W_SONOS_MAX_FAVORITES; item = item->next)
+        {
+            if (item->string == NULL || !cJSON_IsString(item) || item->valuestring == NULL || item->string[0] == '\0' ||
+                item->valuestring[0] == '\0')
+            {
                 continue;
             }
-            w_sonos_copy_text(ctx->favorites[ctx->favorite_count].item_id,
-                sizeof(ctx->favorites[ctx->favorite_count].item_id), item->string);
-            w_sonos_copy_text(ctx->favorites[ctx->favorite_count].name,
-                sizeof(ctx->favorites[ctx->favorite_count].name), item->valuestring);
+            w_sonos_copy_text(ctx->favorites[ctx->favorite_count].item_id, sizeof(ctx->favorites[ctx->favorite_count].item_id),
+                              item->string);
+            w_sonos_copy_text(ctx->favorites[ctx->favorite_count].name, sizeof(ctx->favorites[ctx->favorite_count].name),
+                              item->valuestring);
             ctx->favorite_count++;
         }
     }
@@ -221,26 +249,31 @@ static void w_sonos_parse_favorites(w_sonos_ctx_t *ctx, const ha_state_t *state)
 
 static void w_sonos_row_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
-    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *)lv_event_get_user_data(event);
+    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *) lv_event_get_user_data(event);
     lv_obj_t *row = lv_event_get_target(event);
-    if (ctx == NULL || row == NULL) {
+    if (ctx == NULL || row == NULL)
+    {
         return;
     }
 
-    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++) {
-        if (ctx->rows[i] != row || ctx->row_bound_index1[i] == 0U) {
+    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++)
+    {
+        if (ctx->rows[i] != row || ctx->row_bound_index1[i] == 0U)
+        {
             continue;
         }
         size_t favorite_index = ctx->row_bound_index1[i] - 1U;
-        if (favorite_index < ctx->favorite_count) {
-            esp_err_t err = ui_bindings_media_player_play_favorite(
-                ctx->player_entity_id, ctx->favorites[favorite_index].item_id);
-            if (err != ESP_OK) {
-                ESP_LOGW(W_SONOS_TAG, "play favorite failed player=%s favorite=%s err=%s",
-                    ctx->player_entity_id, ctx->favorites[favorite_index].item_id, esp_err_to_name(err));
+        if (favorite_index < ctx->favorite_count)
+        {
+            esp_err_t err = ui_bindings_media_player_play_favorite(ctx->player_entity_id, ctx->favorites[favorite_index].item_id);
+            if (err != ESP_OK)
+            {
+                ESP_LOGW(W_SONOS_TAG, "play favorite failed player=%s favorite=%s err=%s", ctx->player_entity_id,
+                         ctx->favorites[favorite_index].item_id, esp_err_to_name(err));
             }
         }
         return;
@@ -249,11 +282,13 @@ static void w_sonos_row_event_cb(lv_event_t *event)
 
 static void w_sonos_card_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_DELETE) {
+    if (lv_event_get_code(event) != LV_EVENT_DELETE)
+    {
         return;
     }
-    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *)lv_event_get_user_data(event);
-    if (ctx != NULL) {
+    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *) lv_event_get_user_data(event);
+    if (ctx != NULL)
+    {
 #if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
         heap_caps_free(ctx);
 #else
@@ -264,19 +299,21 @@ static void w_sonos_card_event_cb(lv_event_t *event)
 
 esp_err_t w_sonos_favorites_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
 
-    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *)w_sonos_calloc(1, sizeof(w_sonos_ctx_t));
-    if (ctx == NULL) {
+    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *) w_sonos_calloc(1, sizeof(w_sonos_ctx_t));
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
 
     w_sonos_copy_text(ctx->player_entity_id, sizeof(ctx->player_entity_id), def->entity_id);
     w_sonos_copy_text(ctx->favorites_entity_id,
-        sizeof(ctx->favorites_entity_id),
-        def->secondary_entity_id[0] != '\0' ? def->secondary_entity_id : W_SONOS_DEFAULT_SENSOR);
+                      sizeof(ctx->favorites_entity_id),
+                      def->secondary_entity_id[0] != '\0' ? def->secondary_entity_id : W_SONOS_DEFAULT_SENSOR);
     w_sonos_copy_text(out_instance->secondary_entity_id, sizeof(out_instance->secondary_entity_id), ctx->favorites_entity_id);
     w_sonos_copy_text(ctx->player_state, sizeof(ctx->player_state), "unknown");
 
@@ -302,7 +339,7 @@ esp_err_t w_sonos_favorites_create(const ui_widget_def_t *def, lv_obj_t *parent,
     lv_obj_set_style_text_color(ctx->status_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
     lv_label_set_long_mode(ctx->status_label, LV_LABEL_LONG_DOT);
     /* title, status and list follow the line height of the text in use (25 px at the reference size: the former 34 / 64 / 30 offsets) */
-    const int line_h = (int)lv_font_get_line_height(ui_font_role(UI_TEXT_META));
+    const int line_h = (int) lv_font_get_line_height(ui_font_role(UI_TEXT_META));
     const int status_y = def->hide_name ? 0 : line_h + 9;
     const int list_y = def->hide_name ? line_h + 5 : status_y + line_h + 5;
     lv_obj_set_pos(ctx->status_label, 0, status_y);
@@ -332,7 +369,8 @@ esp_err_t w_sonos_favorites_create(const ui_widget_def_t *def, lv_obj_t *parent,
     lv_obj_set_style_text_color(ctx->placeholder_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
     lv_label_set_long_mode(ctx->placeholder_label, LV_LABEL_LONG_WRAP);
 
-    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++) {
+    for (size_t i = 0; i < W_SONOS_ROW_POOL; i++)
+    {
         lv_obj_t *row = lv_btn_create(ctx->list_container);
         ctx->rows[i] = row;
         lv_obj_set_size(row, station_w, W_SONOS_STATION_BUTTON_H);
@@ -357,8 +395,7 @@ esp_err_t w_sonos_favorites_create(const ui_widget_def_t *def, lv_obj_t *parent,
         lv_obj_set_style_text_font(label, ui_font_role(UI_TEXT_META), LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
         lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-        lv_obj_set_size(label, station_w - 28 - W_SONOS_ICON_COL_W - W_SONOS_ICON_GAP,
-                        lv_font_get_line_height(ui_font_role(UI_TEXT_META)));
+        lv_obj_set_size(label, station_w - 28 - W_SONOS_ICON_COL_W - W_SONOS_ICON_GAP, lv_font_get_line_height(ui_font_role(UI_TEXT_META)));
         lv_obj_align(label, LV_ALIGN_LEFT_MID, W_SONOS_ICON_COL_W + W_SONOS_ICON_GAP, 0);
         lv_obj_set_hidden(row, true);
     }
@@ -369,15 +406,21 @@ esp_err_t w_sonos_favorites_create(const ui_widget_def_t *def, lv_obj_t *parent,
 
 void w_sonos_favorites_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || state == NULL || instance->ctx == NULL) {
+    if (instance == NULL || state == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *)instance->ctx;
-    if (w_sonos_state_matches(state->entity_id, ctx->player_entity_id)) {
+    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *) instance->ctx;
+    if (w_sonos_state_matches(state->entity_id, ctx->player_entity_id))
+    {
         w_sonos_copy_text(ctx->player_state, sizeof(ctx->player_state), state->state);
-    } else if (w_sonos_state_matches(state->entity_id, ctx->favorites_entity_id)) {
+    }
+    else if (w_sonos_state_matches(state->entity_id, ctx->favorites_entity_id))
+    {
         w_sonos_parse_favorites(ctx, state);
-    } else {
+    }
+    else
+    {
         return;
     }
     w_sonos_render(ctx);
@@ -385,10 +428,11 @@ void w_sonos_favorites_apply_state(ui_widget_instance_t *instance, const ha_stat
 
 void w_sonos_favorites_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *)instance->ctx;
+    w_sonos_ctx_t *ctx = (w_sonos_ctx_t *) instance->ctx;
     ctx->unavailable = true;
     w_sonos_copy_text(ctx->player_state, sizeof(ctx->player_state), "unavailable");
     w_sonos_render(ctx);

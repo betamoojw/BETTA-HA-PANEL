@@ -5,6 +5,9 @@
  * temperature with minus / plus buttons, an operating mode chip and (when the
  * device has fan modes) a fan mode chip. Chips open a list to pick from.
  */
+/** @file
+ * @brief Present thermostat readings, target changes, and available operating controls.
+ */
 #include "ui/ui_transition.h"
 #include "ui/ui_widget_factory.h"
 
@@ -26,12 +29,13 @@
 #include "ui/ui_memory.h"
 #include "ui/ui_knx_control.h"
 
-#define CLIMATE_MAX_OPTIONS 10
-#define CLIMATE_OPTION_LEN 24
-#define CLIMATE_STEP 0.5f
+#define CLIMATE_MAX_OPTIONS   10
+#define CLIMATE_OPTION_LEN    24
+#define CLIMATE_STEP          0.5f
 #define CLIMATE_SEND_DELAY_MS 800
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     knx_control_binding_t *knx;
     lv_obj_t *card;
@@ -80,50 +84,66 @@ static void climate_render(w_climate_ctx_t *ctx);
 
 static bool climate_target_enabled(const w_climate_ctx_t *ctx)
 {
-    return !ctx->unavailable && ctx->has_target &&
-        (!ctx->knx || knx_control_can_write(ctx->knx, KNX_TARGET_TEMPERATURE_COMMAND));
+    return !ctx->unavailable && ctx->has_target && (!ctx->knx || knx_control_can_write(ctx->knx, KNX_TARGET_TEMPERATURE_COMMAND));
 }
 
 /* ---- services -------------------------------------------------------- */
 
 static void climate_send_target(w_climate_ctx_t *ctx)
 {
-    if (ctx == NULL || !climate_target_enabled(ctx)) {
+    if (ctx == NULL || !climate_target_enabled(ctx))
+    {
         return;
     }
-    if (ctx->knx) {
-        (void)knx_widget_control_roles(ctx->knx, KNX_SET_TARGET_TEMPERATURE, (int)lroundf(ctx->pending_target * 10.0f));
+    if (ctx->knx)
+    {
+        (void) knx_widget_control_roles(ctx->knx, KNX_SET_TARGET_TEMPERATURE, (int) lroundf(ctx->pending_target * 10.0f));
         ctx->pending_send = false;
         climate_render(ctx);
         return;
     }
     char payload[APP_MAX_ENTITY_ID_LEN + 48];
-    snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\",\"temperature\":%.1f}", ctx->entity_id, (double)ctx->target);
-    (void)ha_client_call_service("climate", "set_temperature", payload);
+    snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\",\"temperature\":%.1f}", ctx->entity_id, (double) ctx->target);
+    (void) ha_client_call_service("climate", "set_temperature", payload);
     ctx->pending_send = false;
 }
 
 static void climate_send_timer_cb(lv_timer_t *timer)
 {
-    w_climate_ctx_t *ctx = (w_climate_ctx_t *)lv_timer_get_user_data(timer);
+    w_climate_ctx_t *ctx = (w_climate_ctx_t *) lv_timer_get_user_data(timer);
     lv_timer_pause(timer);
-    if (ctx != NULL && ctx->pending_send) {
+    if (ctx != NULL && ctx->pending_send)
+    {
         climate_send_target(ctx);
     }
 }
 
 static void climate_step(w_climate_ctx_t *ctx, float delta)
 {
-    if (ctx == NULL || !climate_target_enabled(ctx)) {
+    if (ctx == NULL || !climate_target_enabled(ctx))
+    {
         return;
     }
     float next = (ctx->knx && ctx->pending_send ? ctx->pending_target : ctx->target) + delta;
-    if (ctx->max_temp > ctx->min_temp) {
-        if (next < ctx->min_temp) next = ctx->min_temp;
-        if (next > ctx->max_temp) next = ctx->max_temp;
+    if (ctx->max_temp > ctx->min_temp)
+    {
+        if (next < ctx->min_temp)
+        {
+            next = ctx->min_temp;
+        }
+        if (next > ctx->max_temp)
+        {
+            next = ctx->max_temp;
+        }
     }
-    if (ctx->knx) ctx->pending_target = next;
-    else ctx->target = next;
+    if (ctx->knx)
+    {
+        ctx->pending_target = next;
+    }
+    else
+    {
+        ctx->target = next;
+    }
     ctx->pending_send = true;
     climate_render(ctx);
     lv_timer_reset(ctx->send_timer);
@@ -132,71 +152,80 @@ static void climate_step(w_climate_ctx_t *ctx, float delta)
 
 static void climate_minus_cb(lv_event_t *e)
 {
-    climate_step((w_climate_ctx_t *)lv_event_get_user_data(e), -CLIMATE_STEP);
+    climate_step((w_climate_ctx_t *) lv_event_get_user_data(e), -CLIMATE_STEP);
 }
 
 static void climate_plus_cb(lv_event_t *e)
 {
-    climate_step((w_climate_ctx_t *)lv_event_get_user_data(e), CLIMATE_STEP);
+    climate_step((w_climate_ctx_t *) lv_event_get_user_data(e), CLIMATE_STEP);
 }
 
 /* ---- option popup ---------------------------------------------------- */
 
-typedef struct {
+typedef struct
+{
     w_climate_ctx_t *ctx;
     bool fan;
 } climate_popup_target_t;
 
 static void climate_popup_close(w_climate_ctx_t *ctx)
 {
-    if (ctx != NULL && ctx->popup != NULL) {
+    if (ctx != NULL && ctx->popup != NULL)
+    {
         ui_transition_close(ctx->popup);
     }
 }
 
 static void climate_popup_deleted_cb(lv_event_t *e)
 {
-    w_climate_ctx_t *ctx = (w_climate_ctx_t *)lv_event_get_user_data(e);
-    if (ctx != NULL) {
+    w_climate_ctx_t *ctx = (w_climate_ctx_t *) lv_event_get_user_data(e);
+    if (ctx != NULL)
+    {
         ctx->popup = NULL;
     }
 }
 
 static void climate_popup_backdrop_cb(lv_event_t *e)
 {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
-        climate_popup_close((w_climate_ctx_t *)lv_event_get_user_data(e));
+    if (lv_event_get_target(e) == lv_event_get_current_target(e))
+    {
+        climate_popup_close((w_climate_ctx_t *) lv_event_get_user_data(e));
     }
 }
 
 static void climate_popup_close_cb(lv_event_t *e)
 {
-    climate_popup_close((w_climate_ctx_t *)lv_event_get_user_data(e));
+    climate_popup_close((w_climate_ctx_t *) lv_event_get_user_data(e));
 }
 
 /* Which of the three option popups (operating mode, fan mode, swing mode) a button belongs to,
  * encoded into the option button's user data alongside its index so one click handler serves all
  * three (climate_option_cb). */
-#define CLIMATE_POPUP_MODE 0U
-#define CLIMATE_POPUP_FAN 1U
+#define CLIMATE_POPUP_MODE  0U
+#define CLIMATE_POPUP_FAN   1U
 #define CLIMATE_POPUP_SWING 2U
 
 static void climate_option_cb(lv_event_t *e)
 {
-    w_climate_ctx_t *ctx = (w_climate_ctx_t *)lv_event_get_user_data(e);
+    w_climate_ctx_t *ctx = (w_climate_ctx_t *) lv_event_get_user_data(e);
     lv_obj_t *btn = lv_event_get_target(e);
-    uintptr_t tag = (uintptr_t)lv_obj_get_user_data(btn);
-    if (ctx == NULL) {
+    uintptr_t tag = (uintptr_t) lv_obj_get_user_data(btn);
+    if (ctx == NULL)
+    {
         return;
     }
-    if (ctx->unavailable) return;
-    const unsigned kind = (unsigned)((tag >> 8) & 0x3U);
-    const int idx = (int)(tag & 0xFFU);
+    if (ctx->unavailable)
+    {
+        return;
+    }
+    const unsigned kind = (unsigned) ((tag >> 8) & 0x3U);
+    const int idx = (int) (tag & 0xFFU);
     const char *value = NULL;
     const char *service = NULL;
     const char *payload_key = NULL;
     char *dst = NULL;
-    switch (kind) {
+    switch (kind)
+    {
         case CLIMATE_POPUP_FAN:
             value = idx < ctx->fan_mode_count ? ctx->fan_modes[idx] : NULL;
             service = "set_fan_mode";
@@ -217,17 +246,21 @@ static void climate_option_cb(lv_event_t *e)
             dst = ctx->hvac_mode;
             break;
     }
-    if (value != NULL) {
-        if (ctx->knx) {
+    if (value != NULL)
+    {
+        if (ctx->knx)
+        {
             const int mode = knx_hvac_mode_value(value);
             if (kind == CLIMATE_POPUP_MODE && mode >= 0 && knx_control_can_write(ctx->knx, KNX_HVAC_MODE_COMMAND))
-                (void)knx_widget_control_roles(ctx->knx, KNX_SET_HVAC_MODE, mode);
+            {
+                (void) knx_widget_control_roles(ctx->knx, KNX_SET_HVAC_MODE, mode);
+            }
             climate_popup_close(ctx);
             return;
         }
         char payload[APP_MAX_ENTITY_ID_LEN + 64];
         snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\",\"%s\":\"%s\"}", ctx->entity_id, payload_key, value);
-        (void)ha_client_call_service("climate", service, payload);
+        (void) ha_client_call_service("climate", service, payload);
         strlcpy(dst, value, CLIMATE_OPTION_LEN);
         climate_render(ctx);
     }
@@ -239,36 +272,51 @@ static const char *climate_mode_text(const char *mode, char *buf, size_t buf_siz
     char key[48];
     snprintf(key, sizeof(key), "climate.mode.%s", mode);
     const char *text = ui_i18n_get(key, "");
-    if (text[0] != '\0') {
+    if (text[0] != '\0')
+    {
         return text;
     }
     /* Unknown mode: show the raw name with a capital first letter. */
     strlcpy(buf, mode, buf_size);
-    if (buf[0] >= 'a' && buf[0] <= 'z') {
-        buf[0] = (char)(buf[0] - 'a' + 'A');
+    if (buf[0] >= 'a' && buf[0] <= 'z')
+    {
+        buf[0] = (char) (buf[0] - 'a' + 'A');
     }
-    for (char *c = buf; *c != '\0'; c++) {
-        if (*c == '_') *c = ' ';
+    for (char *c = buf; *c != '\0'; c++)
+    {
+        if (*c == '_')
+        {
+            *c = ' ';
+        }
     }
     return buf;
 }
 
 static void climate_show_popup(w_climate_ctx_t *ctx, unsigned kind)
 {
-    if (ctx == NULL || (ctx->knx && (kind != CLIMATE_POPUP_MODE ||
-        !knx_control_can_write(ctx->knx, KNX_HVAC_MODE_COMMAND)))) return;
-    const int count = kind == CLIMATE_POPUP_FAN ? ctx->fan_mode_count
-                     : kind == CLIMATE_POPUP_SWING ? ctx->swing_mode_count
+    if (ctx == NULL || (ctx->knx && (kind != CLIMATE_POPUP_MODE || !knx_control_can_write(ctx->knx, KNX_HVAC_MODE_COMMAND))))
+    {
+        return;
+    }
+    const int count = kind == CLIMATE_POPUP_FAN     ? ctx->fan_mode_count
+                      : kind == CLIMATE_POPUP_SWING ? ctx->swing_mode_count
                                                     : ctx->hvac_mode_count;
-    if (ctx->popup != NULL || count == 0 || ctx->unavailable) {
+    if (ctx->popup != NULL || count == 0 || ctx->unavailable)
+    {
         return;
     }
     lv_obj_t *screen = lv_scr_act();
     lv_obj_update_layout(screen);
     int sw = lv_obj_get_width(screen);
     int sh = lv_obj_get_height(screen);
-    if (sw <= 0) sw = 720;
-    if (sh <= 0) sh = 720;
+    if (sw <= 0)
+    {
+        sw = 720;
+    }
+    if (sh <= 0)
+    {
+        sh = 720;
+    }
 
     lv_obj_t *overlay = lv_obj_create(lv_layer_top());
     lv_obj_set_size(overlay, sw, sh);
@@ -287,8 +335,14 @@ static void climate_show_popup(w_climate_ctx_t *ctx, unsigned kind)
     const int row_gap = 8;
     const int head_h = 52;
     int card_w = sw - 48;
-    if (card_w > 380) card_w = 380;
-    if (card_w < 240) card_w = 240;
+    if (card_w > 380)
+    {
+        card_w = 380;
+    }
+    if (card_w < 240)
+    {
+        card_w = 240;
+    }
     int want_h = head_h + count * (row_h + row_gap) + 12;
     int card_h = want_h < sh - 48 ? want_h : sh - 48;
 
@@ -300,8 +354,8 @@ static void climate_show_popup(w_climate_ctx_t *ctx, unsigned kind)
     lv_obj_set_style_pad_all(card, 14, LV_PART_MAIN);
 
     lv_obj_t *title = lv_label_create(card);
-    const char *title_text = kind == CLIMATE_POPUP_FAN ? ui_i18n_get("climate.fan_title", "Fan mode")
-                            : kind == CLIMATE_POPUP_SWING ? ui_i18n_get("climate.swing_title", "Swing mode")
+    const char *title_text = kind == CLIMATE_POPUP_FAN     ? ui_i18n_get("climate.fan_title", "Fan mode")
+                             : kind == CLIMATE_POPUP_SWING ? ui_i18n_get("climate.swing_title", "Swing mode")
                                                            : ui_i18n_get("climate.mode_title", "Mode");
     lv_label_set_text(title, title_text);
     lv_obj_set_style_text_font(title, ui_font_role(UI_TEXT_META), LV_PART_MAIN);
@@ -322,17 +376,16 @@ static void climate_show_popup(w_climate_ctx_t *ctx, unsigned kind)
     lv_obj_set_scrollable(list, true);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
 
-    const char *current = kind == CLIMATE_POPUP_FAN ? ctx->fan_mode
-                        : kind == CLIMATE_POPUP_SWING ? ctx->swing_mode
-                                                       : ctx->hvac_mode;
-    for (int i = 0; i < count; i++) {
-        const char *value = kind == CLIMATE_POPUP_FAN ? ctx->fan_modes[i]
-                           : kind == CLIMATE_POPUP_SWING ? ctx->swing_modes[i]
+    const char *current = kind == CLIMATE_POPUP_FAN ? ctx->fan_mode : kind == CLIMATE_POPUP_SWING ? ctx->swing_mode : ctx->hvac_mode;
+    for (int i = 0; i < count; i++)
+    {
+        const char *value = kind == CLIMATE_POPUP_FAN     ? ctx->fan_modes[i]
+                            : kind == CLIMATE_POPUP_SWING ? ctx->swing_modes[i]
                                                           : ctx->hvac_modes[i];
         const bool active = strcmp(value, current) == 0;
         lv_obj_t *btn = lv_btn_create(list);
         lv_obj_set_size(btn, LV_PCT(100), row_h);
-        lv_obj_set_user_data(btn, (void *)(uintptr_t)((kind << 8) | (unsigned)i));
+        lv_obj_set_user_data(btn, (void *) (uintptr_t) ((kind << 8) | (unsigned) i));
         lv_obj_add_event_cb(btn, climate_option_cb, LV_EVENT_CLICKED, ctx);
         lv_obj_set_style_radius(btn, ui_style_radius(12), LV_PART_MAIN);
         ui_style_action_button(btn, NULL, active ? UI_CONTROL_SELECTED : UI_CONTROL_ACTION, true);
@@ -348,17 +401,17 @@ static void climate_show_popup(w_climate_ctx_t *ctx, unsigned kind)
 
 static void climate_mode_btn_cb(lv_event_t *e)
 {
-    climate_show_popup((w_climate_ctx_t *)lv_event_get_user_data(e), CLIMATE_POPUP_MODE);
+    climate_show_popup((w_climate_ctx_t *) lv_event_get_user_data(e), CLIMATE_POPUP_MODE);
 }
 
 static void climate_fan_btn_cb(lv_event_t *e)
 {
-    climate_show_popup((w_climate_ctx_t *)lv_event_get_user_data(e), CLIMATE_POPUP_FAN);
+    climate_show_popup((w_climate_ctx_t *) lv_event_get_user_data(e), CLIMATE_POPUP_FAN);
 }
 
 static void climate_swing_btn_cb(lv_event_t *e)
 {
-    climate_show_popup((w_climate_ctx_t *)lv_event_get_user_data(e), CLIMATE_POPUP_SWING);
+    climate_show_popup((w_climate_ctx_t *) lv_event_get_user_data(e), CLIMATE_POPUP_SWING);
 }
 
 /* ---- layout and rendering -------------------------------------------- */
@@ -407,8 +460,8 @@ static lv_obj_t *climate_chip(lv_obj_t *parent, lv_obj_t **out_label, lv_event_c
  * compact layout. */
 #define CLIMATE_SPLIT_MIN_W 360
 
-static void climate_layout_split(w_climate_ctx_t *ctx, lv_coord_t w, lv_coord_t pad, lv_coord_t chips_y,
-                                 lv_coord_t title_h, lv_coord_t current_h)
+static void climate_layout_split(w_climate_ctx_t *ctx, lv_coord_t w, lv_coord_t pad, lv_coord_t chips_y, lv_coord_t title_h,
+                                 lv_coord_t current_h)
 {
     const lv_coord_t left_w = w * 42 / 100 - pad;
     const lv_coord_t right_x = w * 42 / 100 + 6;
@@ -433,13 +486,15 @@ static void climate_layout_split(w_climate_ctx_t *ctx, lv_coord_t w, lv_coord_t 
 /* A chip shows "Fan: Auto"; on a narrow tile only "Auto" fits without ending in "...". */
 static void climate_chip_fit(lv_obj_t *label, const char *full, const char *bare)
 {
-    if (label == NULL || full[0] == '\0') {
+    if (label == NULL || full[0] == '\0')
+    {
         return;
     }
     lv_point_t size;
     lv_text_get_size(&size, full, lv_obj_get_style_text_font(label, LV_PART_MAIN), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const char *use = (lv_obj_get_width(label) > 0 && size.x > lv_obj_get_content_width(label)) ? bare : full;
-    if (strcmp(lv_label_get_text(label), use) != 0) {
+    if (strcmp(lv_label_get_text(label), use) != 0)
+    {
         lv_label_set_text(label, use);
     }
 }
@@ -460,17 +515,21 @@ static void climate_layout(w_climate_ctx_t *ctx)
     const lv_coord_t current_h = lv_font_get_line_height(ui_font_role(UI_TEXT_META));
     /* A short tile (the 240x180 minimum with two chip rows) left the target and its buttons no
      * room: there the current temperature moves into the title row and the chips get lower. */
-    const bool compact = ui_widget_name_enabled(ctx->title) && h - 2 * pad - (title_h + current_h + 8) - (38 + (two_chip_rows ? 8 + 38 : 0)) < 48;
+    const bool compact =
+        ui_widget_name_enabled(ctx->title) && h - 2 * pad - (title_h + current_h + 8) - (38 + (two_chip_rows ? 8 + 38 : 0)) < 48;
     const lv_coord_t chip_h = compact ? 32 : 38;
     const lv_coord_t chip_row_gap = compact ? 6 : 8;
     const lv_coord_t chips_block_h = chip_h + (two_chip_rows ? chip_row_gap + chip_h : 0);
 
-    if (compact) {
+    if (compact)
+    {
         lv_obj_set_style_text_align(ctx->current, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
         lv_obj_set_size(ctx->current, (w - 2 * pad) / 2, current_h);
         lv_obj_set_pos(ctx->current, w - pad - (w - 2 * pad) / 2, 10 + (title_h - current_h) / 2);
         lv_obj_set_size(ctx->title, (w - 2 * pad) / 2 - 4, title_h);
-    } else {
+    }
+    else
+    {
         lv_obj_set_style_text_align(ctx->current, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
         lv_obj_set_size(ctx->current, w - 2 * pad, current_h);
         lv_obj_set_pos(ctx->current, pad, 10 + title_h + ui_widget_name_gap(ctx->title, 2));
@@ -483,8 +542,14 @@ static void climate_layout(w_climate_ctx_t *ctx)
     const lv_coord_t area_top = 10 + title_h + (compact ? 0 : current_h) + 8;
     const lv_coord_t area_h = chips_y - area_top - 6;
     lv_coord_t btn = area_h < 96 ? area_h - 8 : 64;
-    if (btn < 34) btn = 34;
-    if (btn > 64) btn = 64;
+    if (btn < 34)
+    {
+        btn = 34;
+    }
+    if (btn > 64)
+    {
+        btn = 64;
+    }
     /* The target reading ("21.0C") is ui_font_role(UI_TEXT_VALUE), six characters wide at a large size --
      * the old width floor below (40 px) only kept it from going negative, not from actually
      * fitting the text, so at the widget's minimum width the buttons crowded the reading until
@@ -492,10 +557,12 @@ static void climate_layout(w_climate_ctx_t *ctx)
      * what it takes to give the reading real room, rather than the other way around. */
     const lv_coord_t min_target_w = 100;
     lv_coord_t max_btn_for_w = (w - 2 * pad - 12 - min_target_w) / 2;
-    if (btn > max_btn_for_w) {
+    if (btn > max_btn_for_w)
+    {
         btn = max_btn_for_w;
     }
-    if (btn < 28) {
+    if (btn < 28)
+    {
         btn = 28;
     }
     const lv_coord_t mid_y = area_top + area_h / 2;
@@ -509,7 +576,8 @@ static void climate_layout(w_climate_ctx_t *ctx)
     lv_obj_set_pos(ctx->target_label, pad + btn + 6, mid_y - lv_font_get_line_height(ui_font_role(UI_TEXT_VALUE)) / 2);
 
     const lv_coord_t gap = 10;
-    if (two_chip_rows) {
+    if (two_chip_rows)
+    {
         /* Mode on its own full-width row, fan and swing sharing the row below it. */
         lv_obj_set_size(ctx->mode_btn, w - 2 * pad, chip_h);
         lv_obj_set_pos(ctx->mode_btn, pad, chips_y);
@@ -529,14 +597,17 @@ static void climate_layout(w_climate_ctx_t *ctx)
         lv_obj_set_pos(ctx->swing_btn, pad + half_w + gap, row2_y);
         lv_obj_set_width(ctx->swing_label, half_w - 16);
         lv_obj_center(ctx->swing_label);
-    } else {
+    }
+    else
+    {
         /* Zero or one extra chip: same single-row layout this tile has always used. */
         const lv_coord_t chip_w = (fan || swing) ? (w - 2 * pad - gap) / 2 : w - 2 * pad;
         lv_obj_set_size(ctx->mode_btn, chip_w, chip_h);
         lv_obj_set_pos(ctx->mode_btn, pad, chips_y);
         lv_obj_set_width(ctx->mode_label, chip_w - 16);
         lv_obj_center(ctx->mode_label);
-        if (fan || swing) {
+        if (fan || swing)
+        {
             lv_obj_t *extra_btn = fan ? ctx->fan_btn : ctx->swing_btn;
             lv_obj_t *extra_label = fan ? ctx->fan_label : ctx->swing_label;
             lv_obj_set_hidden(extra_btn, false);
@@ -545,12 +616,15 @@ static void climate_layout(w_climate_ctx_t *ctx)
             lv_obj_set_width(extra_label, chip_w - 16);
             lv_obj_center(extra_label);
             lv_obj_set_hidden(fan ? ctx->swing_btn : ctx->fan_btn, true);
-        } else {
+        }
+        else
+        {
             lv_obj_set_hidden(ctx->fan_btn, true);
             lv_obj_set_hidden(ctx->swing_btn, true);
         }
     }
-    if (ui_style_traits()->split_wide_tiles && w >= CLIMATE_SPLIT_MIN_W) {
+    if (ui_style_traits()->split_wide_tiles && w >= CLIMATE_SPLIT_MIN_W)
+    {
         climate_layout_split(ctx, w, pad, chips_y, title_h, current_h);
     }
     lv_obj_update_layout(ctx->card);
@@ -563,85 +637,111 @@ static void climate_render(w_climate_ctx_t *ctx)
 {
     char text[64];
     char raw[CLIMATE_OPTION_LEN + 4];
-    if (ctx->has_target && !ctx->unavailable) {
+    if (ctx->has_target && !ctx->unavailable)
+    {
         ui_format_temp_c(text, sizeof(text), true, ctx->target);
-    } else {
+    }
+    else
+    {
         snprintf(text, sizeof(text), "--");
     }
     lv_label_set_text(ctx->target_label, text);
 
-    if (ctx->unavailable) {
+    if (ctx->unavailable)
+    {
         snprintf(text, sizeof(text), "%s", ui_i18n_get("common.unavailable", "unavailable"));
-    } else if (ctx->has_current) {
+    }
+    else if (ctx->has_current)
+    {
         char temp_text[16];
         ui_format_temp_c(temp_text, sizeof(temp_text), true, ctx->current_temp);
         snprintf(text, sizeof(text), "%s %s", ui_i18n_get("climate.current", "Now"), temp_text);
         snprintf(ctx->current_bare, sizeof(ctx->current_bare), "%s", temp_text);
-    } else {
+    }
+    else
+    {
         text[0] = '\0';
         ctx->current_bare[0] = '\0';
     }
     snprintf(ctx->current_full, sizeof(ctx->current_full), "%s", text);
     lv_label_set_text(ctx->current, text);
 
-    lv_label_set_text(ctx->mode_label, (!ctx->unavailable && ctx->hvac_mode[0] != '\0') ? climate_mode_text(ctx->hvac_mode, raw, sizeof(raw)) : "--");
-    if (ctx->fan_mode_count > 0) {
+    lv_label_set_text(ctx->mode_label,
+                      (!ctx->unavailable && ctx->hvac_mode[0] != '\0') ? climate_mode_text(ctx->hvac_mode, raw, sizeof(raw)) : "--");
+    if (ctx->fan_mode_count > 0)
+    {
         snprintf(ctx->fan_bare, sizeof(ctx->fan_bare), "%s",
                  (!ctx->unavailable && ctx->fan_mode[0] != '\0') ? climate_mode_text(ctx->fan_mode, raw, sizeof(raw)) : "--");
         snprintf(ctx->fan_full, sizeof(ctx->fan_full), "%s: %s", ui_i18n_get("climate.fan_short", "Fan"), ctx->fan_bare);
         lv_label_set_text(ctx->fan_label, ctx->fan_full);
     }
-    if (ctx->swing_mode_count > 0) {
+    if (ctx->swing_mode_count > 0)
+    {
         snprintf(ctx->swing_bare, sizeof(ctx->swing_bare), "%s",
                  (!ctx->unavailable && ctx->swing_mode[0] != '\0') ? climate_mode_text(ctx->swing_mode, raw, sizeof(raw)) : "--");
         snprintf(ctx->swing_full, sizeof(ctx->swing_full), "%s: %s", ui_i18n_get("climate.swing_short", "Swing"), ctx->swing_bare);
         lv_label_set_text(ctx->swing_label, ctx->swing_full);
     }
-    if (ctx->unavailable || (ctx->knx && !climate_target_enabled(ctx))) {
+    if (ctx->unavailable || (ctx->knx && !climate_target_enabled(ctx)))
+    {
         ctx->pending_send = false;
-        if (ctx->send_timer != NULL) lv_timer_pause(ctx->send_timer);
+        if (ctx->send_timer != NULL)
+        {
+            lv_timer_pause(ctx->send_timer);
+        }
     }
     if (ctx->unavailable || (ctx->knx && !knx_control_can_write(ctx->knx, KNX_HVAC_MODE_COMMAND)))
+    {
         climate_popup_close(ctx);
+    }
     ui_style_action_button(ctx->btn_minus, lv_obj_get_child(ctx->btn_minus, 0), UI_CONTROL_ACTION, climate_target_enabled(ctx));
     ui_style_action_button(ctx->btn_plus, lv_obj_get_child(ctx->btn_plus, 0), UI_CONTROL_ACTION, climate_target_enabled(ctx));
-    ui_style_action_button(ctx->mode_btn, ctx->mode_label, UI_CONTROL_ACTION, !ctx->unavailable && ctx->hvac_mode_count > 0 &&
-        (!ctx->knx || knx_control_can_write(ctx->knx, KNX_HVAC_MODE_COMMAND)));
+    ui_style_action_button(ctx->mode_btn, ctx->mode_label, UI_CONTROL_ACTION,
+                           !ctx->unavailable && ctx->hvac_mode_count > 0 &&
+                               (!ctx->knx || knx_control_can_write(ctx->knx, KNX_HVAC_MODE_COMMAND)));
     ui_style_action_button(ctx->fan_btn, ctx->fan_label, UI_CONTROL_ACTION, !ctx->unavailable && ctx->fan_mode_count > 0);
     ui_style_action_button(ctx->swing_btn, ctx->swing_label, UI_CONTROL_ACTION, !ctx->unavailable && ctx->swing_mode_count > 0);
-    const bool active = !ctx->unavailable && strcmp(ctx->hvac_mode, "off") != 0 &&
-        (!ctx->knx || (ctx->hvac_mode[0] && strcmp(ctx->hvac_mode, "unknown")));
+    const bool active =
+        !ctx->unavailable && strcmp(ctx->hvac_mode, "off") != 0 && (!ctx->knx || (ctx->hvac_mode[0] && strcmp(ctx->hvac_mode, "unknown")));
     ui_style_card_set_active(ctx->card, active);
-    lv_obj_set_style_text_color(ctx->target_label, lv_color_hex(active ? APP_UI_COLOR_TEXT_PRIMARY : APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->target_label, lv_color_hex(active ? APP_UI_COLOR_TEXT_PRIMARY : APP_UI_COLOR_TEXT_MUTED),
+                                LV_PART_MAIN);
     climate_layout(ctx);
 }
 
 static void climate_event_cb(lv_event_t *event)
 {
-    w_climate_ctx_t *ctx = (w_climate_ctx_t *)lv_event_get_user_data(event);
+    w_climate_ctx_t *ctx = (w_climate_ctx_t *) lv_event_get_user_data(event);
     lv_event_code_t code = lv_event_get_code(event);
-    if (code == LV_EVENT_DELETE && ctx != NULL) {
-        if (ctx->popup != NULL) {
+    if (code == LV_EVENT_DELETE && ctx != NULL)
+    {
+        if (ctx->popup != NULL)
+        {
             lv_obj_t *p = ctx->popup;
             ctx->popup = NULL;
             lv_obj_del(p);
         }
-        if (ctx->send_timer != NULL) {
+        if (ctx->send_timer != NULL)
+        {
             lv_timer_del(ctx->send_timer);
         }
         free(ctx);
-    } else if (code == LV_EVENT_SIZE_CHANGED && ctx != NULL) {
+    }
+    else if (code == LV_EVENT_SIZE_CHANGED && ctx != NULL)
+    {
         climate_layout(ctx);
     }
 }
 
 esp_err_t w_climate_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
     w_climate_ctx_t *ctx = ui_knx_control_context(sizeof(*ctx), def, out_instance);
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
     snprintf(ctx->entity_id, sizeof(ctx->entity_id), "%s", def->entity_id);
@@ -702,11 +802,14 @@ static int climate_read_options(cJSON *arr, char out[][CLIMATE_OPTION_LEN])
 {
     int n = 0;
     cJSON *item = NULL;
-    cJSON_ArrayForEach(item, arr) {
-        if (n >= CLIMATE_MAX_OPTIONS) {
+    cJSON_ArrayForEach(item, arr)
+    {
+        if (n >= CLIMATE_MAX_OPTIONS)
+        {
             break;
         }
-        if (cJSON_IsString(item) && item->valuestring != NULL) {
+        if (cJSON_IsString(item) && item->valuestring != NULL)
+        {
             strlcpy(out[n++], item->valuestring, CLIMATE_OPTION_LEN);
         }
     }
@@ -715,64 +818,89 @@ static int climate_read_options(cJSON *arr, char out[][CLIMATE_OPTION_LEN])
 
 void w_climate_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) {
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
         return;
     }
-    w_climate_ctx_t *ctx = (w_climate_ctx_t *)instance->ctx;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    w_climate_ctx_t *ctx = (w_climate_ctx_t *) instance->ctx;
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
         return;
     }
     ctx->unavailable = strcmp(state->state, "unavailable") == 0 || (!ctx->knx && strcmp(state->state, "unknown") == 0);
     strlcpy(ctx->hvac_mode, state->state, sizeof(ctx->hvac_mode)); /* the entity state is the hvac mode */
-    if (ctx->knx) {
+    if (ctx->knx)
+    {
         ctx->has_target = ctx->has_current = false;
         ctx->hvac_mode_count = ctx->fan_mode_count = ctx->swing_mode_count = 0;
-        if (!strcmp(ctx->hvac_mode, "unknown")) ctx->hvac_mode[0] = '\0';
+        if (!strcmp(ctx->hvac_mode, "unknown"))
+        {
+            ctx->hvac_mode[0] = '\0';
+        }
     }
     cJSON *attrs = state->attributes_json[0] != '\0' ? cJSON_Parse(state->attributes_json) : NULL;
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         float v = 0.0f;
         cJSON *n = cJSON_GetObjectItemCaseSensitive(attrs, "temperature");
-        if (ctx->knx && cJSON_IsNumber(n) && isfinite(n->valuedouble) && !ctx->unavailable) {
-            if (ctx->pending_send && fabsf(ctx->target - (float)n->valuedouble) > 0.01f) {
+        if (ctx->knx && cJSON_IsNumber(n) && isfinite(n->valuedouble) && !ctx->unavailable)
+        {
+            if (ctx->pending_send && fabsf(ctx->target - (float) n->valuedouble) > 0.01f)
+            {
                 ctx->pending_send = false;
                 lv_timer_pause(ctx->send_timer);
             }
-            ctx->target = (float)n->valuedouble;
+            ctx->target = (float) n->valuedouble;
             ctx->has_target = true;
-        } else if (!ctx->knx && cJSON_IsNumber(n) && !ctx->pending_send) {
-            ctx->target = (float)n->valuedouble;
+        }
+        else if (!ctx->knx && cJSON_IsNumber(n) && !ctx->pending_send)
+        {
+            ctx->target = (float) n->valuedouble;
             ctx->has_target = true;
         }
         n = cJSON_GetObjectItemCaseSensitive(attrs, "current_temperature");
         ctx->has_current = cJSON_IsNumber(n) && (!ctx->knx || (isfinite(n->valuedouble) && !ctx->unavailable));
-        if (ctx->has_current) {
-            ctx->current_temp = (float)n->valuedouble;
+        if (ctx->has_current)
+        {
+            ctx->current_temp = (float) n->valuedouble;
         }
         n = cJSON_GetObjectItemCaseSensitive(attrs, "min_temp");
-        if (cJSON_IsNumber(n)) { v = (float)n->valuedouble; ctx->min_temp = v; }
+        if (cJSON_IsNumber(n))
+        {
+            v = (float) n->valuedouble;
+            ctx->min_temp = v;
+        }
         n = cJSON_GetObjectItemCaseSensitive(attrs, "max_temp");
-        if (cJSON_IsNumber(n)) { v = (float)n->valuedouble; ctx->max_temp = v; }
+        if (cJSON_IsNumber(n))
+        {
+            v = (float) n->valuedouble;
+            ctx->max_temp = v;
+        }
         cJSON *fm = cJSON_GetObjectItemCaseSensitive(attrs, "fan_mode");
         ctx->fan_mode[0] = '\0';
-        if (cJSON_IsString(fm) && fm->valuestring != NULL) {
+        if (cJSON_IsString(fm) && fm->valuestring != NULL)
+        {
             strlcpy(ctx->fan_mode, fm->valuestring, sizeof(ctx->fan_mode));
         }
         cJSON *hm = cJSON_GetObjectItemCaseSensitive(attrs, "hvac_modes");
-        if (cJSON_IsArray(hm)) {
+        if (cJSON_IsArray(hm))
+        {
             ctx->hvac_mode_count = climate_read_options(hm, ctx->hvac_modes);
         }
         cJSON *fms = cJSON_GetObjectItemCaseSensitive(attrs, "fan_modes");
-        if (cJSON_IsArray(fms)) {
+        if (cJSON_IsArray(fms))
+        {
             ctx->fan_mode_count = climate_read_options(fms, ctx->fan_modes);
         }
         cJSON *sm = cJSON_GetObjectItemCaseSensitive(attrs, "swing_mode");
         ctx->swing_mode[0] = '\0';
-        if (cJSON_IsString(sm) && sm->valuestring != NULL) {
+        if (cJSON_IsString(sm) && sm->valuestring != NULL)
+        {
             strlcpy(ctx->swing_mode, sm->valuestring, sizeof(ctx->swing_mode));
         }
         cJSON *sms = cJSON_GetObjectItemCaseSensitive(attrs, "swing_modes");
-        if (cJSON_IsArray(sms)) {
+        if (cJSON_IsArray(sms))
+        {
             ctx->swing_mode_count = climate_read_options(sms, ctx->swing_modes);
         }
         cJSON_Delete(attrs);
@@ -782,11 +910,15 @@ void w_climate_apply_state(ui_widget_instance_t *instance, const ha_state_t *sta
 
 void w_climate_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_climate_ctx_t *ctx = (w_climate_ctx_t *)instance->ctx;
+    w_climate_ctx_t *ctx = (w_climate_ctx_t *) instance->ctx;
     ctx->unavailable = true;
-    if (ctx->knx) ctx->has_target = ctx->has_current = false;
+    if (ctx->knx)
+    {
+        ctx->has_target = ctx->has_current = false;
+    }
     climate_render(ctx);
 }

@@ -20,12 +20,12 @@
 /** @brief Row accumulator borrowing caller-owned scratch for the duration of a resize. */
 typedef struct
 {
-    uint32_t src_w;
-    uint32_t src_h;
-    uint32_t out_w;
-    uint32_t out_h;
-    uint32_t next_sy;  /* next source row to be added */
-    uint32_t rows;     /* source rows added to the current destination row */
+    uint32_t src_w;    /**< Expected number of pixels in each source row. */
+    uint32_t src_h;    /**< Number of input rows to consume before ignoring further input. */
+    uint32_t out_w;    /**< Pixels per emitted row and columns in each scratch buffer. */
+    uint32_t out_h;    /**< Number of destination rows produced from the input. */
+    uint32_t next_sy;  /**< Zero-based index of the next source row; src_h at end of input. */
+    uint32_t rows;     /**< Source rows accumulated in the current output row, reset when it is taken. */
     uint32_t ready_dy; /**< Destination row from the last add that reported a completed row. */
     uint32_t *sum;     /**< Four sums per output column: alpha-weighted RGB and alpha. */
     uint16_t *colcnt;  /**< Number of source columns assigned to each output column. */

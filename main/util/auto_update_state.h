@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/** @brief Stored release tag capacity in bytes, including the NUL terminator. */
 #define AUTO_UPDATE_TAG_LEN 32
 
 /** @brief Persisted result codes; keep their numeric values stable. */
@@ -31,16 +32,22 @@ typedef struct
     int32_t last_attempt_day;              /**< Local day number used to allow at most one attempt per day. */
     char blocked_tag[AUTO_UPDATE_TAG_LEN]; /**< The rolled-back release to exclude from automatic attempts. */
     uint8_t result;                        /**< Value from auto_update_result_t. */
-    char result_tag[AUTO_UPDATE_TAG_LEN];
-    int64_t result_epoch;   /**< Wall-clock seconds when the result was recorded, or zero. */
-    uint8_t notice_pending; /**< The rollback notice has not yet been shown on the panel. */
+    char result_tag[AUTO_UPDATE_TAG_LEN];  /**< Release associated with the last result, not a pending attempt. */
+    int64_t result_epoch;                  /**< Wall-clock seconds when the result was recorded, or zero. */
+    uint8_t notice_pending;                /**< The rollback notice has not yet been shown on the panel. */
 } auto_update_state_t;
 
+/** @brief NVS record layout version checked by the scheduler when loading. */
 #define AUTO_UPDATE_STATE_VERSION 1u
 
 /** @brief Initialize an empty record with the current layout version. */
 void auto_update_state_init(auto_update_state_t *state);
-/** @brief Record the start of an install for the local day and wall time (zero if unknown). */
+/** @brief Record the start of an install without replacing the last completed result.
+ * @param[in,out] state Record that the scheduler must persist before installing.
+ * @param tag Borrowed release tag copied into the record, truncated to fit.
+ * @param epoch Wall-clock seconds at the start, or zero when unknown.
+ * @param day Local day number used to prevent another attempt that day.
+ */
 void auto_update_state_begin(auto_update_state_t *state, const char *tag, int64_t epoch, int32_t day);
 /** @brief Finish an attempt that failed before restart, without blocking the release. */
 void auto_update_state_failed(auto_update_state_t *state, int64_t epoch);

@@ -3,6 +3,9 @@
  *
  * See ha_attrs_compact.h.
  */
+/** @file
+ * @brief Preserve widget-relevant fields when generic entity attributes exceed the model buffer.
+ */
 #include "ha_attrs_compact.h"
 
 #include <math.h>
@@ -20,21 +23,19 @@
  * out to need more belongs in its own compact serializer in ha_client.c instead (see ha_attrs_compact.h).
  */
 static const char *const HA_ATTRS_FALLBACK_KEYS[] = {
-    "device_class",
-    "unit_of_measurement",
-    "state_class",
-    "friendly_name",
-    "entity_picture",
+    "device_class", "unit_of_measurement", "state_class", "friendly_name", "entity_picture",
 };
 
 static bool ha_attrs_copy_key(cJSON *dst_obj, cJSON *src_obj, const char *key)
 {
     cJSON *item = cJSON_GetObjectItemCaseSensitive(src_obj, key);
-    if (item == NULL) {
+    if (item == NULL)
+    {
         return false;
     }
     cJSON *dup = cJSON_Duplicate(item, true);
-    if (dup == NULL) {
+    if (dup == NULL)
+    {
         return false;
     }
     cJSON_AddItemToObject(dst_obj, key, dup);
@@ -48,70 +49,83 @@ static bool ha_attrs_copy_forecast_series(cJSON *dst_obj, cJSON *src_obj)
 {
     cJSON *series = cJSON_GetObjectItemCaseSensitive(src_obj, "detailedForecast");
     const int count = cJSON_IsArray(series) ? cJSON_GetArraySize(series) : 0;
-    if (count < 2 || count > HA_ATTRS_FORECAST_MAX) {
+    if (count < 2 || count > HA_ATTRS_FORECAST_MAX)
+    {
         return false;
     }
     int64_t t0 = 0, prev = 0, step = 0;
     cJSON *kw = cJSON_CreateArray();
-    if (kw == NULL) {
+    if (kw == NULL)
+    {
         return false;
     }
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < count; i++)
+    {
         cJSON *item = cJSON_GetArrayItem(series, i);
         cJSON *start = cJSON_GetObjectItemCaseSensitive(item, "period_start");
         cJSON *value = cJSON_GetObjectItemCaseSensitive(item, "pv_estimate");
         int64_t at;
-        if (!cJSON_IsString(start) || !cJSON_IsNumber(value) || !isfinite(value->valuedouble) ||
-            !iso_time_parse(start->valuestring, &at) || (i > 0 && (at <= prev || (i > 1 && at - prev != step)))) {
+        if (!cJSON_IsString(start) || !cJSON_IsNumber(value) || !isfinite(value->valuedouble) || !iso_time_parse(start->valuestring, &at) ||
+            (i > 0 && (at <= prev || (i > 1 && at - prev != step))))
+        {
             cJSON_Delete(kw);
             return false;
         }
-        if (i == 0) t0 = at;
-        if (i == 1) step = at - prev;
+        if (i == 0)
+            t0 = at;
+        if (i == 1)
+            step = at - prev;
         prev = at;
         cJSON_AddItemToArray(kw, cJSON_CreateNumber(floor(value->valuedouble * 100.0 + 0.5) / 100.0));
     }
-    cJSON_AddNumberToObject(dst_obj, "fc_t0", (double)t0);
-    cJSON_AddNumberToObject(dst_obj, "fc_step", (double)step);
+    cJSON_AddNumberToObject(dst_obj, "fc_t0", (double) t0);
+    cJSON_AddNumberToObject(dst_obj, "fc_step", (double) step);
     cJSON_AddItemToObject(dst_obj, "fc_kw", kw);
     return true;
 }
 
 bool ha_attrs_build_generic_overflow_fallback(cJSON *src_attrs, char *out_json, size_t out_json_size)
 {
-    if (out_json == NULL || out_json_size == 0) {
+    if (out_json == NULL || out_json_size == 0)
+    {
         return false;
     }
     snprintf(out_json, out_json_size, "{}"); /* the safe result if anything below bails out */
-    if (!cJSON_IsObject(src_attrs)) {
+    if (!cJSON_IsObject(src_attrs))
+    {
         return false;
     }
 
     cJSON *compact = cJSON_CreateObject();
-    if (compact == NULL) {
+    if (compact == NULL)
+    {
         return false;
     }
 
     bool any = false;
-    for (size_t i = 0; i < sizeof(HA_ATTRS_FALLBACK_KEYS) / sizeof(HA_ATTRS_FALLBACK_KEYS[0]); i++) {
+    for (size_t i = 0; i < sizeof(HA_ATTRS_FALLBACK_KEYS) / sizeof(HA_ATTRS_FALLBACK_KEYS[0]); i++)
+    {
         any |= ha_attrs_copy_key(compact, src_attrs, HA_ATTRS_FALLBACK_KEYS[i]);
     }
     any |= ha_attrs_copy_forecast_series(compact, src_attrs);
 
-    if (!any) {
+    if (!any)
+    {
         cJSON_Delete(compact);
         return false;
     }
 
     char *compact_json = cJSON_PrintUnformatted(compact);
     cJSON_Delete(compact);
-    if (compact_json == NULL) {
+    if (compact_json == NULL)
+    {
         return false;
     }
 
     size_t len = strlen(compact_json);
     bool fits = len < out_json_size;
-    if (fits) {
+    if (fits)
+    {
         memcpy(out_json, compact_json, len + 1U);
     } /* else out_json keeps the "{}" written above -- still valid JSON, unlike a raw truncated copy */
     cJSON_free(compact_json);

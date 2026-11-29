@@ -9,6 +9,9 @@
  * Stocks & ETFs widget needs to know how to read a quote (ha_quote.h). Requests and answers run on
  * the HA task; the lookups and formatting may be called from any task.
  */
+/** @file
+ * @brief Schedule entity registry lookups and cache the display precision and quote platform metadata.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -36,8 +39,7 @@ cJSON *ha_display_precision_next_request(uint32_t msg_id, int64_t now_ms);
 void ha_display_precision_cancel(void);
 /* HA task: stores a get_entries answer and reports each entity whose precision changed; false if
  * msg_id is not ours. */
-bool ha_display_precision_handle_result(
-    uint32_t msg_id, bool success, const cJSON *result, ha_display_precision_changed_fn changed);
+bool ha_display_precision_handle_result(uint32_t msg_id, bool success, const cJSON *result, ha_display_precision_changed_fn changed);
 
 /* Any task: the integration of entity_id from its registry entry: NULL while not answered yet, "" when the
  * lookup failed or timed out, "easy_stock", or "other" for any other integration (and for

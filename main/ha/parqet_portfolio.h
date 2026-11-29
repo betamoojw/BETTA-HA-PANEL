@@ -4,7 +4,11 @@
  * Reads the portfolio sensors of the Parqet Companion integration (cubinet-code/ha-parqet-companion) for the parqet_portfolio widget.
  * The total value sensor carries the attributes `interval`, `holdings_count` and `top_holdings` (up to five {name, value, weight});
  * every sensor of the integration reports its figures for that one interval. The return in percent is not computed here: the
- * total value includes cash, so gain / (value - gain) does not match Parqet's own figure (27.7 % against 24.4 % on the owner's portfolio, 2026-10-18). Pure functions, host-tested.
+ * total value includes cash, so gain / (value - gain) does not match Parqet's own figure (27.7 % against 24.4 % on the owner's portfolio,
+ * 2026-10-18). Pure functions, host-tested.
+ */
+/** @file
+ * @brief Normalize Parqet portfolio sensor attributes and format values for the dashboard.
  */
 #pragma once
 
@@ -14,21 +18,23 @@
 #include "cJSON.h"
 
 #define PARQET_MAX_HOLDINGS 5
-#define PARQET_NAME_MAX 40 /* bytes including the terminator; longer fund names are cut at a character boundary */
+#define PARQET_NAME_MAX     40 /* bytes including the terminator; longer fund names are cut at a character boundary */
 
-typedef struct {
+typedef struct
+{
     char name[PARQET_NAME_MAX];
     double value;  /* in the sensor's currency */
     double weight; /* percent of the portfolio */
 } parqet_holding_t;
 
-typedef struct {
-    char interval[8]; /* the integration's interval code: "max", "1y", "ytd" ... ("" when absent) */
-    char unit[8];     /* unit_of_measurement of the total value sensor, "EUR" */
-    char entry_id[40];     /* the integration's config entry and portfolio, for the WebSocket command of a chosen interval */
+typedef struct
+{
+    char interval[8];  /* the integration's interval code: "max", "1y", "ytd" ... ("" when absent) */
+    char unit[8];      /* unit_of_measurement of the total value sensor, "EUR" */
+    char entry_id[40]; /* the integration's config entry and portfolio, for the WebSocket command of a chosen interval */
     char portfolio_id[40];
     int holdings_count;
-    int count;        /* entries in holding[] */
+    int count; /* entries in holding[] */
     parqet_holding_t holding[PARQET_MAX_HOLDINGS];
 } parqet_attrs_t;
 

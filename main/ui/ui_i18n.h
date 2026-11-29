@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  */
+/** @file
+ * @brief Manage the active translation tree, English fallback, and UTF-8-safe weekday labels.
+ */
 #pragma once
 
 #include "esp_err.h"

@@ -17,9 +17,12 @@
 #include "cJSON.h"
 #include "util/sha256_soft.h"
 
-#define META_MAX     2048U
-#define PREFIX_SIZE  44U /* magic[8], metadata length LE32, metadata SHA256[32] */
+/** @brief Maximum serialized JSON metadata length in bytes, excluding its terminator. */
+#define META_MAX 2048U
+/** @brief On-disk prefix: eight-byte magic, little-endian metadata length, then metadata SHA-256. */
+#define PREFIX_SIZE  44U
 #define PATH_MAX_LEN 176
+/** @brief Eight-byte archive format signature; its C string terminator is not stored. */
 static const char MAGIC[] = "BHCD0001";
 
 bool coredump_store_id_valid(const char *id)
@@ -74,6 +77,7 @@ bool coredump_store_hash(coredump_reader_t read, void *context, size_t size, cha
     return true;
 }
 
+/** @brief Construct a filename only from a validated ID inside the initialized directory. */
 static bool record_path(const coredump_store_t *store, const char *id, char path[PATH_MAX_LEN])
 {
     if (!store || !coredump_store_id_valid(id))
@@ -84,6 +88,7 @@ static bool record_path(const coredump_store_t *store, const char *id, char path
     return true;
 }
 
+/** @return A caller-owned object using stable archive field names, or NULL on allocation failure. */
 static cJSON *record_json(const coredump_record_t *r)
 {
     cJSON *j = cJSON_CreateObject();
@@ -130,6 +135,7 @@ fail:
     return NULL;
 }
 
+/** @brief Read a required metadata string, rejecting values that would truncate. */
 static bool json_string(const cJSON *j, const char *key, char *out, size_t capacity)
 {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, key);
@@ -141,6 +147,7 @@ static bool json_string(const cJSON *j, const char *key, char *out, size_t capac
     return true;
 }
 
+/** @return True only for a nonnegative whole number within the field bound; use out only on success. */
 static bool json_number(const cJSON *j, const char *key, double maximum, double *out)
 {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, key);
@@ -152,6 +159,7 @@ static bool json_number(const cJSON *j, const char *key, double maximum, double 
     return *out == (double) (uint64_t) *out;
 }
 
+/** @brief Decode complete metadata and validate its field bounds before trusting the payload length. */
 static bool parse_record(const char *meta, coredump_record_t *r)
 {
     cJSON *j = cJSON_ParseWithOpts(meta, NULL, true);
@@ -200,6 +208,9 @@ static bool parse_record(const char *meta, coredump_record_t *r)
     return ok && r->size > 0 && coredump_store_id_valid(r->id);
 }
 
+/** @brief Verify the prefix and metadata, locating raw bytes without hashing the payload.
+ * @pre The stream is positioned at the start of the archive file.
+ */
 static bool read_header(FILE *f, coredump_record_t *record, size_t *raw_offset)
 {
     uint8_t prefix[PREFIX_SIZE];
@@ -231,12 +242,14 @@ static bool read_header(FILE *f, coredump_record_t *record, size_t *raw_offset)
     return true;
 }
 
+/** @brief Borrow an open file and translate raw dump offsets past its archive header. */
 typedef struct
 {
     FILE *file;
-    size_t start;
+    size_t start; /**< File offset in bytes of the first raw dump byte. */
 } file_reader_t;
 
+/** @return True only when the seek and complete read of the requested raw region both succeed. */
 static bool read_file(void *context, size_t offset, void *buffer, size_t size)
 {
     file_reader_t *r = context;
@@ -262,6 +275,7 @@ static bool validate_file(const char *path, coredump_record_t *record)
     return ok;
 }
 
+/** @return Whether a sorts ahead of b by archive sequence, breaking ties by report ID. */
 static bool newer(const coredump_record_t *a, const coredump_record_t *b)
 {
     if (a->archive_seq != b->archive_seq)
@@ -271,6 +285,7 @@ static bool newer(const coredump_record_t *a, const coredump_record_t *b)
     return strcmp(a->id, b->id) > 0;
 }
 
+/** @brief Insert into the bounded newest-first cache without deleting any files. */
 static void retain(coredump_store_t *store, const coredump_record_t *record)
 {
     size_t at = 0;

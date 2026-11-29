@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork.
  */
+/** @file
+ * @brief Manage built-in and custom RGB palettes and translate them to and from theme JSON.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -12,19 +15,21 @@
 #include "esp_err.h"
 
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 #endif
 
 #ifndef APP_MAX_THEME_ID_LEN
-#define APP_MAX_THEME_ID_LEN 32
+#  define APP_MAX_THEME_ID_LEN 32
 #endif
 #ifndef APP_MAX_THEME_NAME_LEN
-#define APP_MAX_THEME_NAME_LEN 48
+#  define APP_MAX_THEME_NAME_LEN 48
 #endif
 
 /* Flat palette struct: every APP_UI_COLOR_* has a matching field here.
  * Values are 0xRRGGBB (24-bit). */
-typedef struct {
+typedef struct
+{
     uint32_t screen_bg;
     uint32_t screen_bg_grad;
     uint32_t content_bg;
@@ -91,7 +96,8 @@ typedef struct {
     uint32_t weather_icon;
 } theme_palette_t;
 
-typedef struct {
+typedef struct
+{
     char id[APP_MAX_THEME_ID_LEN];
     char name[APP_MAX_THEME_NAME_LEN];
     bool builtin;

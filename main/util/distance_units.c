@@ -12,7 +12,8 @@
 #include <string.h>
 
 #define METRES_PER_KM 1000.0
-#define KM_PER_MILE   1.609344
+/** @brief Kilometres per international statute mile, not per nautical mile. */
+#define KM_PER_MILE 1.609344
 
 bool distance_to_km(const char *unit, double *value)
 {

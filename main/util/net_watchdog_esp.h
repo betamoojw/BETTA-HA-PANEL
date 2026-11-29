@@ -15,5 +15,10 @@
  * @param ha_expected Whether a Home Assistant connection is configured.
  */
 void net_watchdog_start(bool wifi_configured, bool ha_expected);
-/** @brief Add the `net_watchdog` diagnostics object to the version response. */
+/** @brief Add the latest `net_watchdog` diagnostics without issuing a new probe.
+ *
+ * The `active` field reflects the expected-network setting passed at
+ * startup, not watchdog task liveness. Loopback HTTP checks can run even
+ * when that setting is false.
+ */
 void net_watchdog_add_json(cJSON *root);

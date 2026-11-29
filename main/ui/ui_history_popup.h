@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Own history popups that present reduced Recorder, quote, and charging session results.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -8,8 +11,7 @@
 #include <stdint.h>
 
 /* Open on the UI task. The worker fetches Recorder history and delivers a reduced snapshot. */
-void ui_history_popup_open(const char *entity_id, const char *title, const char *current,
-                           bool numeric, const char *device_class);
+void ui_history_popup_open(const char *entity_id, const char *title, const char *current, bool numeric, const char *device_class);
 
 /* The last 30 days (daily means) or 12 months (weekly means) of a quote or any other measurement, from the Recorder statistics; a selector
  * switches between them. current is the value text with its unit ("199.22 EUR"), shown with the range's minimum and maximum. */
@@ -23,13 +25,12 @@ void ui_history_popup_range_select(bool year);
 
 /* A quote of the Stocks & ETFs widget: price, the last session's change, market state and times, and its history over
  * 1D, 1W, 30D, YTD or 1Y (period is the first), from ui/quote_history_feed.c with the source named. */
-void ui_history_popup_open_quote(const char *entity_id, ha_quote_provider_t provider, const ha_quote_t *quote,
-                                 ha_quote_period_t period);
+void ui_history_popup_open_quote(const char *entity_id, ha_quote_provider_t provider, const ha_quote_t *quote, ha_quote_period_t period);
 /* Selects a period of the open quote popup, as a tap on its button does (device tests without touch). */
 void ui_history_popup_quote_select(ha_quote_period_t period);
 
 #ifdef BETTA_SIMULATOR
-#include "ha/ha_history_stats.h"
+#  include "ha/ha_history_stats.h"
 /* Inject a parsed Recorder response into the open range popup for simulator regressions. */
 void ui_history_popup_simulator_set_range(const ha_range_series_t *series);
 #endif

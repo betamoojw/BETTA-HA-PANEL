@@ -24,17 +24,24 @@
 #endif
 
 static const char *TAG = "coredump_archive";
+/** @brief Filesystem archive and retention state, owned by HTTP after boot. */
 static coredump_store_t s_store;
+/** @brief Metadata for a dump still available in the raw partition; an empty ID means none. */
 static coredump_record_t s_live;
 static const esp_partition_t *s_partition;
+/** @brief Whether archive initialization completed, independent of raw dump presence. */
 static bool s_ready;
+/** @brief Count published separately for readers that do not need a metadata snapshot. */
 static atomic_uint s_report_count;
+/** @brief Metadata copies for the UI, never backed by a flash read on the UI task. */
 static coredump_record_t s_ui_records[COREDUMP_STORE_LIMIT];
 static size_t s_ui_count;
 static StaticSemaphore_t s_ui_lock_storage;
+/** @brief Protect the metadata array and its count as one snapshot; the UI only tries the lock. */
 static SemaphoreHandle_t s_ui_lock;
 static size_t list_records(coredump_record_t out[COREDUMP_STORE_LIMIT]);
 
+/** @brief Refresh the UI cache under its lock, then publish the count independently. */
 static void update_count(void)
 {
     coredump_record_t records[COREDUMP_STORE_LIMIT];
@@ -55,6 +62,7 @@ unsigned coredump_archive_count(void)
     return atomic_load(&s_report_count);
 }
 
+/** @brief Read raw bytes at a partition-relative offset for the archive reader callback. */
 static bool read_partition(void *context, size_t offset, void *buffer, size_t size)
 {
     const esp_partition_t *partition = context;
@@ -148,6 +156,7 @@ void coredump_archive_init(void)
     update_count();
 }
 
+/** @brief Merge the raw fallback and the archive without listing a report ID twice. */
 static size_t list_records(coredump_record_t out[COREDUMP_STORE_LIMIT])
 {
     size_t count = 0;
@@ -231,6 +240,11 @@ esp_err_t coredump_archive_delete(const char *id)
     return ESP_OK;
 }
 
+/** @brief Use the same metadata keys for the newest-report summary and every list item.
+ *
+ * Program counter and exception cause are hex strings. Only a PPA timeout
+ * includes the nested PPA operation parameters.
+ */
 static void add_record(cJSON *json, const coredump_record_t *record)
 {
     cJSON_AddBoolToObject(json, "present", true);

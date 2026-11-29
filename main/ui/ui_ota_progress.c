@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Present OTA progress and results while coordinating LVGL access with the transfer task.
+ */
 #include "ui/display_geometry.h"
 #include "ui/ui_ota_progress.h"
 #include "ui/ui_i18n.h"
@@ -27,23 +30,24 @@ extern const lv_image_dsc_t SMART86OS_Betta;
 /* Begin, success and error are one-off state changes made from the HTTP task; waiting for the
  * LVGL task is fine there (it can be busy for over 100 ms redrawing the logo), while giving up
  * silently would leave the screen out of sync with the update state. */
-#define OTA_PROGRESS_LOCK_MS 2000
-#define OTA_PROGRESS_BG_HEX 0x050A10
-#define OTA_PROGRESS_TRACK_HEX 0x1B2A3A
+#define OTA_PROGRESS_LOCK_MS    2000
+#define OTA_PROGRESS_BG_HEX     0x050A10
+#define OTA_PROGRESS_TRACK_HEX  0x1B2A3A
 #define OTA_PROGRESS_ACCENT_HEX 0x53E5FF
 /* How long the error text of a failed update stays up before the overlay goes away. */
 #define OTA_PROGRESS_ERROR_HOLD_MS 8000
 
 #if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
 /* Reserve the lower half of the square display for transfer status and progress. */
-#define OTA_CONTENT_RISE 160
-#define OTA_STATUS_WIDTH 440
+#  define OTA_CONTENT_RISE 160
+#  define OTA_STATUS_WIDTH 440
 #else
-#define OTA_CONTENT_RISE 0
-#define OTA_STATUS_WIDTH 560
+#  define OTA_CONTENT_RISE 0
+#  define OTA_STATUS_WIDTH 560
 #endif
 
-typedef struct {
+typedef struct
+{
     lv_obj_t *root;
     lv_obj_t *logo;
     lv_obj_t *title;
@@ -67,37 +71,46 @@ static int64_t ota_ui_now_ms(void)
 
 static void ota_ui_format_bytes(size_t bytes, char *out, size_t out_len)
 {
-    if (out == NULL || out_len == 0) {
+    if (out == NULL || out_len == 0)
+    {
         return;
     }
-    if (bytes >= (1024U * 1024U)) {
-        unsigned whole = (unsigned)(bytes / (1024U * 1024U));
-        unsigned frac = (unsigned)(((bytes % (1024U * 1024U)) * 10U) / (1024U * 1024U));
+    if (bytes >= (1024U * 1024U))
+    {
+        unsigned whole = (unsigned) (bytes / (1024U * 1024U));
+        unsigned frac = (unsigned) (((bytes % (1024U * 1024U)) * 10U) / (1024U * 1024U));
         snprintf(out, out_len, "%u.%u MB", whole, frac);
-    } else if (bytes >= 1024U) {
-        unsigned whole = (unsigned)(bytes / 1024U);
-        unsigned frac = (unsigned)(((bytes % 1024U) * 10U) / 1024U);
+    }
+    else if (bytes >= 1024U)
+    {
+        unsigned whole = (unsigned) (bytes / 1024U);
+        unsigned frac = (unsigned) (((bytes % 1024U) * 10U) / 1024U);
         snprintf(out, out_len, "%u.%u KB", whole, frac);
-    } else {
-        snprintf(out, out_len, "%u B", (unsigned)bytes);
+    }
+    else
+    {
+        snprintf(out, out_len, "%u B", (unsigned) bytes);
     }
 }
 
 static uint8_t ota_ui_percent(size_t written, size_t total)
 {
-    if (total == 0) {
+    if (total == 0)
+    {
         return 0;
     }
-    uint64_t scaled = ((uint64_t)written * 100ULL) / (uint64_t)total;
-    if (scaled > 100ULL) {
+    uint64_t scaled = ((uint64_t) written * 100ULL) / (uint64_t) total;
+    if (scaled > 100ULL)
+    {
         scaled = 100ULL;
     }
-    return (uint8_t)scaled;
+    return (uint8_t) scaled;
 }
 
 static void ota_ui_set_text_locked(lv_obj_t *label, const char *text)
 {
-    if (label != NULL) {
+    if (label != NULL)
+    {
         lv_label_set_text(label, (text != NULL && text[0] != '\0') ? text : "");
     }
 }
@@ -106,18 +119,29 @@ static void ota_ui_set_status_locked(const char *text)
 {
     const char *translated = text;
     char version[128];
-    if (text == NULL || strcmp(text, "Preparing update") == 0) {
+    if (text == NULL || strcmp(text, "Preparing update") == 0)
+    {
         translated = ui_i18n_get("ota.preparing", "Preparing update");
-    } else if (strcmp(text, "Downloading firmware...") == 0) {
+    }
+    else if (strcmp(text, "Downloading firmware...") == 0)
+    {
         translated = ui_i18n_get("ota.downloading", "Downloading firmware...");
-    } else if (strcmp(text, "Receiving firmware...") == 0) {
+    }
+    else if (strcmp(text, "Receiving firmware...") == 0)
+    {
         translated = ui_i18n_get("ota.receiving", "Receiving firmware...");
-    } else if (strcmp(text, "Writing firmware") == 0) {
+    }
+    else if (strcmp(text, "Writing firmware") == 0)
+    {
         translated = ui_i18n_get("ota.writing", "Writing firmware");
-    } else if (strncmp(text, "Writing firmware ", 17) == 0) {
+    }
+    else if (strncmp(text, "Writing firmware ", 17) == 0)
+    {
         snprintf(version, sizeof(version), ui_i18n_get("ota.writing_version", "Writing firmware %s"), text + 17);
         translated = version;
-    } else if (strcmp(text, "Update written. Restarting...") == 0) {
+    }
+    else if (strcmp(text, "Update written. Restarting...") == 0)
+    {
         translated = ui_i18n_get("ota.success", "Update written. Restarting...");
     }
     ota_ui_set_text_locked(s_ota_ui.status, translated);
@@ -125,29 +149,36 @@ static void ota_ui_set_status_locked(const char *text)
 
 static void ota_ui_update_detail_locked(size_t written, size_t total)
 {
-    if (s_ota_ui.detail == NULL || s_ota_ui.percent == NULL || s_ota_ui.bar == NULL) {
+    if (s_ota_ui.detail == NULL || s_ota_ui.percent == NULL || s_ota_ui.bar == NULL)
+    {
         return;
     }
 
     uint8_t percent = ota_ui_percent(written, total);
     char percent_text[12] = {0};
-    if (total > 0) {
-        snprintf(percent_text, sizeof(percent_text), "%u %%", (unsigned)percent);
-    } else {
+    if (total > 0)
+    {
+        snprintf(percent_text, sizeof(percent_text), "%u %%", (unsigned) percent);
+    }
+    else
+    {
         snprintf(percent_text, sizeof(percent_text), "-- %%");
     }
     lv_label_set_text(s_ota_ui.percent, percent_text);
-    lv_bar_set_value(s_ota_ui.bar, (int)percent, LV_ANIM_OFF);
+    lv_bar_set_value(s_ota_ui.bar, (int) percent, LV_ANIM_OFF);
 
     char written_text[24] = {0};
     char total_text[24] = {0};
     ota_ui_format_bytes(written, written_text, sizeof(written_text));
-    if (total > 0) {
+    if (total > 0)
+    {
         ota_ui_format_bytes(total, total_text, sizeof(total_text));
         char detail[64] = {0};
         snprintf(detail, sizeof(detail), "%s / %s", written_text, total_text);
         lv_label_set_text(s_ota_ui.detail, detail);
-    } else {
+    }
+    else
+    {
         char detail[64] = {0};
         snprintf(detail, sizeof(detail), ui_i18n_get("ota.unknown_size", "%s / unknown"), written_text);
         lv_label_set_text(s_ota_ui.detail, detail);
@@ -162,10 +193,10 @@ static lv_obj_t *ota_ui_create_logo_locked(lv_obj_t *parent)
 #if APP_HAVE_SMART86OS_BETTA_IMAGE
     lv_obj_t *logo = lv_image_create(parent);
     lv_image_set_src(logo, &SMART86OS_Betta);
-#if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
+#  if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
     lv_obj_set_size(logo, 200, 184);
     lv_image_set_inner_align(logo, LV_IMAGE_ALIGN_CONTAIN);
-#endif
+#  endif
     lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 34);
     return logo;
 #else
@@ -183,11 +214,13 @@ static lv_obj_t *ota_ui_create_logo_locked(lv_obj_t *parent)
  * screen at "0 %" until the next reboot after any failed upload. */
 static void ota_ui_dismiss(void)
 {
-    if (s_ota_ui.dismiss_timer != NULL) {
+    if (s_ota_ui.dismiss_timer != NULL)
+    {
         lv_timer_delete(s_ota_ui.dismiss_timer);
         s_ota_ui.dismiss_timer = NULL;
     }
-    if (s_ota_ui.root != NULL) {
+    if (s_ota_ui.root != NULL)
+    {
         lv_obj_delete(s_ota_ui.root);
     }
     memset(&s_ota_ui, 0, sizeof(s_ota_ui));
@@ -195,30 +228,35 @@ static void ota_ui_dismiss(void)
 
 static void ota_ui_dismiss_timer_cb(lv_timer_t *timer)
 {
-    (void)timer;
+    (void) timer;
     s_ota_ui.dismiss_timer = NULL; /* one-shot: LVGL deletes it after this call */
-    if (s_ota_ui.failed) {
+    if (s_ota_ui.failed)
+    {
         ota_ui_dismiss();
     }
 }
 
 static void ota_ui_root_click_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) == LV_EVENT_CLICKED && s_ota_ui.failed) {
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED && s_ota_ui.failed)
+    {
         ota_ui_dismiss();
     }
 }
 
 static void ota_ui_create_locked(const char *status_text, size_t total_bytes)
 {
-    if (s_ota_ui.root != NULL) {
+    if (s_ota_ui.root != NULL)
+    {
         /* A new update while the error of the previous one is still shown. */
-        if (s_ota_ui.dismiss_timer != NULL) {
+        if (s_ota_ui.dismiss_timer != NULL)
+        {
             lv_timer_delete(s_ota_ui.dismiss_timer);
             s_ota_ui.dismiss_timer = NULL;
         }
         s_ota_ui.failed = false;
-        if (s_ota_ui.status != NULL) {
+        if (s_ota_ui.status != NULL)
+        {
             lv_obj_set_style_text_color(s_ota_ui.status, lv_color_hex(APP_UI_COLOR_TEXT_SOFT), LV_PART_MAIN);
         }
         lv_obj_move_foreground(s_ota_ui.root);
@@ -296,25 +334,28 @@ static void ota_ui_create_locked(const char *status_text, size_t total_bytes)
 
 void ui_ota_progress_begin(bool downloading, size_t total_bytes)
 {
-    if (!display_is_ready()) {
+    if (!display_is_ready())
+    {
         return;
     }
-    if (!display_lock(OTA_PROGRESS_LOCK_MS)) {
+    if (!display_lock(OTA_PROGRESS_LOCK_MS))
+    {
         return;
     }
-    const char *status_text = downloading
-        ? ui_i18n_get("ota.downloading", "Downloading firmware...")
-        : ui_i18n_get("ota.receiving", "Receiving firmware...");
+    const char *status_text =
+        downloading ? ui_i18n_get("ota.downloading", "Downloading firmware...") : ui_i18n_get("ota.receiving", "Receiving firmware...");
     ota_ui_create_locked(status_text, total_bytes);
     display_unlock();
 }
 
 void ui_ota_progress_set_status(const char *version)
 {
-    if (!display_is_ready() || s_ota_ui.root == NULL) {
+    if (!display_is_ready() || s_ota_ui.root == NULL)
+    {
         return;
     }
-    if (!display_lock(30)) {
+    if (!display_lock(30))
+    {
         return;
     }
     char text[192];
@@ -325,18 +366,20 @@ void ui_ota_progress_set_status(const char *version)
 
 void ui_ota_progress_update(size_t written_bytes, size_t total_bytes)
 {
-    if (!display_is_ready() || s_ota_ui.root == NULL) {
+    if (!display_is_ready() || s_ota_ui.root == NULL)
+    {
         return;
     }
 
     uint8_t next_percent = ota_ui_percent(written_bytes, total_bytes);
     int64_t now_ms = ota_ui_now_ms();
-    if (next_percent == s_ota_ui.last_percent &&
-        (now_ms - s_ota_ui.last_update_ms) < OTA_PROGRESS_UPDATE_MIN_MS) {
+    if (next_percent == s_ota_ui.last_percent && (now_ms - s_ota_ui.last_update_ms) < OTA_PROGRESS_UPDATE_MIN_MS)
+    {
         return;
     }
 
-    if (!display_lock(20)) {
+    if (!display_lock(20))
+    {
         return;
     }
     ota_ui_update_detail_locked(written_bytes, total_bytes);
@@ -345,20 +388,25 @@ void ui_ota_progress_update(size_t written_bytes, size_t total_bytes)
 
 void ui_ota_progress_success(void)
 {
-    if (!display_is_ready() || s_ota_ui.root == NULL) {
+    if (!display_is_ready() || s_ota_ui.root == NULL)
+    {
         return;
     }
-    if (!display_lock(OTA_PROGRESS_LOCK_MS)) {
+    if (!display_lock(OTA_PROGRESS_LOCK_MS))
+    {
         return;
     }
     ota_ui_set_text_locked(s_ota_ui.status, ui_i18n_get("ota.success", "Update written. Restarting..."));
-    if (s_ota_ui.status != NULL) {
+    if (s_ota_ui.status != NULL)
+    {
         lv_obj_set_style_text_color(s_ota_ui.status, lv_color_hex(APP_UI_COLOR_OK), LV_PART_MAIN);
     }
-    if (s_ota_ui.bar != NULL) {
+    if (s_ota_ui.bar != NULL)
+    {
         lv_bar_set_value(s_ota_ui.bar, 100, LV_ANIM_OFF);
     }
-    if (s_ota_ui.percent != NULL) {
+    if (s_ota_ui.percent != NULL)
+    {
         lv_label_set_text(s_ota_ui.percent, "100 %");
     }
     display_unlock();
@@ -366,24 +414,29 @@ void ui_ota_progress_success(void)
 
 void ui_ota_progress_error(void)
 {
-    if (!display_is_ready() || s_ota_ui.root == NULL) {
+    if (!display_is_ready() || s_ota_ui.root == NULL)
+    {
         return;
     }
-    if (!display_lock(OTA_PROGRESS_LOCK_MS)) {
+    if (!display_lock(OTA_PROGRESS_LOCK_MS))
+    {
         return;
     }
     ota_ui_set_text_locked(s_ota_ui.status, ui_i18n_get("ota.failed", "Update failed"));
-    if (s_ota_ui.status != NULL) {
+    if (s_ota_ui.status != NULL)
+    {
         lv_obj_set_style_text_color(s_ota_ui.status, lv_color_hex(APP_UI_COLOR_ERROR), LV_PART_MAIN);
     }
     /* Show the error for a few seconds, then remove the overlay; a tap on it
      * dismisses it earlier. */
     s_ota_ui.failed = true;
-    if (s_ota_ui.dismiss_timer != NULL) {
+    if (s_ota_ui.dismiss_timer != NULL)
+    {
         lv_timer_delete(s_ota_ui.dismiss_timer);
     }
     s_ota_ui.dismiss_timer = lv_timer_create(ota_ui_dismiss_timer_cb, OTA_PROGRESS_ERROR_HOLD_MS, NULL);
-    if (s_ota_ui.dismiss_timer != NULL) {
+    if (s_ota_ui.dismiss_timer != NULL)
+    {
         lv_timer_set_repeat_count(s_ota_ui.dismiss_timer, 1);
     }
     display_unlock();

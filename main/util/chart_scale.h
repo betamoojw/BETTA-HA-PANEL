@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 
+/** @brief Upper bound on the requested number of gaps, not on the rounded result. */
 #define CHART_SCALE_MAX_INTERVALS 8
 
 /** @brief Rounded axis bounds and their recommended label precision. */

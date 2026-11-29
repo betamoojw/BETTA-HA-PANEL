@@ -3,6 +3,9 @@
  */
 /** @file
  * @brief Check automatic update eligibility and spread attempts across the local install window.
+ *
+ * Guard order determines which wait reason is visible in the update status
+ * when several conditions are unmet.
  */
 #include "util/auto_update.h"
 

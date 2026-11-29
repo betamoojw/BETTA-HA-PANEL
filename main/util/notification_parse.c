@@ -37,6 +37,7 @@ static void copy_utf8_bounded(char *dst, size_t dst_size, const char *src)
     dst[len] = '\0';
 }
 
+/** @brief Copy an optional identifier without changing the destination for absent or non-string fields. */
 static void copy_json_string(const cJSON *obj, const char *key, char *dst, size_t dst_size)
 {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, key);

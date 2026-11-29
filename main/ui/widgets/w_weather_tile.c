@@ -2,13 +2,17 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Own the weather tile view lifecycle, cached readings, and forecast navigation.
+ */
 #include "ui/widgets/weather_tile_internal.h"
 
 static void *weather_calloc(size_t count, size_t size)
 {
 #if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
     void *ptr = heap_caps_calloc(count, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (ptr != NULL) {
+    if (ptr != NULL)
+    {
         return ptr;
     }
 #endif
@@ -17,7 +21,8 @@ static void *weather_calloc(size_t count, size_t size)
 
 lv_coord_t weather_condition_text_width(lv_obj_t *card)
 {
-    if (card == NULL) {
+    if (card == NULL)
+    {
         return 0;
     }
     lv_coord_t width = lv_obj_get_width(card) - 32;
@@ -26,21 +31,25 @@ lv_coord_t weather_condition_text_width(lv_obj_t *card)
 
 lv_coord_t weather_card_min_dim(lv_obj_t *card)
 {
-    if (card == NULL) {
+    if (card == NULL)
+    {
         return 0;
     }
     lv_obj_update_layout(card);
     lv_coord_t w = lv_obj_get_width(card);
     lv_coord_t h = lv_obj_get_height(card);
 
-    if (w <= 0) {
+    if (w <= 0)
+    {
         w = lv_obj_get_style_width(card, LV_PART_MAIN);
     }
-    if (h <= 0) {
+    if (h <= 0)
+    {
         h = lv_obj_get_style_height(card, LV_PART_MAIN);
     }
 
-    if (w <= 0 || h <= 0) {
+    if (w <= 0 || h <= 0)
+    {
         return 0;
     }
     return (w < h) ? w : h;
@@ -49,10 +58,12 @@ lv_coord_t weather_card_min_dim(lv_obj_t *card)
 lv_coord_t weather_effective_min_dim(lv_obj_t *card, const w_weather_tile_ctx_t *ctx)
 {
     lv_coord_t min_dim = weather_card_min_dim(card);
-    if (min_dim > 0) {
+    if (min_dim > 0)
+    {
         return min_dim;
     }
-    if (ctx != NULL && ctx->configured_min_dim > 0) {
+    if (ctx != NULL && ctx->configured_min_dim > 0)
+    {
         return ctx->configured_min_dim;
     }
     return 0;
@@ -61,7 +72,8 @@ lv_coord_t weather_effective_min_dim(lv_obj_t *card, const w_weather_tile_ctx_t 
 const lv_font_t *weather_pick_temp_font(lv_obj_t *card)
 {
     lv_coord_t min_dim = weather_card_min_dim(card);
-    if (min_dim >= 300) {
+    if (min_dim >= 300)
+    {
         return WEATHER_TEMP_FONT_LARGE;
     }
     return WEATHER_TEMP_FONT;
@@ -70,7 +82,8 @@ const lv_font_t *weather_pick_temp_font(lv_obj_t *card)
 const lv_font_t *weather_pick_meta_font(lv_obj_t *card)
 {
     lv_coord_t min_dim = weather_card_min_dim(card);
-    if (min_dim >= 300) {
+    if (min_dim >= 300)
+    {
         return WEATHER_META_FONT_LARGE;
     }
     return WEATHER_CONDITION_FONT;
@@ -78,12 +91,15 @@ const lv_font_t *weather_pick_meta_font(lv_obj_t *card)
 
 static void w_weather_tile_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_DELETE) {
+    if (lv_event_get_code(event) != LV_EVENT_DELETE)
+    {
         return;
     }
-    w_weather_tile_ctx_t *ctx = (w_weather_tile_ctx_t *)lv_event_get_user_data(event);
-    if (ctx != NULL) {
-        if (ctx->popup != NULL) {
+    w_weather_tile_ctx_t *ctx = (w_weather_tile_ctx_t *) lv_event_get_user_data(event);
+    if (ctx != NULL)
+    {
+        if (ctx->popup != NULL)
+        {
             lv_obj_del(ctx->popup); /* its delete callback clears ctx->popup */
         }
         weather_hourly_stop(ctx);
@@ -96,9 +112,15 @@ static void w_weather_tile_event_cb(lv_event_t *event)
 static void weather_chip_clicked(lv_event_t *event)
 {
     w_weather_tile_ctx_t *ctx = lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->card == NULL) return;
+    if (ctx == NULL || ctx->card == NULL)
+    {
+        return;
+    }
     const bool days = lv_event_get_target(event) == ctx->chip[1];
-    if (days == ctx->show_forecast) return;
+    if (days == ctx->show_forecast)
+    {
+        return;
+    }
     ctx->show_forecast = days;
     ui_fonts_tile_begin("weather_days", lv_obj_get_width(ctx->card), lv_obj_get_height(ctx->card));
     weather_render(ctx->card, ctx, ctx->available ? &ctx->last_values : NULL, ctx->available);
@@ -108,7 +130,8 @@ static void weather_chip_clicked(lv_event_t *event)
 void weather_chips_create(lv_obj_t *card, w_weather_tile_ctx_t *ctx)
 {
     ctx->chip_base_pad = lv_obj_get_style_pad_top(card, LV_PART_MAIN);
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++)
+    {
         lv_obj_t *chip = lv_label_create(card);
         lv_obj_set_style_text_align(chip, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_radius(chip, ui_style_radius(8), LV_PART_MAIN);
@@ -133,7 +156,8 @@ void weather_chips_update(lv_obj_t *card, w_weather_tile_ctx_t *ctx)
     const lv_coord_t x0 = (inner_w - (2 * chip_w + 6)) / 2;
     const lv_coord_t y = -(chip_h + 6);
     const char *texts[2] = {ui_i18n_get("weather.today", "Today"), ui_i18n_get("weather.view_days", "Days")};
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++)
+    {
         const bool on = (i == 1) == ctx->show_forecast;
         lv_obj_set_hidden(ctx->chip[i], false);
         lv_obj_set_style_text_font(ctx->chip[i], font, LV_PART_MAIN);
@@ -149,7 +173,8 @@ void weather_chips_update(lv_obj_t *card, w_weather_tile_ctx_t *ctx)
 
 esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -161,7 +186,7 @@ esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
     lv_obj_set_style_border_width(card, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(card, lv_color_hex(APP_UI_COLOR_CARD_BORDER), LV_PART_MAIN);
     lv_obj_set_style_border_opa(card, LV_OPA_70, LV_PART_MAIN);
-    #if UI_TEXT_ADAPTIVE
+#if UI_TEXT_ADAPTIVE
     lv_obj_set_style_pad_all(card, 14, LV_PART_MAIN);
 #else
     lv_obj_set_style_pad_all(card, 16, LV_PART_MAIN);
@@ -171,8 +196,8 @@ esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
     ui_style_title_fit(title, def->title[0] ? def->title : def->id);
     lv_obj_set_width(title, def->w - 32);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    const lv_font_t *title_font = (strcmp(def->type, "weather_tile") == 0 && def->weather_days)
-        ? ui_font_role(UI_TEXT_LABEL) : ui_font_role(UI_TEXT_META);
+    const lv_font_t *title_font =
+        (strcmp(def->type, "weather_tile") == 0 && def->weather_days) ? ui_font_role(UI_TEXT_LABEL) : ui_font_role(UI_TEXT_META);
     lv_obj_set_style_text_font(title, title_font, LV_PART_MAIN);
     ui_text_record(title, UI_TEXT_LABEL, false);
     lv_obj_set_height(title, title_font->line_height);
@@ -204,7 +229,8 @@ esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
     lv_obj_align(meta, LV_ALIGN_TOP_MID, 0, 130);
 
     w_weather_tile_ctx_t *ctx = weather_calloc(1, sizeof(w_weather_tile_ctx_t));
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         lv_obj_del(card);
         return ESP_ERR_NO_MEM;
     }
@@ -218,7 +244,8 @@ esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
     ctx->show_precip = def->show_precipitation;
     ctx->forecast_days = def->forecast_days;
     snprintf(ctx->entity_id, sizeof(ctx->entity_id), "%s", def->entity_id);
-    if (merged) {
+    if (merged)
+    {
         snprintf(ctx->report_entity_id, sizeof(ctx->report_entity_id), "%s", def->secondary_entity_id);
     }
     ctx->condition_label = condition;
@@ -236,8 +263,10 @@ esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
     ctx->last_condition_key[0] = '\0';
     ctx->last_condition_text[0] = '\0';
 
-    if (ctx->show_forecast || ctx->selector) {
-        for (int i = 0; i < WEATHER_DAY_ROWS; i++) {
+    if (ctx->show_forecast || ctx->selector)
+    {
+        for (int i = 0; i < WEATHER_DAY_ROWS; i++)
+        {
             weather_day_row_widgets_t *row = &ctx->rows[i];
             row->container = lv_obj_create(card);
             lv_obj_set_scrollable(row->container, false);
@@ -293,12 +322,19 @@ esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
 #endif
 
     lv_obj_add_event_cb(card, w_weather_tile_event_cb, LV_EVENT_DELETE, ctx);
-    if (!ctx->show_forecast || ctx->selector) {
+    if (!ctx->show_forecast || ctx->selector)
+    {
         lv_obj_set_clickable(card, true);
         lv_obj_add_event_cb(card, weather_now_clicked_cb, LV_EVENT_CLICKED, ctx);
     }
-    if (ctx->selector) weather_chips_create(card, ctx);
-    if (ctx->show_hourly) weather_hourly_start(ctx);
+    if (ctx->selector)
+    {
+        weather_chips_create(card, ctx);
+    }
+    if (ctx->show_hourly)
+    {
+        weather_hourly_start(ctx);
+    }
     out_instance->ctx = ctx;
     out_instance->obj = card;
     weather_render(card, ctx, NULL, false);
@@ -307,29 +343,34 @@ esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
 
 void w_weather_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->obj == NULL || state == NULL) {
+    if (instance == NULL || instance->obj == NULL || state == NULL)
+    {
         return;
     }
 
     /* Weather tile is driven by its primary weather entity only.
      * Secondary entity updates (if configured) must not override icon/condition rendering. */
-    if (strncmp(state->entity_id, instance->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    if (strncmp(state->entity_id, instance->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
         /* The optional DWD weather report sensor only feeds the summary text. */
-        w_weather_tile_ctx_t *report_ctx = (w_weather_tile_ctx_t *)instance->ctx;
+        w_weather_tile_ctx_t *report_ctx = (w_weather_tile_ctx_t *) instance->ctx;
         if (report_ctx != NULL && report_ctx->report_entity_id[0] != '\0' &&
-            strncmp(state->entity_id, report_ctx->report_entity_id, APP_MAX_ENTITY_ID_LEN) == 0) {
+            strncmp(state->entity_id, report_ctx->report_entity_id, APP_MAX_ENTITY_ID_LEN) == 0)
+        {
             weather_report_parse_state(report_ctx, state);
             weather_report_update_label(report_ctx);
         }
         return;
     }
 
-    w_weather_tile_ctx_t *ctx = (w_weather_tile_ctx_t *)instance->ctx;
-    if (ctx == NULL) {
+    w_weather_tile_ctx_t *ctx = (w_weather_tile_ctx_t *) instance->ctx;
+    if (ctx == NULL)
+    {
         return;
     }
 
-    if (!state->state[0] || !strcmp(state->state, "unknown") || !strcmp(state->state, "unavailable")) {
+    if (!state->state[0] || !strcmp(state->state, "unknown") || !strcmp(state->state, "unavailable"))
+    {
         weather_render(instance->obj, ctx, NULL, false);
         return;
     }
@@ -340,14 +381,16 @@ void w_weather_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t
     weather_update_icon_cache_from_state(ctx, state->state);
 
     weather_values_t *values = weather_calloc(1, sizeof(*values));
-    if (values == NULL) {
+    if (values == NULL)
+    {
         weather_render(instance->obj, ctx, NULL, false);
         return;
     }
 
     weather_extract_values(state, true, values);
 
-    if (ctx->last_condition_text[0] == '\0' && weather_has_alpha(values->condition)) {
+    if (ctx->last_condition_text[0] == '\0' && weather_has_alpha(values->condition))
+    {
         weather_copy_text(ctx->last_condition_text, sizeof(ctx->last_condition_text), values->condition);
     }
     weather_render(instance->obj, ctx, values, true);
@@ -356,11 +399,13 @@ void w_weather_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t
 
 void w_weather_tile_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->obj == NULL) {
+    if (instance == NULL || instance->obj == NULL)
+    {
         return;
     }
-    w_weather_tile_ctx_t *ctx = (w_weather_tile_ctx_t *)instance->ctx;
-    if (ctx == NULL) {
+    w_weather_tile_ctx_t *ctx = (w_weather_tile_ctx_t *) instance->ctx;
+    if (ctx == NULL)
+    {
         return;
     }
     weather_render(instance->obj, ctx, NULL, false);
@@ -371,11 +416,14 @@ void w_weather_tile_mark_unavailable(ui_widget_instance_t *instance)
 void w_weather_tile_simulator_set_hourly(ui_widget_instance_t *instance, const cJSON *forecast)
 {
     w_weather_tile_ctx_t *ctx = instance->ctx;
-    if (ctx == NULL || !ctx->show_hourly || !cJSON_IsArray(forecast)) return;
+    if (ctx == NULL || !ctx->show_hourly || !cJSON_IsArray(forecast))
+    {
+        return;
+    }
     cJSON *result = cJSON_CreateObject();
     cJSON *response = cJSON_AddObjectToObject(result, "response");
     cJSON *entity = cJSON_AddObjectToObject(response, ctx->entity_id);
-    cJSON_AddItemReferenceToObject(entity, "forecast", (cJSON *)forecast);
+    cJSON_AddItemReferenceToObject(entity, "forecast", (cJSON *) forecast);
     weather_hourly_simulator_reply(ctx->hourly_token, result);
     cJSON_Delete(result);
 }

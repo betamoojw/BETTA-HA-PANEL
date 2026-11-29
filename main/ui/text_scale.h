@@ -7,13 +7,17 @@
  *
  * effective_index = clamp(clamp(role_index + board_offset, board_min, 9) + user_step, board_min, 9)
  */
+/** @file
+ * @brief Resolve role sizes and tile text caps from the board profile, user step, and measured font metrics.
+ */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 
 /* One semantic role for every text. UI_TEXT_UNASSIGNED is a diagnostic for a missing classification, not a size. */
-typedef enum {
+typedef enum
+{
     UI_TEXT_UNASSIGNED,
     UI_TEXT_META,  /* age, date, incidental hints */
     UI_TEXT_LABEL, /* names, days, buttons, required units, ordinary list text */
@@ -23,7 +27,8 @@ typedef enum {
     UI_TEXT_ROLE_COUNT
 } ui_text_role_t;
 
-typedef enum {
+typedef enum
+{
     TEXT_BOARD_PANEL4, /* 4-inch, about 255 ppi: the reference density */
     TEXT_BOARD_TAB5,   /* 5-inch, about 294 ppi */
     TEXT_BOARD_WIDE10, /* 10.1-inch boards, about 149 ppi: the same role sizes as the Panel4 (see text_scale.c for why not smaller) */
@@ -31,7 +36,7 @@ typedef enum {
     TEXT_BOARD_COUNT
 } text_board_t;
 
-#define TEXT_STEP_COUNT 10
+#define TEXT_STEP_COUNT    10
 #define TEXT_USER_STEP_MAX 2
 
 /* The preferred sizes, index 0..9: 16 20 24 28 32 36 42 48 56 64 px. */
@@ -73,22 +78,24 @@ int text_scale_max_px(void);
 void text_scale_text_metrics(int px, int *line_height, int *base_line);
 
 /* Icon and emoji fonts. Each has its own glyph set and therefore its own metrics (taken from the former bitmap fonts). */
-typedef enum {
-    ICON_SYMBOL_SMALL, /* 18 px: transport and status symbols next to text */
-    ICON_SYMBOL_MEDIUM,/* 26 px */
-    ICON_SYMBOL_LARGE, /* 48 px */
-    ICON_STATUS_20,    /* top bar status glyphs */
+typedef enum
+{
+    ICON_SYMBOL_SMALL,  /* 18 px: transport and status symbols next to text */
+    ICON_SYMBOL_MEDIUM, /* 26 px */
+    ICON_SYMBOL_LARGE,  /* 48 px */
+    ICON_STATUS_20,     /* top bar status glyphs */
     ICON_STATUS_24,
     ICON_ENERGY_42,
     ICON_ARROWS_20,
-    ICON_WEATHER_20,   /* small weather icons */
-    ICON_TILE_42,      /* tile icons */
+    ICON_WEATHER_20, /* small weather icons */
+    ICON_TILE_42,    /* tile icons */
     ICON_TILE_56,
     ICON_TILE_72,
     ICON_FONT_COUNT
 } ui_icon_font_t;
 
-typedef struct {
+typedef struct
+{
     int px;
     int line_height;
     int base_line;
@@ -102,9 +109,9 @@ icon_metrics_t text_scale_emoji_metrics(int text_px);
 /* Boards whose widgets lay out from the line heights of the fonts in use (the "adaptive" branches that were written for the Panel4):
  * the Panel4 and the Tab5. The 10-inch boards keep their fixed row heights; text growth there is limited per tile (text_scale_tile_cap). */
 #if defined(CONFIG_APP_PANEL_VARIANT_S3_480) || defined(CONFIG_APP_PANEL_VARIANT_4INCH_720) || defined(CONFIG_APP_PANEL_VARIANT_TAB5_1280)
-#define UI_TEXT_ADAPTIVE 1
+#  define UI_TEXT_ADAPTIVE 1
 #else
-#define UI_TEXT_ADAPTIVE 0
+#  define UI_TEXT_ADAPTIVE 0
 #endif
 
 /* Board of the firmware or simulator build (from CONFIG_APP_PANEL_VARIANT_*). */

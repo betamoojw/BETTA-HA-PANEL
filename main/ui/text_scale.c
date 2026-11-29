@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Resolve role sizes and tile text caps from the board profile, user step, and measured font metrics.
+ */
 #include <stddef.h>
 #include <string.h>
 
@@ -9,49 +12,79 @@
 static const uint8_t k_steps[TEXT_STEP_COUNT] = {16, 20, 24, 28, 32, 36, 42, 48, 56, 64};
 
 /* line height / base line of the former lv_font_conv Poppins fonts at the step sizes */
-typedef struct { uint8_t px, line_height, base_line; } text_metrics_row_t;
+typedef struct
+{
+    uint8_t px, line_height, base_line;
+} text_metrics_row_t;
+
 static const text_metrics_row_t k_text_metrics[] = {
-    {16, 21, 5}, {20, 25, 6}, {24, 32, 7}, {28, 35, 7}, {32, 39, 8},
-    {36, 44, 9}, {42, 53, 11}, {48, 60, 13}, {56, 69, 15}, {64, 80, 18},
+    {16, 21, 5}, {20, 25, 6}, {24, 32, 7}, {28, 35, 7}, {32, 39, 8}, {36, 44, 9}, {42, 53, 11}, {48, 60, 13}, {56, 69, 15}, {64, 80, 18},
 };
 
-int text_scale_step_px(int index) { return k_steps[text_scale_clamp_index(index)]; }
+int text_scale_step_px(int index)
+{
+    return k_steps[text_scale_clamp_index(index)];
+}
 
 int text_scale_clamp_index(int index)
 {
-    if (index < 0) return 0;
-    if (index > TEXT_STEP_COUNT - 1) return TEXT_STEP_COUNT - 1;
+    if (index < 0)
+    {
+        return 0;
+    }
+    if (index > TEXT_STEP_COUNT - 1)
+    {
+        return TEXT_STEP_COUNT - 1;
+    }
     return index;
 }
 
 int text_scale_clamp_user_step(int step)
 {
-    if (step < 0) return 0;
-    if (step > TEXT_USER_STEP_MAX) return TEXT_USER_STEP_MAX;
+    if (step < 0)
+    {
+        return 0;
+    }
+    if (step > TEXT_USER_STEP_MAX)
+    {
+        return TEXT_USER_STEP_MAX;
+    }
     return step;
 }
 
 int text_scale_role_index(ui_text_role_t role)
 {
-    switch (role) {
-    case UI_TEXT_META: return 1;
-    case UI_TEXT_LABEL: return 2;
-    case UI_TEXT_VALUE: return 3;
-    case UI_TEXT_KEY: return 5;
-    case UI_TEXT_HERO: return 6;
-    default: return -1;
+    switch (role)
+    {
+        case UI_TEXT_META:
+            return 1;
+        case UI_TEXT_LABEL:
+            return 2;
+        case UI_TEXT_VALUE:
+            return 3;
+        case UI_TEXT_KEY:
+            return 5;
+        case UI_TEXT_HERO:
+            return 6;
+        default:
+            return -1;
     }
 }
 
-/* The 10-inch boards (about 149 ppi) take the Panel4's role sizes (offset 0). A negative offset was tried first, because the pixels are larger and the
- * same physical size needs fewer of them, but it made every former 20 px title and note 16 px on a panel that is read from further away: measured on
- * the paneljc against the bitmap fonts, titles and metadata of almost every tile shrank. The 16 px size stays the floor for fitting. */
+/* The 10-inch boards (about 149 ppi) take the Panel4's role sizes (offset 0). A negative offset was tried first, because the pixels are
+ * larger and the same physical size needs fewer of them, but it made every former 20 px title and note 16 px on a panel that is read from
+ * further away: measured on the paneljc against the bitmap fonts, titles and metadata of almost every tile shrank. The 16 px size stays the
+ * floor for fitting. */
 int text_scale_board_offset(text_board_t board)
 {
-    switch (board) {
-    case TEXT_BOARD_TAB5: return 1;
-    case TEXT_BOARD_S3: return -1;
-    default: return 0;
+    switch (board)
+    {
+        case TEXT_BOARD_TAB5:
+            return 1;
+        case TEXT_BOARD_S3:
+            return -1;
+        default:
+            return 0;
     }
 }
 
@@ -63,24 +96,39 @@ int text_scale_board_min_index(text_board_t board)
 int text_scale_index(text_board_t board, ui_text_role_t role, int user_step)
 {
     const int base = text_scale_role_index(role);
-    if (base < 0) return -1;
+    if (base < 0)
+    {
+        return -1;
+    }
     const int min = text_scale_board_min_index(board);
     int board_index = text_scale_clamp_index(base + text_scale_board_offset(board));
-    if (board_index < min) board_index = min;
+    if (board_index < min)
+    {
+        board_index = min;
+    }
     int index = text_scale_clamp_index(board_index + text_scale_clamp_user_step(user_step));
-    if (index < min) index = min;
+    if (index < min)
+    {
+        index = min;
+    }
     return index;
 }
 
 int text_scale_index_capped(text_board_t board, ui_text_role_t role, int user_step, int max_extra)
 {
     const int index = text_scale_index(board, role, user_step);
-    if (index < 0) return -1;
+    if (index < 0)
+    {
+        return -1;
+    }
     /* max_extra may be -1: a tile that must not grow beyond what a board shows at the standard step (the 10-inch boards' offset is -1) */
     const int limit = text_scale_clamp_index(text_scale_role_index(role) + (max_extra < -1 ? -1 : max_extra));
     const int min = text_scale_board_min_index(board);
     int capped = index < limit ? index : limit;
-    if (capped < min) capped = min;
+    if (capped < min)
+    {
+        capped = min;
+    }
     return capped;
 }
 
@@ -96,15 +144,28 @@ int text_scale_px(text_board_t board, ui_text_role_t role, int user_step)
     return index < 0 ? 0 : k_steps[index];
 }
 
-int text_scale_floor_px(text_board_t board) { return k_steps[text_scale_board_min_index(board)]; }
+int text_scale_floor_px(text_board_t board)
+{
+    return k_steps[text_scale_board_min_index(board)];
+}
 
-int text_scale_max_px(void) { return k_steps[TEXT_STEP_COUNT - 1]; }
+int text_scale_max_px(void)
+{
+    return k_steps[TEXT_STEP_COUNT - 1];
+}
 
-/* Thresholds per widget type: the smallest width and height from which a tile takes growth step 1, 2 and 3, and the growth below them (base, 0 or -1). Generated by
- * tools/calibrate_text_caps.py from tests/simulator/tile_size_cases.json and the other layout fixtures; an unlisted type is not capped.
- * Separate tables cover Panel4/Tab5, the 10-inch boards and the compact S3 canvas.
- * S3 starts at cap -1; its three thresholds allow caps 0, 1 and 2 respectively. */
-typedef struct { const char *type; uint16_t w[3]; uint16_t h[3]; int8_t base; } tile_cap_row_t;
+/* Thresholds per widget type: the smallest width and height from which a tile takes growth step 1, 2 and 3, and the growth below them
+ * (base, 0 or -1). Generated by tools/calibrate_text_caps.py from tests/simulator/tile_size_cases.json and the other layout fixtures; an
+ * unlisted type is not capped. Separate tables cover Panel4/Tab5, the 10-inch boards and the compact S3 canvas. S3 starts at cap -1; its
+ * three thresholds allow caps 0, 1 and 2 respectively. */
+typedef struct
+{
+    const char *type;
+    uint16_t w[3];
+    uint16_t h[3];
+    int8_t base;
+} tile_cap_row_t;
+
 static const tile_cap_row_t k_tile_caps_adaptive[] = {
     /* TILE_CAPS_ADAPTIVE_BEGIN */
     {"alarm_tile", {280, 280, 280}, {110, 110, 110}, 0},
@@ -231,19 +292,31 @@ static const tile_cap_row_t k_tile_caps_s3[] = {
 
 int text_scale_tile_cap(text_board_t board, const char *widget_type, int w, int h)
 {
-    if (widget_type == NULL || w <= 0 || h <= 0) return TEXT_TILE_CAP_NONE;
+    if (widget_type == NULL || w <= 0 || h <= 0)
+    {
+        return TEXT_TILE_CAP_NONE;
+    }
     const tile_cap_row_t *rows = board == TEXT_BOARD_WIDE10 ? k_tile_caps_wide : k_tile_caps_adaptive;
     size_t count = board == TEXT_BOARD_WIDE10 ? sizeof(k_tile_caps_wide) / sizeof(k_tile_caps_wide[0])
-                                                    : sizeof(k_tile_caps_adaptive) / sizeof(k_tile_caps_adaptive[0]);
-    if (board == TEXT_BOARD_S3) {
+                                              : sizeof(k_tile_caps_adaptive) / sizeof(k_tile_caps_adaptive[0]);
+    if (board == TEXT_BOARD_S3)
+    {
         rows = k_tile_caps_s3;
         count = sizeof(k_tile_caps_s3) / sizeof(k_tile_caps_s3[0]);
     }
-    for (size_t i = 0; i < count; i++) {
-        if (strcmp(rows[i].type, widget_type) != 0) continue;
+    for (size_t i = 0; i < count; i++)
+    {
+        if (strcmp(rows[i].type, widget_type) != 0)
+        {
+            continue;
+        }
         int cap = rows[i].base;
-        for (int step = 0; step < TEXT_TILE_CAP_NONE; step++) {
-            if (w >= rows[i].w[step] && h >= rows[i].h[step]) cap = step + (board == TEXT_BOARD_S3 ? 0 : 1);
+        for (int step = 0; step < TEXT_TILE_CAP_NONE; step++)
+        {
+            if (w >= rows[i].w[step] && h >= rows[i].h[step])
+            {
+                cap = step + (board == TEXT_BOARD_S3 ? 0 : 1);
+            }
         }
         return cap;
     }
@@ -261,36 +334,47 @@ static int interpolate(int px, int x0, int y0, int x1, int y1)
 
 void text_scale_text_metrics(int px, int *line_height, int *base_line)
 {
-    const int n = (int)(sizeof(k_text_metrics) / sizeof(k_text_metrics[0]));
+    const int n = (int) (sizeof(k_text_metrics) / sizeof(k_text_metrics[0]));
     int i = 0;
-    while (i < n - 2 && px > k_text_metrics[i + 1].px) i++;
+    while (i < n - 2 && px > k_text_metrics[i + 1].px)
+    {
+        i++;
+    }
     const text_metrics_row_t *a = &k_text_metrics[i];
     const text_metrics_row_t *b = &k_text_metrics[i + 1];
     int lh = interpolate(px, a->px, a->line_height, b->px, b->line_height);
     int bl = interpolate(px, a->px, a->base_line, b->px, b->base_line);
-    if (lh < 1) lh = 1;
-    if (bl < 0) bl = 0;
-    if (line_height != NULL) *line_height = lh;
-    if (base_line != NULL) *base_line = bl;
+    if (lh < 1)
+    {
+        lh = 1;
+    }
+    if (bl < 0)
+    {
+        bl = 0;
+    }
+    if (line_height != NULL)
+    {
+        *line_height = lh;
+    }
+    if (base_line != NULL)
+    {
+        *base_line = bl;
+    }
 }
 
 static const icon_metrics_t k_icon_metrics[ICON_FONT_COUNT] = {
-    [ICON_SYMBOL_SMALL] = {18, 18, 2},
-    [ICON_SYMBOL_MEDIUM] = {26, 25, 3},
-    [ICON_SYMBOL_LARGE] = {48, 46, 5},
-    [ICON_STATUS_20] = {20, 19, 2},
-    [ICON_STATUS_24] = {24, 24, 3},
-    [ICON_ENERGY_42] = {42, 36, 2},
-    [ICON_ARROWS_20] = {20, 15, 0},
-    [ICON_WEATHER_20] = {20, 21, 3},
-    [ICON_TILE_42] = {42, 43, 6},
-    [ICON_TILE_56] = {56, 57, 8},
-    [ICON_TILE_72] = {72, 73, 10},
+    [ICON_SYMBOL_SMALL] = {18, 18, 2}, [ICON_SYMBOL_MEDIUM] = {26, 25, 3}, [ICON_SYMBOL_LARGE] = {48, 46, 5},
+    [ICON_STATUS_20] = {20, 19, 2},    [ICON_STATUS_24] = {24, 24, 3},     [ICON_ENERGY_42] = {42, 36, 2},
+    [ICON_ARROWS_20] = {20, 15, 0},    [ICON_WEATHER_20] = {20, 21, 3},    [ICON_TILE_42] = {42, 43, 6},
+    [ICON_TILE_56] = {56, 57, 8},      [ICON_TILE_72] = {72, 73, 10},
 };
 
 icon_metrics_t text_scale_icon_metrics(ui_icon_font_t font)
 {
-    if ((int)font < 0 || font >= ICON_FONT_COUNT) font = ICON_SYMBOL_SMALL;
+    if ((int) font < 0 || font >= ICON_FONT_COUNT)
+    {
+        font = ICON_SYMBOL_SMALL;
+    }
     return k_icon_metrics[font];
 }
 
@@ -298,9 +382,13 @@ icon_metrics_t text_scale_emoji_metrics(int text_px)
 {
     /* the emoji font follows the text size on the step table (the nearest step not above it, at least 16 px) */
     int px = k_steps[0];
-    for (int i = 0; i < TEXT_STEP_COUNT; i++) {
-        if (k_steps[i] <= text_px) px = k_steps[i];
+    for (int i = 0; i < TEXT_STEP_COUNT; i++)
+    {
+        if (k_steps[i] <= text_px)
+        {
+            px = k_steps[i];
+        }
     }
     /* the former emoji fonts: 16 px -> 17/3, 20 px -> 22/4 */
-    return (icon_metrics_t){px, px * 11 / 10, (px * 2 + 5) / 10};
+    return (icon_metrics_t) {px, px * 11 / 10, (px * 2 + 5) / 10};
 }

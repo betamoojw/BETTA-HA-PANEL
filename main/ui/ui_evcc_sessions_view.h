@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
+/** @file
+ * @brief Render recent charging sessions with localized dates, amounts, and status text.
+ */
 #pragma once
 #include "lvgl.h"
 #include "ha/ha_evcc_sessions.h"

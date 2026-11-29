@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  */
+/** @file
+ * @brief Build reusable LVGL styles and resolve shared UI colors from the active palette.
+ */
 #include "ui/theme/theme_default.h"
 
 static lv_style_t s_style_screen;
@@ -42,7 +45,8 @@ static void theme_default_configure_styles(void)
 
 void theme_default_init(void)
 {
-    if (s_initialized) {
+    if (s_initialized)
+    {
         return;
     }
 
@@ -57,7 +61,8 @@ void theme_default_init(void)
 
 void theme_default_rebuild_styles(void)
 {
-    if (!s_initialized) {
+    if (!s_initialized)
+    {
         theme_default_init();
         return;
     }

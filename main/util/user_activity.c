@@ -8,7 +8,9 @@
 
 #include <stdbool.h>
 
+/** @brief Last recorded uptime in seconds; meaningful after the first activity. */
 static uint32_t s_last_s;
+/** @brief Distinguish no activity from a valid interaction at uptime zero. */
 static bool s_seen;
 
 void user_activity_note(uint32_t now_s)

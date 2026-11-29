@@ -24,10 +24,19 @@ void coredump_archive_add_json(cJSON *root);
  * @return False when no report matches; a missing explicit ID never selects another report.
  */
 bool coredump_archive_get(const char *id, coredump_record_t *out);
-/** @brief Read a bounded byte range of the raw dump, excluding archive metadata. */
+/** @brief Read a bounded byte range of the raw dump, excluding archive metadata.
+ * @param id Exact report ID, or NULL or empty to select the newest report.
+ * @param offset Starting byte offset within the raw payload.
+ * @param[out] buffer Writable storage for size bytes; discard its contents on failure.
+ * @param size Number of bytes to read within the selected report.
+ * @return True only when the entire requested range was read.
+ */
 bool coredump_archive_read(const char *id, size_t offset, void *buffer, size_t size);
 /** @brief Erase only the selected report, including its raw partition copy if still retained.
- * @return ESP_ERR_NOT_FOUND when no report matches the selection.
+ * @param id Exact report ID, or NULL or empty to select the newest report.
+ * @return ESP_OK when removal completed, ESP_ERR_NOT_FOUND when no report matches,
+ *         or an error from the raw partition or filesystem.
+ * @note The raw copy is removed first. A later filesystem error does not restore it.
  */
 esp_err_t coredump_archive_delete(const char *id);
 

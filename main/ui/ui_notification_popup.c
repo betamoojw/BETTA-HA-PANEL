@@ -7,6 +7,9 @@
  * content in place. Lives on lv_layer_top() so it renders above all
  * pages and widgets; a scrim blocks touches behind it.
  */
+/** @file
+ * @brief Present one replaceable notification overlay with action, dismissal, and remembered-message handling.
+ */
 #include "ui/ui_transition.h"
 #include "ui/display_geometry.h"
 #include "ui/ui_notification_popup.h"
@@ -38,7 +41,8 @@
 #include "ui/ui_i18n.h"
 #include "util/log_tags.h"
 
-typedef struct {
+typedef struct
+{
     lv_obj_t *overlay;
     lv_obj_t *card;
     lv_obj_t *title_label;
@@ -77,15 +81,17 @@ static ui_notification_state_t s_notif = {0};
  * short marker, and the result always fits dst (ui/notification_text.h). */
 static void notif_sanitize_label_text(const char *src, char *dst, size_t dst_size)
 {
-    if (dst_size == 0) {
+    if (dst_size == 0)
+    {
         return;
     }
-    (void)notif_text_sanitize(src, src != NULL ? strlen(src) : 0, dst, dst_size);
+    (void) notif_text_sanitize(src, src != NULL ? strlen(src) : 0, dst, dst_size);
 }
 
 static void notif_stop_timer(void)
 {
-    if (s_notif.timeout_timer != NULL) {
+    if (s_notif.timeout_timer != NULL)
+    {
         lv_timer_del(s_notif.timeout_timer);
         s_notif.timeout_timer = NULL;
     }
@@ -93,22 +99,26 @@ static void notif_stop_timer(void)
 
 static void notif_camera_release(void)
 {
-    if (s_notif.image_dsc.data != NULL) {
-        heap_caps_free((void *)s_notif.image_dsc.data);
+    if (s_notif.image_dsc.data != NULL)
+    {
+        heap_caps_free((void *) s_notif.image_dsc.data);
         memset(&s_notif.image_dsc, 0, sizeof(s_notif.image_dsc));
     }
 }
 
 static void notif_camera_result_cb(void *user, const ha_cover_result_t *result)
 {
-    (void)user;
+    (void) user;
     s_notif.camera_inflight = false;
-    if (result == NULL || !result->valid) {
+    if (result == NULL || !result->valid)
+    {
         return;
     }
-    if (s_notif.overlay == NULL || s_notif.image == NULL) {
-        if (result->image.data != NULL) {
-            heap_caps_free((void *)result->image.data); /* the card is gone: nobody owns the picture */
+    if (s_notif.overlay == NULL || s_notif.image == NULL)
+    {
+        if (result->image.data != NULL)
+        {
+            heap_caps_free((void *) result->image.data); /* the card is gone: nobody owns the picture */
         }
         return;
     }
@@ -122,23 +132,26 @@ static void notif_camera_result_cb(void *user, const ha_cover_result_t *result)
 
 static void notif_camera_request(void)
 {
-    if (s_notif.camera_url[0] == '\0') {
+    if (s_notif.camera_url[0] == '\0')
+    {
         return;
     }
     /* The shared fetcher may drop a queued request without calling back: forget one that stays unanswered. */
-    if (s_notif.camera_inflight && esp_timer_get_time() / 1000 - s_notif.camera_request_ms < 30000) {
+    if (s_notif.camera_inflight && esp_timer_get_time() / 1000 - s_notif.camera_request_ms < 30000)
+    {
         return;
     }
     s_notif.camera_inflight = true;
     s_notif.camera_request_ms = esp_timer_get_time() / 1000;
-    if (ha_cover_fetcher_request(s_notif.camera_url, s_notif.camera_w, s_notif.camera_h, notif_camera_result_cb, &s_notif) != ESP_OK) {
+    if (ha_cover_fetcher_request(s_notif.camera_url, s_notif.camera_w, s_notif.camera_h, notif_camera_result_cb, &s_notif) != ESP_OK)
+    {
         s_notif.camera_inflight = false;
     }
 }
 
 static void notif_camera_timer_cb(lv_timer_t *timer)
 {
-    (void)timer;
+    (void) timer;
     notif_camera_request();
 }
 
@@ -146,25 +159,31 @@ static void notif_camera_timer_cb(lv_timer_t *timer)
 static void notif_camera_setup(const app_notification_t *notification)
 {
     s_notif.camera_url[0] = '\0';
-    if (s_notif.camera_timer != NULL) {
+    if (s_notif.camera_timer != NULL)
+    {
         lv_timer_delete(s_notif.camera_timer);
         s_notif.camera_timer = NULL;
     }
-    if (s_notif.image == NULL) {
+    if (s_notif.image == NULL)
+    {
         return;
     }
-    if (notification->camera_entity_id[0] != '\0') {
+    if (notification->camera_entity_id[0] != '\0')
+    {
         ha_state_t state = {0};
-        if (ha_model_get_state(notification->camera_entity_id, &state) && state.attributes_json[0] != '\0') {
+        if (ha_model_get_state(notification->camera_entity_id, &state) && state.attributes_json[0] != '\0')
+        {
             cJSON *attrs = cJSON_Parse(state.attributes_json);
             cJSON *pic = attrs != NULL ? cJSON_GetObjectItemCaseSensitive(attrs, "entity_picture") : NULL;
-            if (cJSON_IsString(pic) && pic->valuestring != NULL) {
+            if (cJSON_IsString(pic) && pic->valuestring != NULL)
+            {
                 strlcpy(s_notif.camera_url, pic->valuestring, sizeof(s_notif.camera_url));
             }
             cJSON_Delete(attrs);
         }
     }
-    if (s_notif.camera_url[0] == '\0') {
+    if (s_notif.camera_url[0] == '\0')
+    {
         lv_obj_set_hidden(s_notif.image, true);
         return;
     }
@@ -175,7 +194,8 @@ static void notif_camera_setup(const app_notification_t *notification)
 static void notif_dismiss_internal(void)
 {
     notif_stop_timer();
-    if (s_notif.overlay != NULL) {
+    if (s_notif.overlay != NULL)
+    {
         ui_transition_close(s_notif.overlay);
         /* overlay delete event resets the rest of the state */
     }
@@ -183,7 +203,7 @@ static void notif_dismiss_internal(void)
 
 static void notif_timeout_cb(lv_timer_t *timer)
 {
-    (void)timer;
+    (void) timer;
     /* repeat_count 1: LVGL deletes the timer after this callback returns */
     s_notif.timeout_timer = NULL;
     notif_dismiss_internal();
@@ -191,7 +211,7 @@ static void notif_timeout_cb(lv_timer_t *timer)
 
 static void notif_dismiss_event_cb(lv_event_t *event)
 {
-    (void)event;
+    (void) event;
     notif_dismiss_internal();
 }
 
@@ -201,12 +221,14 @@ static void notif_start_timer(uint32_t timeout_sec);
  * is subscribed (a lock tile anywhere in the layout); otherwise just "Sent". */
 static void notif_lock_status_cb(lv_timer_t *timer)
 {
-    (void)timer;
+    (void) timer;
     ha_state_t *state = calloc(1, sizeof(*state));
     const char *text = ui_i18n_get("notification.sent", "Sent");
-    if (state != NULL && ha_model_get_state(s_notif.action_entity_id, state)) {
+    if (state != NULL && ha_model_get_state(s_notif.action_entity_id, state))
+    {
         const ha_lock_state_t lock = ha_lock_state_parse(state->state);
-        if (lock != HA_LOCK_UNKNOWN) {
+        if (lock != HA_LOCK_UNKNOWN)
+        {
             text = ui_i18n_get(ha_lock_state_key(lock), state->state);
         }
     }
@@ -218,26 +240,31 @@ static void notif_lock_status_cb(lv_timer_t *timer)
  * keeps the card open for a few seconds so the person at the panel sees whether the door opened. */
 static void notif_action_event_cb(lv_event_t *event)
 {
-    (void)event;
+    (void) event;
     const char *entity = s_notif.action_entity_id;
     const char *dot = strchr(entity, '.');
     bool lock = false;
-    if (entity[0] != '\0' && dot != NULL && entity_id_action_allowed(entity)) {
+    if (entity[0] != '\0' && dot != NULL && entity_id_action_allowed(entity))
+    {
         char domain[16];
-        snprintf(domain, sizeof(domain), "%.*s", (int)(dot - entity) < 15 ? (int)(dot - entity) : 15, entity);
+        snprintf(domain, sizeof(domain), "%.*s", (int) (dot - entity) < 15 ? (int) (dot - entity) : 15, entity);
         const char *service = "turn_on";
-        if (strcmp(domain, "button") == 0 || strcmp(domain, "input_button") == 0) {
+        if (strcmp(domain, "button") == 0 || strcmp(domain, "input_button") == 0)
+        {
             service = "press";
-        } else if (strcmp(domain, "lock") == 0) {
+        }
+        else if (strcmp(domain, "lock") == 0)
+        {
             lock = true;
             service = s_notif.action_open ? "open" : "unlock";
         }
         char payload[APP_MAX_ENTITY_ID_LEN + 24];
         snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\"}", entity);
-        (void)ha_client_call_service(domain, service, payload);
+        (void) ha_client_call_service(domain, service, payload);
         ESP_LOGI(TAG_UI, "notification action: %s.%s %s", domain, service, entity);
     }
-    if (!lock || s_notif.lock_status_timer != NULL) {
+    if (!lock || s_notif.lock_status_timer != NULL)
+    {
         notif_dismiss_internal();
         return;
     }
@@ -249,13 +276,15 @@ static void notif_action_event_cb(lv_event_t *event)
 
 static void notif_overlay_delete_event_cb(lv_event_t *event)
 {
-    (void)event;
+    (void) event;
     notif_stop_timer();
-    if (s_notif.lock_status_timer != NULL) {
+    if (s_notif.lock_status_timer != NULL)
+    {
         lv_timer_delete(s_notif.lock_status_timer);
     }
     ha_cover_fetcher_cancel(&s_notif);
-    if (s_notif.camera_timer != NULL) {
+    if (s_notif.camera_timer != NULL)
+    {
         lv_timer_delete(s_notif.camera_timer);
         s_notif.camera_timer = NULL;
     }
@@ -266,14 +295,17 @@ static void notif_overlay_delete_event_cb(lv_event_t *event)
 static void notif_start_timer(uint32_t timeout_sec)
 {
     notif_stop_timer();
-    if (timeout_sec == 0) {
+    if (timeout_sec == 0)
+    {
         return;
     }
-    if (timeout_sec > APP_NOTIFICATION_MAX_TIMEOUT_SEC) {
+    if (timeout_sec > APP_NOTIFICATION_MAX_TIMEOUT_SEC)
+    {
         timeout_sec = APP_NOTIFICATION_MAX_TIMEOUT_SEC;
     }
     s_notif.timeout_timer = lv_timer_create(notif_timeout_cb, timeout_sec * 1000U, NULL);
-    if (s_notif.timeout_timer != NULL) {
+    if (s_notif.timeout_timer != NULL)
+    {
         lv_timer_set_repeat_count(s_notif.timeout_timer, 1);
     }
 }
@@ -285,27 +317,36 @@ static void notif_apply_texts(const app_notification_t *notification)
     notif_sanitize_label_text(notification->title, sanitized_title, sizeof(sanitized_title));
     notif_sanitize_label_text(notification->message, sanitized_message, sizeof(sanitized_message));
 
-    if (s_notif.title_label != NULL) {
-        if (sanitized_title[0] != '\0') {
+    if (s_notif.title_label != NULL)
+    {
+        if (sanitized_title[0] != '\0')
+        {
             lv_label_set_text(s_notif.title_label, sanitized_title);
-        } else {
+        }
+        else
+        {
             lv_label_set_text(s_notif.title_label, "");
         }
     }
-    if (s_notif.message_label != NULL) {
+    if (s_notif.message_label != NULL)
+    {
         notification_message_set(s_notif.message_label, &s_notif.message_spans, sanitized_message);
     }
     strlcpy(s_notif.message_id, notification->message_id, sizeof(s_notif.message_id));
 
     strlcpy(s_notif.action_entity_id, notification->action_entity_id, sizeof(s_notif.action_entity_id));
     s_notif.action_open = notification->action_open;
-    if (s_notif.action_btn != NULL) {
-        if (notification->action_entity_id[0] != '\0') {
+    if (s_notif.action_btn != NULL)
+    {
+        if (notification->action_entity_id[0] != '\0')
+        {
             char label[APP_NOTIFICATION_MAX_ACTION_LABEL_LEN];
             notif_sanitize_label_text(notification->action_label, label, sizeof(label));
             lv_label_set_text(s_notif.action_label, label[0] != '\0' ? label : ui_i18n_get("notification.action", "Open"));
             lv_obj_set_hidden(s_notif.action_btn, false);
-        } else {
+        }
+        else
+        {
             lv_obj_set_hidden(s_notif.action_btn, true);
         }
     }
@@ -317,15 +358,18 @@ static void notif_create_overlay(const app_notification_t *notification)
     lv_obj_t *screen = lv_scr_act();
     int screen_w = 0;
     int screen_h = 0;
-    if (screen != NULL) {
+    if (screen != NULL)
+    {
         lv_obj_update_layout(screen);
         screen_w = lv_obj_get_width(screen);
         screen_h = lv_obj_get_height(screen);
     }
-    if (screen_w <= 0) {
+    if (screen_w <= 0)
+    {
         screen_w = APP_VIEW_WIDTH;
     }
-    if (screen_h <= 0) {
+    if (screen_h <= 0)
+    {
         screen_h = APP_VIEW_HEIGHT;
     }
 
@@ -348,24 +392,30 @@ static void notif_create_overlay(const app_notification_t *notification)
 
     int card_w = screen_w - (large_display ? 160 : 48);
     int max_card_w = large_display ? 760 : 520;
-    if (card_w > max_card_w) {
+    if (card_w > max_card_w)
+    {
         card_w = max_card_w;
     }
-    if (card_w < 260) {
+    if (card_w < 260)
+    {
         card_w = 260;
     }
 
     int max_card_h = screen_h - (large_display ? 96 : 32);
-    if (max_card_h < 260) {
+    if (max_card_h < 260)
+    {
         max_card_h = screen_h - 24;
     }
 
     lv_obj_t *card = ui_popup_card_create(overlay);
     s_notif.card = card;
     lv_obj_set_width(card, card_w);
-    if (large_display && strlen(notification->message) > 320U) {
+    if (large_display && strlen(notification->message) > 320U)
+    {
         lv_obj_set_height(card, max_card_h);
-    } else {
+    }
+    else
+    {
         lv_obj_set_height(card, LV_SIZE_CONTENT);
     }
     lv_obj_set_style_max_height(card, max_card_h, LV_PART_MAIN);
@@ -435,9 +485,11 @@ static app_notification_t *s_last = NULL;
 
 static void notif_remember(const app_notification_t *notification)
 {
-    if (s_last == NULL) {
+    if (s_last == NULL)
+    {
         s_last = heap_caps_calloc(1, sizeof(*s_last), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (s_last == NULL) {
+        if (s_last == NULL)
+        {
             return;
         }
     }
@@ -447,11 +499,13 @@ static void notif_remember(const app_notification_t *notification)
 
 bool ui_notification_popup_show_last(void)
 {
-    if (s_last == NULL) {
+    if (s_last == NULL)
+    {
         return false;
     }
     app_notification_t *copy = calloc(1, sizeof(*copy));
-    if (copy == NULL) {
+    if (copy == NULL)
+    {
         return false;
     }
     *copy = *s_last;
@@ -466,32 +520,40 @@ bool ui_notification_popup_show_last(void)
 
 void ui_notification_popup_show(app_notification_t *notification)
 {
-    if (notification == NULL) {
+    if (notification == NULL)
+    {
         return;
     }
-    if (notification->message[0] == '\0') {
+    if (notification->message[0] == '\0')
+    {
         free(notification);
         return;
     }
 
-    if (notification->remember) {
+    if (notification->remember)
+    {
         notif_remember(notification);
     }
     display_note_activity();
-    (void)chime_request(notification->sound, false, 0);
+    (void) chime_request(notification->sound, false, 0);
 
     /* A new message must not inherit an old dismissal deadline. */
-    if (ui_transition_is_closing(s_notif.overlay)) lv_obj_delete(s_notif.overlay);
-    if (s_notif.overlay != NULL) {
+    if (ui_transition_is_closing(s_notif.overlay))
+    {
+        lv_obj_delete(s_notif.overlay);
+    }
+    if (s_notif.overlay != NULL)
+    {
         notif_apply_texts(notification);
-    } else {
+    }
+    else
+    {
         notif_create_overlay(notification);
     }
     notif_start_timer(notification->timeout_sec);
 
-    ESP_LOGI(TAG_UI, "notification shown: id=%s timeout=%us",
-             notification->message_id[0] != '\0' ? notification->message_id : "-",
-             (unsigned)notification->timeout_sec);
+    ESP_LOGI(TAG_UI, "notification shown: id=%s timeout=%us", notification->message_id[0] != '\0' ? notification->message_id : "-",
+             (unsigned) notification->timeout_sec);
     free(notification);
 }
 

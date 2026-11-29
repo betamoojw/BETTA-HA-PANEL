@@ -104,6 +104,7 @@ room_action_t room_extra_cover_action(const char *state, uint32_t features, bool
     return ROOM_ACTION_NONE; /* unavailable, unknown, anything else: never guess the next action */
 }
 
+/** @brief Allow Stop with unknown capabilities; otherwise require the Stop feature bit. */
 static room_action_t cover_stop_if_supported(uint32_t features, bool features_known)
 {
     return (!features_known || (features & ROOM_COVER_FEAT_STOP) != 0U) ? ROOM_ACTION_COVER_STOP : ROOM_ACTION_NONE;

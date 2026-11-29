@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Reserve a layout position without binding an entity or returning state changes.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdio.h>
@@ -11,7 +14,8 @@
 
 esp_err_t w_empty_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -43,11 +47,11 @@ esp_err_t w_empty_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_w
 
 void w_empty_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    (void)instance;
-    (void)state;
+    (void) instance;
+    (void) state;
 }
 
 void w_empty_tile_mark_unavailable(ui_widget_instance_t *instance)
 {
-    (void)instance;
+    (void) instance;
 }

@@ -9,6 +9,9 @@
  *
  * Surface and semantic-role implementation lives in ui_style.c.
  */
+/** @file
+ * @brief Apply the selected appearance and shared control roles without changing the meanings of state colors.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -38,27 +41,29 @@ bool ui_style_matte_dark_surfaces(void);
 /* Layout traits of the active style, for widgets whose anatomy differs between styles. A widget
  * asks for the trait instead of the style, so a new style that wants, say, the split layout
  * sets one flag here instead of adding a branch to every widget. */
-typedef struct {
-    bool split_wide_tiles; /* wide Light/Slider/Climate tiles: information left, controls right */
-    bool touch_tracks;     /* thick slider and progress tracks, sized for a finger */
-    bool value_beside_slider; /* a slider's value sits in its own fixed column beside the track */
-    bool caps_titles;      /* widget titles in capitals (ui_style_title()) */
-    bool round_switches;   /* switches are always pills, whatever the ends of the style's other tracks */
-    bool frameless_page;   /* no frame around the page's content area */
-    bool plain_tracks;     /* slider tracks: the style's track radius, no outline, no shadow */
-    bool no_slider_knob;   /* a slider's filled part is its handle; no separate knob is drawn */
+typedef struct
+{
+    bool split_wide_tiles;       /* wide Light/Slider/Climate tiles: information left, controls right */
+    bool touch_tracks;           /* thick slider and progress tracks, sized for a finger */
+    bool value_beside_slider;    /* a slider's value sits in its own fixed column beside the track */
+    bool caps_titles;            /* widget titles in capitals (ui_style_title()) */
+    bool round_switches;         /* switches are always pills, whatever the ends of the style's other tracks */
+    bool frameless_page;         /* no frame around the page's content area */
+    bool plain_tracks;           /* slider tracks: the style's track radius, no outline, no shadow */
+    bool no_slider_knob;         /* a slider's filled part is its handle; no separate knob is drawn */
     bool adaptive_control_icons; /* control icons take their colour from the control's own fill */
 } ui_style_traits_t;
+
 const ui_style_traits_t *ui_style_traits(void);
 
 /* Colour roles. A widget asks for the role, passing the colour it uses when the style has none of its
  * own, so no widget names a style and a new style sets its values in one place (ui_style.c). */
-lv_color_t ui_style_page_bg(lv_color_t fallback);        /* the page's content area */
-lv_color_t ui_style_control_bg(lv_color_t fallback);     /* resting button, chip, switch track, slider track */
-lv_color_t ui_style_control_on(lv_color_t fallback);     /* active button, cover position fill */
-lv_color_t ui_style_accent(lv_color_t fallback);         /* filled part of a light or switch */
+lv_color_t ui_style_page_bg(lv_color_t fallback);    /* the page's content area */
+lv_color_t ui_style_control_bg(lv_color_t fallback); /* resting button, chip, switch track, slider track */
+lv_color_t ui_style_control_on(lv_color_t fallback); /* active button, cover position fill */
+lv_color_t ui_style_accent(lv_color_t fallback);     /* filled part of a light or switch */
 lv_color_t ui_style_switch_knob(lv_color_t fallback);
-lv_color_t ui_style_value_on_fill(lv_color_t fallback);  /* value text drawn over a slider's fill */
+lv_color_t ui_style_value_on_fill(lv_color_t fallback); /* value text drawn over a slider's fill */
 lv_color_t ui_style_slider_fill(bool active, lv_color_t fallback, lv_color_t track);
 
 /* The widget title as the active style shows it: `text` itself, or its capitals written to `buf`. */
@@ -88,13 +93,15 @@ void ui_style_button(lv_obj_t *btn, lv_color_t bg, lv_color_t border, lv_color_t
 /* Semantic controls (docs/appearance-implementation.md): an explicit primary role
  * keeps the accent independent of state, as on the media player's Play/Pause.
  * Openers, one-shot actions and value +/- stay neutral; abort uses danger. */
-typedef enum {
+typedef enum
+{
     UI_CONTROL_ACTION,
     UI_CONTROL_ACTIVE,
     UI_CONTROL_SELECTED,
     UI_CONTROL_DANGER,
     UI_CONTROL_PRIMARY,
 } ui_control_role_t;
+
 lv_color_t ui_style_control_fill(ui_control_role_t role, bool enabled, lv_color_t accent);
 lv_color_t ui_style_control_color(ui_control_role_t role, bool enabled);
 void ui_style_action_button(lv_obj_t *btn, lv_obj_t *label, ui_control_role_t role, bool enabled);
@@ -135,18 +142,22 @@ static inline lv_color_t ui_style_button_icon_color(lv_color_t bg)
  * attempted here since only temperature had actually drifted out of sync so far. */
 static inline void ui_format_temp_c(char *out, size_t out_len, bool has_value, float value)
 {
-    if (out == NULL || out_len == 0) {
+    if (out == NULL || out_len == 0)
+    {
         return;
     }
-    if (has_value) {
-        snprintf(out, out_len, "%.1f°C", (double)value);
-    } else {
+    if (has_value)
+    {
+        snprintf(out, out_len, "%.1f°C", (double) value);
+    }
+    else
+    {
         snprintf(out, out_len, "--.-°C");
     }
 }
 
 /* Flat's nearly square ends, Matte's soft ends; Glow and Glass draw pills. */
-#define UI_STYLE_FLAT_TRACK_RADIUS 4
+#define UI_STYLE_FLAT_TRACK_RADIUS  4
 #define UI_STYLE_MATTE_TRACK_RADIUS 8
 
 /* Corner radius of every track and its fill: bars, sliders, progress and volume bars, colour
@@ -155,8 +166,14 @@ static inline void ui_format_temp_c(char *out, size_t out_len, bool has_value, f
  * sets it again after a resize; see docs/appearance.md. Knobs are round controls and stay round. */
 static inline lv_coord_t ui_style_track_radius(void)
 {
-    if (ui_style_is_flat()) return UI_STYLE_FLAT_TRACK_RADIUS;
-    if (ui_style_is_matte()) return UI_STYLE_MATTE_TRACK_RADIUS;
+    if (ui_style_is_flat())
+    {
+        return UI_STYLE_FLAT_TRACK_RADIUS;
+    }
+    if (ui_style_is_matte())
+    {
+        return UI_STYLE_MATTE_TRACK_RADIUS;
+    }
     return LV_RADIUS_CIRCLE;
 }
 
@@ -164,40 +181,42 @@ static inline lv_coord_t ui_style_track_radius(void)
  * sets the gradient direction and colors of the indicator. */
 static inline void ui_style_inset_track(lv_obj_t *bar, lv_color_t track)
 {
-    if (bar == NULL) {
+    if (bar == NULL)
+    {
         return;
     }
     lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-    switch (ui_style_get()) {
-    case UI_STYLE_FLAT:
-        /* Nearly square ends set flat apart from the pill-shaped glow and glass bars;
-         * the caller keeps its own flat track colors. */
-        lv_obj_set_style_radius(bar, UI_STYLE_FLAT_TRACK_RADIUS, LV_PART_MAIN);
-        lv_obj_set_style_radius(bar, UI_STYLE_FLAT_TRACK_RADIUS, LV_PART_INDICATOR);
-        return;
-    case UI_STYLE_MATTE:
-        lv_obj_set_style_radius(bar, UI_STYLE_MATTE_TRACK_RADIUS, LV_PART_MAIN);
-        lv_obj_set_style_radius(bar, UI_STYLE_MATTE_TRACK_RADIUS, LV_PART_INDICATOR);
-        lv_obj_set_style_bg_color(bar, lv_color_hex(theme_palette_active()->matte_track), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(bar, 0, LV_PART_INDICATOR);
-        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
-        return;
-    case UI_STYLE_GLASS:
-        lv_obj_set_style_bg_color(bar, lv_color_mix(lv_color_white(), track, 60), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(bar, LV_OPA_30, LV_PART_MAIN);
-        lv_obj_set_style_border_width(bar, 1, LV_PART_MAIN);
-        lv_obj_set_style_border_color(bar, lv_color_white(), LV_PART_MAIN);
-        lv_obj_set_style_border_opa(bar, LV_OPA_30, LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(bar, LV_OPA_90, LV_PART_INDICATOR);
-        lv_obj_set_style_shadow_width(bar, 10, LV_PART_INDICATOR);
-        lv_obj_set_style_shadow_opa(bar, LV_OPA_30, LV_PART_INDICATOR);
-        lv_obj_set_style_shadow_offset_y(bar, 0, LV_PART_INDICATOR);
-        return;
-    case UI_STYLE_GLOW:
-        break;
+    switch (ui_style_get())
+    {
+        case UI_STYLE_FLAT:
+            /* Nearly square ends set flat apart from the pill-shaped glow and glass bars;
+             * the caller keeps its own flat track colors. */
+            lv_obj_set_style_radius(bar, UI_STYLE_FLAT_TRACK_RADIUS, LV_PART_MAIN);
+            lv_obj_set_style_radius(bar, UI_STYLE_FLAT_TRACK_RADIUS, LV_PART_INDICATOR);
+            return;
+        case UI_STYLE_MATTE:
+            lv_obj_set_style_radius(bar, UI_STYLE_MATTE_TRACK_RADIUS, LV_PART_MAIN);
+            lv_obj_set_style_radius(bar, UI_STYLE_MATTE_TRACK_RADIUS, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(bar, lv_color_hex(theme_palette_active()->matte_track), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
+            lv_obj_set_style_shadow_width(bar, 0, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
+            return;
+        case UI_STYLE_GLASS:
+            lv_obj_set_style_bg_color(bar, lv_color_mix(lv_color_white(), track, 60), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(bar, LV_OPA_30, LV_PART_MAIN);
+            lv_obj_set_style_border_width(bar, 1, LV_PART_MAIN);
+            lv_obj_set_style_border_color(bar, lv_color_white(), LV_PART_MAIN);
+            lv_obj_set_style_border_opa(bar, LV_OPA_30, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(bar, LV_OPA_90, LV_PART_INDICATOR);
+            lv_obj_set_style_shadow_width(bar, 10, LV_PART_INDICATOR);
+            lv_obj_set_style_shadow_opa(bar, LV_OPA_30, LV_PART_INDICATOR);
+            lv_obj_set_style_shadow_offset_y(bar, 0, LV_PART_INDICATOR);
+            return;
+        case UI_STYLE_GLOW:
+            break;
     }
     lv_obj_set_style_bg_color(bar, track, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
@@ -213,10 +232,11 @@ static inline void ui_style_inset_track(lv_obj_t *bar, lv_color_t track)
 
 /* Gauge arc (car widget and similar): glow = rounded caps and a dark inset
  * track; classic = the flat translucent track. Width is the glow width. */
-static inline void ui_style_gauge_arc(lv_obj_t *arc, int32_t width, int32_t classic_width, lv_color_t track,
-                                      lv_color_t classic_track, lv_color_t indicator)
+static inline void ui_style_gauge_arc(lv_obj_t *arc, int32_t width, int32_t classic_width, lv_color_t track, lv_color_t classic_track,
+                                      lv_color_t indicator)
 {
-    if (arc == NULL) {
+    if (arc == NULL)
+    {
         return;
     }
     const bool glow = ui_style_has_depth();
@@ -239,17 +259,20 @@ static inline lv_color_t ui_style_fill_level_color(int32_t value, int32_t min, i
 {
     const lv_color_t gold = lv_color_hex(ui_style_has_depth() ? 0xF2C14E : 0xFFD500);
     const lv_color_t green = lv_color_hex(ui_style_has_depth() ? 0x4FCB7E : 0x22D164);
-    if (max <= min) {
+    if (max <= min)
+    {
         return gold;
     }
-    if (value < min) {
+    if (value < min)
+    {
         value = min;
     }
-    if (value > max) {
+    if (value > max)
+    {
         value = max;
     }
     /* lv_color_mix's second weight (0..255) is the share of the FIRST color kept. */
-    uint8_t green_share = (uint8_t)(((int64_t)(value - min) * 255) / (max - min));
+    uint8_t green_share = (uint8_t) (((int64_t) (value - min) * 255) / (max - min));
     return lv_color_mix(green, gold, green_share);
 }
 
@@ -258,7 +281,8 @@ static inline lv_color_t ui_style_fill_level_color(int32_t value, int32_t min, i
  * classic style. */
 static inline void ui_style_inset_effects(lv_obj_t *obj)
 {
-    if (obj == NULL || !ui_style_has_depth()) {
+    if (obj == NULL || !ui_style_has_depth())
+    {
         return;
     }
     lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
@@ -275,7 +299,8 @@ static inline void ui_style_inset_effects(lv_obj_t *obj)
  * plain objects. No-op in the classic style. */
 static inline void ui_style_drop_shadow(lv_obj_t *obj, lv_style_selector_t part)
 {
-    if (obj == NULL || !ui_style_has_depth()) {
+    if (obj == NULL || !ui_style_has_depth())
+    {
         return;
     }
     lv_obj_set_style_shadow_width(obj, ui_style_is_glass() ? 14 : 8, part);
@@ -288,21 +313,22 @@ static inline void ui_style_drop_shadow(lv_obj_t *obj, lv_style_selector_t part)
  * surface inside a card (a forecast day, a list row, a button) at most UI_STYLE_FLAT_INNER_RADIUS,
  * so it does not look rounder than the card around it. Glow and glass keep the radius they are given.
  * Not for round controls whose radius makes them a circle. */
-#define UI_STYLE_FLAT_CARD_RADIUS 8
-#define UI_STYLE_FLAT_INNER_RADIUS 6
-#define UI_STYLE_MATTE_CARD_RADIUS 12
+#define UI_STYLE_FLAT_CARD_RADIUS   8
+#define UI_STYLE_FLAT_INNER_RADIUS  6
+#define UI_STYLE_MATTE_CARD_RADIUS  12
 #define UI_STYLE_MATTE_INNER_RADIUS 8
 
 static inline lv_coord_t ui_style_radius(lv_coord_t radius)
 {
-    switch (ui_style_get()) {
-    case UI_STYLE_FLAT:
-        return radius > UI_STYLE_FLAT_INNER_RADIUS ? UI_STYLE_FLAT_INNER_RADIUS : radius;
-    case UI_STYLE_MATTE:
-        return radius > UI_STYLE_MATTE_INNER_RADIUS ? UI_STYLE_MATTE_INNER_RADIUS : radius;
-    case UI_STYLE_GLOW:
-    case UI_STYLE_GLASS:
-        break;
+    switch (ui_style_get())
+    {
+        case UI_STYLE_FLAT:
+            return radius > UI_STYLE_FLAT_INNER_RADIUS ? UI_STYLE_FLAT_INNER_RADIUS : radius;
+        case UI_STYLE_MATTE:
+            return radius > UI_STYLE_MATTE_INNER_RADIUS ? UI_STYLE_MATTE_INNER_RADIUS : radius;
+        case UI_STYLE_GLOW:
+        case UI_STYLE_GLASS:
+            break;
     }
     return radius;
 }
@@ -321,7 +347,8 @@ static inline lv_coord_t ui_style_radius(lv_coord_t radius)
  * at the cost of a slightly less pronounced tint. */
 static inline void ui_style_glass_background(lv_obj_t *area, lv_color_t base, lv_color_t accent)
 {
-    if (area == NULL || !ui_style_is_glass()) {
+    if (area == NULL || !ui_style_is_glass())
+    {
         return;
     }
     lv_obj_set_style_bg_color(area, lv_color_mix(accent, base, 35), LV_PART_MAIN);

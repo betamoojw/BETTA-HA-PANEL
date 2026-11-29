@@ -4,20 +4,25 @@
  * Timestamp sensor states (device_class timestamp) shown as a local date, time or relative distance.
  * Independent of LVGL; the relative wording comes from the caller's translations.
  */
+/** @file
+ * @brief Convert timestamp states into absolute local labels or relative time values.
+ */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum {
+typedef enum
+{
     HA_TS_DATETIME, /* default */
     HA_TS_DATE,
     HA_TS_TIME,
     HA_TS_RELATIVE,
 } ha_ts_style_t;
 
-typedef enum {
+typedef enum
+{
     HA_TS_REL_NOW,
     HA_TS_REL_MINUTES,
     HA_TS_REL_HOURS,

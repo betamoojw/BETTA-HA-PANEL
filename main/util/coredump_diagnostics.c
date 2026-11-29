@@ -8,8 +8,10 @@
 #include <stddef.h>
 #include <string.h>
 
+/** @brief Marker layout identifier checked before interpreting retained evidence. */
 #define DIAGNOSTIC_MAGIC 0x43445031u
 
+/** @brief Compute the FNV-1a checksum over the retained bytes preceding the checksum field. */
 static uint32_t checksum(const coredump_diagnostic_marker_t *marker)
 {
     uint32_t hash = 2166136261u;

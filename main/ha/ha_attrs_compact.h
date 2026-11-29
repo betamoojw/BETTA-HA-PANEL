@@ -5,6 +5,9 @@
  * in its own file specifically so it has host tests (tools/test_host.sh), unlike ha_client.c itself.
  * See docs/release-notes.md (v0.9.0, Tiles and pages) for the user-visible effect.
  */
+/** @file
+ * @brief Preserve widget-relevant fields when generic entity attributes exceed the model buffer.
+ */
 #pragma once
 
 #include <stdbool.h>

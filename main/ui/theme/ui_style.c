@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Apply the selected appearance and shared control roles without changing the meanings of state colors.
+ */
 #include "ui/theme/ui_style.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/theme_palette.h"
 #include "ui/theme/matte_title.h"
 #include <string.h>
-
 
 static ui_style_kind_t s_kind = UI_STYLE_DEFAULT;
 
@@ -59,11 +61,14 @@ const ui_style_traits_t *ui_style_traits(void)
         .no_slider_knob = true,
         .adaptive_control_icons = true,
     };
-    switch (s_kind) {
-    case UI_STYLE_MATTE: return &s_matte;
-    case UI_STYLE_FLAT:
-    case UI_STYLE_GLOW:
-    case UI_STYLE_GLASS: break;
+    switch (s_kind)
+    {
+        case UI_STYLE_MATTE:
+            return &s_matte;
+        case UI_STYLE_FLAT:
+        case UI_STYLE_GLOW:
+        case UI_STYLE_GLASS:
+            break;
     }
     return &s_plain;
 }
@@ -89,16 +94,20 @@ lv_color_t ui_style_control_bg(lv_color_t fallback)
 lv_color_t ui_style_control_fill(ui_control_role_t role, bool enabled, lv_color_t accent)
 {
     const lv_color_t idle = ui_style_control_bg(lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE));
-    if (!enabled) return idle;
-    switch (role) {
-    case UI_CONTROL_ACTIVE:
-    case UI_CONTROL_SELECTED:
-    case UI_CONTROL_PRIMARY:
-        return lv_color_mix(accent, lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_ACTIVE), 180);
-    case UI_CONTROL_DANGER:
-        return lv_color_mix(lv_color_hex(APP_UI_COLOR_ERROR), idle, 70);
-    case UI_CONTROL_ACTION:
+    if (!enabled)
+    {
         return idle;
+    }
+    switch (role)
+    {
+        case UI_CONTROL_ACTIVE:
+        case UI_CONTROL_SELECTED:
+        case UI_CONTROL_PRIMARY:
+            return lv_color_mix(accent, lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_ACTIVE), 180);
+        case UI_CONTROL_DANGER:
+            return lv_color_mix(lv_color_hex(APP_UI_COLOR_ERROR), idle, 70);
+        case UI_CONTROL_ACTION:
+            return idle;
     }
     return idle;
 }
@@ -110,12 +119,16 @@ lv_color_t ui_style_control_color(ui_control_role_t role, bool enabled)
 
 void ui_style_action_button(lv_obj_t *btn, lv_obj_t *label, ui_control_role_t role, bool enabled)
 {
-    if (btn == NULL) return;
+    if (btn == NULL)
+    {
+        return;
+    }
     const lv_color_t bg = ui_style_control_color(role, enabled);
     ui_style_button_auto(btn, bg, lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER));
     lv_obj_set_state(btn, LV_STATE_DISABLED, !enabled);
     lv_obj_set_style_opa(btn, enabled ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
-    if (label != NULL) {
+    if (label != NULL)
+    {
         const lv_color_t fg = enabled ? ui_style_button_icon_color(bg) : lv_color_hex(APP_UI_COLOR_TEXT_MUTED);
         lv_obj_set_style_text_color(label, fg, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, fg, LV_PART_MAIN | LV_STATE_PRESSED);
@@ -147,7 +160,8 @@ lv_color_t ui_style_value_on_fill(lv_color_t fallback)
 lv_color_t ui_style_slider_fill(bool active, lv_color_t fallback, lv_color_t track)
 {
     const theme_palette_t *p = own_palette();
-    if (p == NULL) {
+    if (p == NULL)
+    {
         return fallback;
     }
     /* Keep the fill apart from the style's card and track, even for an inactive slider. */
@@ -155,7 +169,8 @@ lv_color_t ui_style_slider_fill(bool active, lv_color_t fallback, lv_color_t tra
     return active ? accent : lv_color_mix(accent, track, LV_OPA_50);
 }
 
-typedef struct {
+typedef struct
+{
     char plain[192];
 } title_fit_t;
 
@@ -163,19 +178,25 @@ static void title_fit_apply(lv_obj_t *label, const title_fit_t *fit)
 {
     const char *use = fit->plain;
     char caps[sizeof(fit->plain) * 2];
-    if (ui_style_traits()->caps_titles) {
+    if (ui_style_traits()->caps_titles)
+    {
         matte_title_uppercase(caps, sizeof(caps), fit->plain);
         use = caps;
         const int32_t avail = lv_obj_get_content_width(label);
-        if (avail > 0) {
+        if (avail > 0)
+        {
             lv_point_t size;
             lv_text_get_size(&size, caps, lv_obj_get_style_text_font(label, LV_PART_MAIN),
-                             lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
-                             lv_obj_get_style_text_line_space(label, LV_PART_MAIN), LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            if (size.x > avail) use = fit->plain;
+                             lv_obj_get_style_text_letter_space(label, LV_PART_MAIN), lv_obj_get_style_text_line_space(label, LV_PART_MAIN),
+                             LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (size.x > avail)
+            {
+                use = fit->plain;
+            }
         }
     }
-    if (strcmp(lv_label_get_text(label), use) != 0) {
+    if (strcmp(lv_label_get_text(label), use) != 0)
+    {
         lv_label_set_text(label, use);
     }
 }
@@ -184,20 +205,25 @@ static void title_fit_event_cb(lv_event_t *event)
 {
     lv_obj_t *label = lv_event_get_target(event);
     title_fit_t *fit = lv_event_get_user_data(event);
-    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
+    if (lv_event_get_code(event) == LV_EVENT_DELETE)
+    {
         lv_free(fit);
-    } else {
+    }
+    else
+    {
         title_fit_apply(label, fit);
     }
 }
 
 void ui_style_title_fit(lv_obj_t *label, const char *plain)
 {
-    if (label == NULL) {
+    if (label == NULL)
+    {
         return;
     }
     title_fit_t *fit = lv_malloc(sizeof(*fit));
-    if (fit == NULL) {
+    if (fit == NULL)
+    {
         lv_label_set_text(label, plain != NULL ? plain : "");
         return;
     }
@@ -209,7 +235,8 @@ void ui_style_title_fit(lv_obj_t *label, const char *plain)
 
 const char *ui_style_title(char *buf, size_t buf_len, const char *text)
 {
-    if (text == NULL || buf == NULL || buf_len == 0 || !ui_style_traits()->caps_titles) {
+    if (text == NULL || buf == NULL || buf_len == 0 || !ui_style_traits()->caps_titles)
+    {
         return text;
     }
     matte_title_uppercase(buf, buf_len, text);
@@ -218,8 +245,7 @@ const char *ui_style_title(char *buf, size_t buf_len, const char *text)
 
 bool ui_style_matte_dark_surfaces(void)
 {
-    return ui_style_is_matte() &&
-           lv_color_brightness(lv_color_hex(theme_palette_active()->content_bg)) < 128;
+    return ui_style_is_matte() && lv_color_brightness(lv_color_hex(theme_palette_active()->content_bg)) < 128;
 }
 
 /* The semantic state is kept on the card as LVGL's first user state (LV_STATE_USER_1), instead of
@@ -237,8 +263,10 @@ static lv_color_t matte_card_color(const lv_obj_t *card)
 static void card_set_num(lv_obj_t *card, lv_style_prop_t prop, int32_t number)
 {
     lv_style_value_t previous;
-    if (lv_obj_get_local_style_prop(card, prop, &previous, LV_PART_MAIN) == LV_STYLE_RES_FOUND &&
-        previous.num == number) return;
+    if (lv_obj_get_local_style_prop(card, prop, &previous, LV_PART_MAIN) == LV_STYLE_RES_FOUND && previous.num == number)
+    {
+        return;
+    }
     const lv_style_value_t next = {.num = number};
     lv_obj_set_local_style_prop(card, prop, next, LV_PART_MAIN);
 }
@@ -246,19 +274,23 @@ static void card_set_num(lv_obj_t *card, lv_style_prop_t prop, int32_t number)
 static void card_set_color(lv_obj_t *card, lv_style_prop_t prop, lv_color_t color)
 {
     lv_style_value_t previous;
-    if (lv_obj_get_local_style_prop(card, prop, &previous, LV_PART_MAIN) == LV_STYLE_RES_FOUND &&
-        lv_color_eq(previous.color, color)) return;
+    if (lv_obj_get_local_style_prop(card, prop, &previous, LV_PART_MAIN) == LV_STYLE_RES_FOUND && lv_color_eq(previous.color, color))
+    {
+        return;
+    }
     const lv_style_value_t next = {.color = color};
     lv_obj_set_local_style_prop(card, prop, next, LV_PART_MAIN);
 }
 
 void ui_style_card_set_active(lv_obj_t *card, bool active)
 {
-    if (card == NULL) {
+    if (card == NULL)
+    {
         return;
     }
     lv_obj_set_state_user_1(card, active);
-    if (ui_style_is_matte()) {
+    if (ui_style_is_matte())
+    {
         card_set_color(card, LV_STYLE_BG_COLOR, matte_card_color(card));
     }
 }
@@ -305,7 +337,8 @@ static void glass_card(lv_obj_t *card)
 {
     lv_color_t base = lv_obj_get_style_bg_color(card, LV_PART_MAIN);
     /* Unchanged since the last call: the colour is already frosted, do not mix again. */
-    if (!lv_color_eq(base, lv_obj_get_style_outline_color(card, LV_PART_MAIN))) {
+    if (!lv_color_eq(base, lv_obj_get_style_outline_color(card, LV_PART_MAIN)))
+    {
         lv_color_t frosted = lv_color_mix(lv_color_white(), base, 32);
         card_set_color(card, LV_STYLE_OUTLINE_COLOR, frosted);
         card_set_color(card, LV_STYLE_BG_COLOR, frosted);
@@ -333,20 +366,30 @@ static void matte_card(lv_obj_t *card)
 
 void ui_style_apply_card(lv_obj_t *card)
 {
-    if (card == NULL) {
+    if (card == NULL)
+    {
         return;
     }
-    switch (ui_style_get()) {
-    case UI_STYLE_FLAT: flat_card(card); return;
-    case UI_STYLE_GLASS: glass_card(card); return;
-    case UI_STYLE_MATTE: matte_card(card); return;
-    case UI_STYLE_GLOW: return;
+    switch (ui_style_get())
+    {
+        case UI_STYLE_FLAT:
+            flat_card(card);
+            return;
+        case UI_STYLE_GLASS:
+            glass_card(card);
+            return;
+        case UI_STYLE_MATTE:
+            matte_card(card);
+            return;
+        case UI_STYLE_GLOW:
+            return;
     }
 }
 
 void ui_style_button(lv_obj_t *btn, lv_color_t bg, lv_color_t border, lv_color_t pressed_bg)
 {
-    if (btn == NULL) {
+    if (btn == NULL)
+    {
         return;
     }
     const lv_style_selector_t def = LV_PART_MAIN | LV_STATE_DEFAULT;
@@ -355,66 +398,67 @@ void ui_style_button(lv_obj_t *btn, lv_color_t bg, lv_color_t border, lv_color_t
     /* Switch, not if/else-by-elimination: with -Wswitch (part of -Wall, and warnings are errors in
      * this project) the compiler refuses to build once a style is added here without adding its
      * case, instead of that new style silently falling through as "glow". */
-    switch (ui_style_get()) {
-    case UI_STYLE_FLAT:
-        /* Classic: flat fill, thin border, no shadow. */
-        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, def);
-        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, prs);
-        lv_obj_set_style_bg_color(btn, bg, def);
-        lv_obj_set_style_bg_color(btn, pressed_bg, prs);
-        lv_obj_set_style_bg_grad_dir(btn, LV_GRAD_DIR_NONE, LV_PART_MAIN);
-        lv_obj_set_style_border_width(btn, 1, def);
-        lv_obj_set_style_border_width(btn, 1, prs);
-        lv_obj_set_style_border_color(btn, border, def);
-        lv_obj_set_style_border_color(btn, border, prs);
-        lv_obj_set_style_border_opa(btn, LV_OPA_80, def);
-        lv_obj_set_style_border_opa(btn, LV_OPA_80, prs);
-        lv_obj_set_style_shadow_width(btn, 0, def);
-        lv_obj_set_style_shadow_width(btn, 0, prs);
-        lv_obj_set_style_outline_width(btn, 0, def);
-        lv_obj_set_style_outline_width(btn, 0, prs);
-        return;
-    case UI_STYLE_MATTE:
-        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, def);
-        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, prs);
-        lv_obj_set_style_bg_color(btn, bg, def);
-        lv_obj_set_style_bg_color(btn, pressed_bg, prs);
-        lv_obj_set_style_bg_grad_dir(btn, LV_GRAD_DIR_NONE, LV_PART_MAIN);
-        lv_obj_set_style_border_width(btn, 0, def);
-        lv_obj_set_style_border_width(btn, 0, prs);
-        lv_obj_set_style_shadow_width(btn, 0, def);
-        lv_obj_set_style_shadow_width(btn, 0, prs);
-        lv_obj_set_style_outline_width(btn, 0, def);
-        lv_obj_set_style_outline_width(btn, 0, prs);
-        return;
-    case UI_STYLE_GLASS:
-        /* Glass: translucent, lit from above, with a light edge and a soft shadow. */
-        lv_obj_set_style_bg_opa(btn, LV_OPA_70, def);
-        lv_obj_set_style_bg_opa(btn, LV_OPA_80, prs);
-        lv_obj_set_style_bg_color(btn, lv_color_mix(lv_color_white(), bg, 70), def);
-        lv_obj_set_style_bg_grad_color(btn, lv_color_mix(lv_color_white(), bg, 24), def);
-        lv_obj_set_style_bg_grad_dir(btn, LV_GRAD_DIR_VER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(btn, lv_color_mix(lv_color_white(), pressed_bg, 50), prs);
-        lv_obj_set_style_bg_grad_color(btn, lv_color_mix(lv_color_white(), pressed_bg, 20), prs);
-        lv_obj_set_style_border_width(btn, 1, def);
-        lv_obj_set_style_border_width(btn, 1, prs);
-        lv_obj_set_style_border_color(btn, lv_color_white(), def);
-        lv_obj_set_style_border_color(btn, lv_color_white(), prs);
-        lv_obj_set_style_border_opa(btn, LV_OPA_40, def);
-        lv_obj_set_style_border_opa(btn, LV_OPA_60, prs);
-        lv_obj_set_style_shadow_width(btn, 16, def);
-        lv_obj_set_style_shadow_offset_y(btn, 5, def);
-        lv_obj_set_style_shadow_color(btn, lv_color_black(), def);
-        lv_obj_set_style_shadow_opa(btn, LV_OPA_30, def);
-        lv_obj_set_style_shadow_width(btn, 4, prs);
-        lv_obj_set_style_shadow_offset_y(btn, 1, prs);
-        lv_obj_set_style_shadow_color(btn, lv_color_black(), prs);
-        lv_obj_set_style_shadow_opa(btn, LV_OPA_20, prs);
-        lv_obj_set_style_outline_width(btn, 0, def);
-        lv_obj_set_style_outline_width(btn, 0, prs);
-        return;
-    case UI_STYLE_GLOW:
-        break;
+    switch (ui_style_get())
+    {
+        case UI_STYLE_FLAT:
+            /* Classic: flat fill, thin border, no shadow. */
+            lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, def);
+            lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, prs);
+            lv_obj_set_style_bg_color(btn, bg, def);
+            lv_obj_set_style_bg_color(btn, pressed_bg, prs);
+            lv_obj_set_style_bg_grad_dir(btn, LV_GRAD_DIR_NONE, LV_PART_MAIN);
+            lv_obj_set_style_border_width(btn, 1, def);
+            lv_obj_set_style_border_width(btn, 1, prs);
+            lv_obj_set_style_border_color(btn, border, def);
+            lv_obj_set_style_border_color(btn, border, prs);
+            lv_obj_set_style_border_opa(btn, LV_OPA_80, def);
+            lv_obj_set_style_border_opa(btn, LV_OPA_80, prs);
+            lv_obj_set_style_shadow_width(btn, 0, def);
+            lv_obj_set_style_shadow_width(btn, 0, prs);
+            lv_obj_set_style_outline_width(btn, 0, def);
+            lv_obj_set_style_outline_width(btn, 0, prs);
+            return;
+        case UI_STYLE_MATTE:
+            lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, def);
+            lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, prs);
+            lv_obj_set_style_bg_color(btn, bg, def);
+            lv_obj_set_style_bg_color(btn, pressed_bg, prs);
+            lv_obj_set_style_bg_grad_dir(btn, LV_GRAD_DIR_NONE, LV_PART_MAIN);
+            lv_obj_set_style_border_width(btn, 0, def);
+            lv_obj_set_style_border_width(btn, 0, prs);
+            lv_obj_set_style_shadow_width(btn, 0, def);
+            lv_obj_set_style_shadow_width(btn, 0, prs);
+            lv_obj_set_style_outline_width(btn, 0, def);
+            lv_obj_set_style_outline_width(btn, 0, prs);
+            return;
+        case UI_STYLE_GLASS:
+            /* Glass: translucent, lit from above, with a light edge and a soft shadow. */
+            lv_obj_set_style_bg_opa(btn, LV_OPA_70, def);
+            lv_obj_set_style_bg_opa(btn, LV_OPA_80, prs);
+            lv_obj_set_style_bg_color(btn, lv_color_mix(lv_color_white(), bg, 70), def);
+            lv_obj_set_style_bg_grad_color(btn, lv_color_mix(lv_color_white(), bg, 24), def);
+            lv_obj_set_style_bg_grad_dir(btn, LV_GRAD_DIR_VER, LV_PART_MAIN);
+            lv_obj_set_style_bg_color(btn, lv_color_mix(lv_color_white(), pressed_bg, 50), prs);
+            lv_obj_set_style_bg_grad_color(btn, lv_color_mix(lv_color_white(), pressed_bg, 20), prs);
+            lv_obj_set_style_border_width(btn, 1, def);
+            lv_obj_set_style_border_width(btn, 1, prs);
+            lv_obj_set_style_border_color(btn, lv_color_white(), def);
+            lv_obj_set_style_border_color(btn, lv_color_white(), prs);
+            lv_obj_set_style_border_opa(btn, LV_OPA_40, def);
+            lv_obj_set_style_border_opa(btn, LV_OPA_60, prs);
+            lv_obj_set_style_shadow_width(btn, 16, def);
+            lv_obj_set_style_shadow_offset_y(btn, 5, def);
+            lv_obj_set_style_shadow_color(btn, lv_color_black(), def);
+            lv_obj_set_style_shadow_opa(btn, LV_OPA_30, def);
+            lv_obj_set_style_shadow_width(btn, 4, prs);
+            lv_obj_set_style_shadow_offset_y(btn, 1, prs);
+            lv_obj_set_style_shadow_color(btn, lv_color_black(), prs);
+            lv_obj_set_style_shadow_opa(btn, LV_OPA_20, prs);
+            lv_obj_set_style_outline_width(btn, 0, def);
+            lv_obj_set_style_outline_width(btn, 0, prs);
+            return;
+        case UI_STYLE_GLOW:
+            break;
     }
 
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, def);

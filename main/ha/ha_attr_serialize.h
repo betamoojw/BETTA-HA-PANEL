@@ -4,6 +4,9 @@
  * Transport-independent compaction of Home Assistant attributes and weather forecasts.
  * The caller owns every returned cJSON value and passes a writable output buffer.
  */
+/** @file
+ * @brief Compact Home Assistant attributes and forecasts for storage in the bounded entity model.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -11,10 +14,17 @@
 
 #include "cJSON.h"
 
+/** @return Caller-owned compact forecast, preferring the supplied entity's response, or NULL. */
 cJSON *ha_client_find_compact_weather_forecast(cJSON *node, const char *entity_id);
+/** @return Caller-owned compact forecast from the attributes JSON, or NULL if unavailable. */
 cJSON *ha_client_extract_compact_forecast_from_attrs_json(const char *attrs_json);
 bool ha_client_weather_attrs_has_forecast_json(const char *attrs_json);
-/* Takes ownership of forecast even when the merge fails. */
+/** @brief Replace the forecast in a writable attributes buffer if the compact result fits.
+ * @param[in,out] attrs_json Existing attributes JSON and destination for the merged result.
+ * @param attrs_json_size Destination capacity in bytes, including its terminator.
+ * @param forecast Compact forecast array; ownership transfers even if the merge fails.
+ * @return True when the merged attributes were written.
+ */
 bool ha_client_append_compact_forecast_to_attrs_json(char *attrs_json, size_t attrs_json_size, cJSON *forecast);
 
 bool ha_client_serialize_weather_attrs_compact(cJSON *src_attrs, char *out_json, size_t out_json_size);

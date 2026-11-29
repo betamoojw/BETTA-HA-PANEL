@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  */
+/** @file
+ * @brief Present OTA progress and results while coordinating LVGL access with the transfer task.
+ */
 #pragma once
 
 #include <stdbool.h>

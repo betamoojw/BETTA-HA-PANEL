@@ -9,6 +9,9 @@
  * requests on the HA task; the answer is read by GET /api/ha/printers. Requests and answers run on the HA task, the
  * snapshot may be read from any task.
  */
+/** @file
+ * @brief Resolve Bambu printer bindings through the Home Assistant config entry and entity registries.
+ */
 #pragma once
 
 #include <stdbool.h>

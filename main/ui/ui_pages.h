@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Own dashboard screens, top-bar actions, and the navigation and visibility lifecycle of each page.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -13,7 +16,8 @@
 
 typedef void (*ui_pages_show_cb_t)(const char *page_id, uint16_t index);
 
-typedef struct {
+typedef struct
+{
     char symbol[12];
     char value[24];
     bool value_is_euro;
@@ -36,15 +40,13 @@ const char *ui_pages_current_id(void);
  * clears the callback.  The callback runs on the LVGL UI task. */
 void ui_pages_set_show_callback(ui_pages_show_cb_t cb);
 uint16_t ui_pages_count(void);
-void ui_pages_set_topbar_status(
-    bool wifi_connected, bool wifi_setup_ap_active, bool api_connected, bool api_initial_sync_done);
+void ui_pages_set_topbar_status(bool wifi_connected, bool wifi_setup_ap_active, bool api_connected, bool api_initial_sync_done);
 void ui_pages_set_topbar_datetime(const struct tm *timeinfo);
 void ui_pages_set_clock_24h(bool format_24h);
 /* Yellow alert action, set only by the UI task/display-lock holder. */
 void ui_pages_set_alert_warning(bool visible);
 /* Icon action with the same geometry, theme and hit area as the settings chip. */
-lv_obj_t *ui_pages_create_topbar_action(lv_obj_t *parent, const char *symbol,
-    lv_event_cb_t clicked, void *user_data);
+lv_obj_t *ui_pages_create_topbar_action(lv_obj_t *parent, const char *symbol, lv_event_cb_t clicked, void *user_data);
 /* Optional topbar action; call again after changing its visibility. */
 void ui_pages_set_topbar_auxiliary(lv_obj_t *button);
 void ui_pages_set_topbar_left_slots(const char *slot_1, const char *slot_2, const char *slot_3);

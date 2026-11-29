@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+/** @brief Borrow the path portion for camera-prefix checks, without normalizing or checking the origin. */
 static const char *url_path(const char *url)
 {
     if (url == NULL)
@@ -29,6 +30,7 @@ bool cover_url_is_camera_proxy(const char *url)
     return strncmp(path, "/api/camera_proxy/camera.", 25) == 0 || strncmp(path, "/api/camera_proxy_stream/camera.", 32) == 0;
 }
 
+/** @return True for an exact, case-sensitive token key in a raw query segment. */
 static bool query_token(const char *part, size_t len)
 {
     return len >= 5 && memcmp(part, "token", 5) == 0 && (len == 5 || part[5] == '=');

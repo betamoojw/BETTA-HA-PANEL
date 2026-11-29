@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Coordinate the Home Assistant session, layout subscriptions, model updates, and request dispatch.
+ */
 #include "ha/ha_client.h"
 #include "ha/ha_service_request.h"
 #include "util/entity_id.h"
@@ -89,21 +92,21 @@ typedef enum {
     HA_BG_BUDGET_CRITICAL = 3,
 } ha_bg_budget_level_t;
 
-#define HA_LAYOUT_ENTITY_MAX HA_LAYOUT_ENTITY_CAPACITY
-#define HA_WS_ENTITIES_SUB_MAX HA_LAYOUT_ENTITY_MAX
-#define HA_WS_ENTITIES_SUB_ID_BYTES ((size_t)HA_WS_ENTITIES_SUB_MAX * (size_t)APP_MAX_ENTITY_ID_LEN)
-#define HA_WS_ENTITIES_SUB_REQ_BYTES ((size_t)HA_WS_ENTITIES_SUB_MAX * sizeof(uint32_t))
+#define HA_LAYOUT_ENTITY_MAX         HA_LAYOUT_ENTITY_CAPACITY
+#define HA_WS_ENTITIES_SUB_MAX       HA_LAYOUT_ENTITY_MAX
+#define HA_WS_ENTITIES_SUB_ID_BYTES  ((size_t) HA_WS_ENTITIES_SUB_MAX * (size_t) APP_MAX_ENTITY_ID_LEN)
+#define HA_WS_ENTITIES_SUB_REQ_BYTES ((size_t) HA_WS_ENTITIES_SUB_MAX * sizeof(uint32_t))
 /* Upper bound on how many missing-entity names the client remembers for
  * reporting to the web editor via /api/ha/diagnostics.  The watchdog still
  * counts and logs all of them; only the first N get stored by entity_id. */
 #define HA_MISSING_ENTITIES_REPORT_MAX 16
-#define HA_SVC_TRACE_CAPACITY 48U
+#define HA_SVC_TRACE_CAPACITY          48U
 /* Energy statistics are daily kWh aggregates that tick slowly.
  * 15 minutes is responsive enough for a wall panel and keeps TLS / WS
  * pressure low; the UI additionally forces a refresh whenever the user
  * navigates to the energy page (see ui_runtime energy page show hook). */
 #define HA_ENERGY_SYNC_INTERVAL_MS (15 * 60 * 1000)
-#define HA_ENERGY_SYNC_RETRY_MS (60 * 1000)
+#define HA_ENERGY_SYNC_RETRY_MS    (60 * 1000)
 
 /* ------------------------------------------------------------------------
  *  Central WS/TLS send gate
@@ -147,8 +150,8 @@ typedef enum {
 #define HA_WS_HEAVY_MIN_GAP_MS 400
 
 typedef enum {
-    HA_WS_SEND_LIGHT = 0,  /* small payload, never gated */
-    HA_WS_SEND_HEAVY,      /* large response, single-in-flight + cooldown */
+    HA_WS_SEND_LIGHT = 0, /* small payload, never gated */
+    HA_WS_SEND_HEAVY,     /* large response, single-in-flight + cooldown */
 } ha_ws_send_class_t;
 
 typedef enum {
@@ -342,17 +345,12 @@ static ha_client_state_t s_client = {0};
 
 /* ---- Central WS/TLS send gate helpers (caller must hold s_client.mutex) --- */
 
-static inline bool ha_client_heavy_in_flight_locked(void)
-{
-    return s_client.weather_ws_req_inflight ||
-           s_client.energy_prefs_req_inflight ||
-           s_client.energy_stats_req_inflight ||
-           s_client.light_discovery_inflight ||
-           s_client.call_response_req_inflight;
+static inline bool ha_client_heavy_in_flight_locked(void) {
+    return s_client.weather_ws_req_inflight || s_client.energy_prefs_req_inflight || s_client.energy_stats_req_inflight ||
+           s_client.light_discovery_inflight || s_client.call_response_req_inflight;
 }
 
-static inline bool ha_client_ws_send_gate_ok_locked(ha_ws_send_class_t cls, int64_t now_ms)
-{
+static inline bool ha_client_ws_send_gate_ok_locked(ha_ws_send_class_t cls, int64_t now_ms) {
     if (cls == HA_WS_SEND_LIGHT) {
         return true;
     }
@@ -368,10 +366,10 @@ static inline bool ha_client_ws_send_gate_ok_locked(ha_ws_send_class_t cls, int6
     return true;
 }
 
-static inline void ha_client_ws_send_gate_mark_heavy_done_locked(int64_t now_ms)
-{
+static inline void ha_client_ws_send_gate_mark_heavy_done_locked(int64_t now_ms) {
     s_client.heavy_ws_gate_next_allowed_unix_ms = now_ms + HA_WS_HEAVY_MIN_GAP_MS;
 }
+
 static const int64_t HA_WS_RESTART_INTERVAL_MS = 12000;
 static const int64_t HA_WS_RESTART_INTERVAL_MAX_MS = 30000;
 static const int64_t HA_WS_RESTART_JITTER_MS = 1000;
@@ -485,8 +483,8 @@ static void ha_client_handle_text_message(const char *data, int len);
 static bool ha_client_import_state_object(cJSON *state_obj);
 static void ha_client_publish_event(app_event_type_t type, const char *entity_id);
 static int64_t ha_client_ping_interval_ms_effective(void);
-static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io_index, uint32_t *out_count,
-    uint32_t *io_imported, bool *out_done, bool allow_http_when_rest_disabled);
+static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io_index, uint32_t *out_count, uint32_t *io_imported,
+                                                   bool *out_done, bool allow_http_when_rest_disabled);
 static void safe_copy_cstr(char *dst, size_t dst_size, const char *src);
 static bool ha_client_is_tls_bad_input_data(int tls_stack_err);
 static void ha_client_priority_sync_queue_push_locked(const char *entity_id);
@@ -496,18 +494,16 @@ static volatile bool s_registry_lookup_due;
 static bool ha_client_layout_needs_ha_energy(void);
 static bool ha_client_entity_is_weather(const char *entity_id);
 static void ha_client_queue_weather_priority_sync_from_layout(int64_t now_ms);
-static ha_bg_budget_level_t ha_client_eval_bg_budget_level(
-    size_t free_internal, uint8_t ws_q_fill_pct, uint32_t ws_error_streak);
+static ha_bg_budget_level_t ha_client_eval_bg_budget_level(size_t free_internal, uint8_t ws_q_fill_pct, uint32_t ws_error_streak);
 static int64_t ha_client_interval_initial_step_ms(ha_bg_budget_level_t level);
 static int64_t ha_client_interval_priority_step_ms(ha_bg_budget_level_t level);
 static int64_t ha_client_interval_periodic_step_ms(ha_bg_budget_level_t level);
-static void ha_client_update_bg_budget_state(
-    ha_bg_budget_level_t level, size_t free_internal, uint8_t ws_q_fill_pct, uint32_t ws_error_streak, int64_t now_ms);
+static void ha_client_update_bg_budget_state(ha_bg_budget_level_t level, size_t free_internal, uint8_t ws_q_fill_pct,
+                                             uint32_t ws_error_streak, int64_t now_ms);
 static bool ha_client_should_defer_bg_http(ha_bg_budget_level_t level, int64_t now_ms, int64_t *out_wait_ms);
 static esp_err_t ha_client_http_open_budgeted(esp_http_client_handle_t client, int write_len, const char *reason);
 static void ha_client_refresh_layout_capabilities(void);
-static bool ha_client_capture_layout_snapshot(
-    uint32_t *out_signature, uint16_t *out_count, bool *out_need_weather_forecast);
+static bool ha_client_capture_layout_snapshot(uint32_t *out_signature, uint16_t *out_count, bool *out_need_weather_forecast);
 static bool ha_client_rest_enabled(void);
 static esp_err_t ha_client_send_subscribe_single_entity(const char *entity_id, uint32_t *out_req_id);
 static esp_err_t ha_client_send_weather_daily_forecast_ws(const char *entity_id, uint32_t *out_req_id);
@@ -537,13 +533,13 @@ static int s_ws_rx_len = 0;
 static int s_ws_rx_expected_len = 0;
 static bool s_ws_rx_overflow = false;
 
-static esp_err_t ha_client_force_recover_with_escalation(bool prefer_transport, const char *reason, bool *out_used_transport)
-{
+static esp_err_t ha_client_force_recover_with_escalation(bool prefer_transport, const char *reason, bool *out_used_transport) {
     if (out_used_transport != NULL) {
         *out_used_transport = prefer_transport;
     }
 
-    if (net_mgr_uses_ethernet()) return ESP_OK; /* Radio recovery cannot repair the wired HA path. */
+    if (net_mgr_uses_ethernet())
+        return ESP_OK; /* Radio recovery cannot repair the wired HA path. */
     if (prefer_transport) {
         return wifi_mgr_force_transport_recover();
     }
@@ -554,9 +550,9 @@ static esp_err_t ha_client_force_recover_with_escalation(bool prefer_transport, 
     }
 
     ESP_LOGW(TAG_HA_CLIENT,
-        "Wi-Fi reconnect recover failed (%s): %s, escalating to C6 transport recover",
-        (reason != NULL) ? reason : "unknown",
-        esp_err_to_name(err));
+             "Wi-Fi reconnect recover failed (%s): %s, escalating to C6 transport recover",
+             (reason != NULL) ? reason : "unknown",
+             esp_err_to_name(err));
 
     esp_err_t transport_err = wifi_mgr_force_transport_recover();
     if (transport_err == ESP_OK) {
@@ -567,14 +563,13 @@ static esp_err_t ha_client_force_recover_with_escalation(bool prefer_transport, 
     }
 
     ESP_LOGW(TAG_HA_CLIENT,
-        "C6 transport recover failed after reconnect failure (%s): %s",
-        (reason != NULL) ? reason : "unknown",
-        esp_err_to_name(transport_err));
+             "C6 transport recover failed after reconnect failure (%s): %s",
+             (reason != NULL) ? reason : "unknown",
+             esp_err_to_name(transport_err));
     return transport_err;
 }
 
-static void ha_client_free_ws_msg(ha_ws_rx_msg_t *msg)
-{
+static void ha_client_free_ws_msg(ha_ws_rx_msg_t *msg) {
     if (msg == NULL) {
         return;
     }
@@ -585,8 +580,7 @@ static void ha_client_free_ws_msg(ha_ws_rx_msg_t *msg)
     msg->len = 0;
 }
 
-static void ha_client_flush_ws_rx_queue(void)
-{
+static void ha_client_flush_ws_rx_queue(void) {
     if (s_client.ws_rx_queue == NULL) {
         return;
     }
@@ -596,23 +590,22 @@ static void ha_client_flush_ws_rx_queue(void)
     }
 }
 
-static void ha_client_enqueue_ws_text(const char *data, int len)
-{
+static void ha_client_enqueue_ws_text(const char *data, int len) {
     if (data == NULL || len <= 0 || s_client.ws_rx_queue == NULL) {
         return;
     }
 
     ha_ws_rx_msg_t msg = {0};
     /* Keep internal heap headroom for TLS by preferring PSRAM for queued WS payloads. */
-    msg.payload = (char *)heap_caps_malloc((size_t)len + 1U, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    msg.payload = (char *) heap_caps_malloc((size_t) len + 1U, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (msg.payload == NULL) {
-        msg.payload = (char *)malloc((size_t)len + 1U);
+        msg.payload = (char *) malloc((size_t) len + 1U);
     }
     if (msg.payload == NULL) {
         ESP_LOGW(TAG_HA_CLIENT, "Drop WS message: out of memory (len=%d)", len);
         return;
     }
-    memcpy(msg.payload, data, (size_t)len);
+    memcpy(msg.payload, data, (size_t) len);
     msg.payload[len] = '\0';
     msg.len = len;
 
@@ -631,13 +624,11 @@ static void ha_client_enqueue_ws_text(const char *data, int len)
     }
 }
 
-static int64_t ha_client_now_ms(void)
-{
+static int64_t ha_client_now_ms(void) {
     return esp_timer_get_time() / 1000;
 }
 
-static void ha_client_log_mem_snapshot(const char *phase, bool warn_level)
-{
+static void ha_client_log_mem_snapshot(const char *phase, bool warn_level) {
     size_t free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     size_t largest_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
     size_t min_internal = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
@@ -646,41 +637,37 @@ static void ha_client_log_mem_snapshot(const char *phase, bool warn_level)
 
     if (warn_level || free_internal < HA_BG_HEAP_PRESSURE_BYTES || largest_internal < (6U * 1024U)) {
         ESP_LOGW(TAG_HA_CLIENT,
-            "mem[%s] int_free=%u int_largest=%u int_min=%u heap8_free=%u psram_free=%u",
-            (phase != NULL) ? phase : "n/a",
-            (unsigned)free_internal,
-            (unsigned)largest_internal,
-            (unsigned)min_internal,
-            (unsigned)free_heap8,
-            (unsigned)free_psram);
+                 "mem[%s] int_free=%u int_largest=%u int_min=%u heap8_free=%u psram_free=%u",
+                 (phase != NULL) ? phase : "n/a",
+                 (unsigned) free_internal,
+                 (unsigned) largest_internal,
+                 (unsigned) min_internal,
+                 (unsigned) free_heap8,
+                 (unsigned) free_psram);
     } else {
         ESP_LOGI(TAG_HA_CLIENT,
-            "mem[%s] int_free=%u int_largest=%u int_min=%u heap8_free=%u psram_free=%u",
-            (phase != NULL) ? phase : "n/a",
-            (unsigned)free_internal,
-            (unsigned)largest_internal,
-            (unsigned)min_internal,
-            (unsigned)free_heap8,
-            (unsigned)free_psram);
+                 "mem[%s] int_free=%u int_largest=%u int_min=%u heap8_free=%u psram_free=%u",
+                 (phase != NULL) ? phase : "n/a",
+                 (unsigned) free_internal,
+                 (unsigned) largest_internal,
+                 (unsigned) min_internal,
+                 (unsigned) free_heap8,
+                 (unsigned) free_psram);
     }
 }
 
-static int64_t ha_client_ping_interval_ms_effective(void)
-{
-    if ((int64_t)APP_HA_PING_INTERVAL_MS < HA_WS_PING_INTERVAL_MIN_MS) {
+static int64_t ha_client_ping_interval_ms_effective(void) {
+    if ((int64_t) APP_HA_PING_INTERVAL_MS < HA_WS_PING_INTERVAL_MIN_MS) {
         return HA_WS_PING_INTERVAL_MIN_MS;
     }
-    return (int64_t)APP_HA_PING_INTERVAL_MS;
+    return (int64_t) APP_HA_PING_INTERVAL_MS;
 }
 
-static bool ha_client_is_tls_bad_input_data(int tls_stack_err)
-{
-    return (tls_stack_err == HA_WS_TLS_ERR_BAD_INPUT_DATA) ||
-           (tls_stack_err == -HA_WS_TLS_ERR_BAD_INPUT_DATA);
+static bool ha_client_is_tls_bad_input_data(int tls_stack_err) {
+    return (tls_stack_err == HA_WS_TLS_ERR_BAD_INPUT_DATA) || (tls_stack_err == -HA_WS_TLS_ERR_BAD_INPUT_DATA);
 }
 
-static int64_t ha_client_ping_timeout_ms(void)
-{
+static int64_t ha_client_ping_timeout_ms(void) {
     int64_t timeout_ms = ha_client_ping_interval_ms_effective() * 4;
     if (timeout_ms < HA_WS_PING_TIMEOUT_MIN_MS) {
         timeout_ms = HA_WS_PING_TIMEOUT_MIN_MS;
@@ -688,25 +675,22 @@ static int64_t ha_client_ping_timeout_ms(void)
     return timeout_ms;
 }
 
-static const char *ha_client_bg_budget_level_name(ha_bg_budget_level_t level)
-{
+static const char *ha_client_bg_budget_level_name(ha_bg_budget_level_t level) {
     switch (level) {
-    case HA_BG_BUDGET_NORMAL:
-        return "normal";
-    case HA_BG_BUDGET_PRESSURE:
-        return "pressure";
-    case HA_BG_BUDGET_PROTECT:
-        return "protect";
-    case HA_BG_BUDGET_CRITICAL:
-        return "critical";
-    default:
-        return "unknown";
+        case HA_BG_BUDGET_NORMAL:
+            return "normal";
+        case HA_BG_BUDGET_PRESSURE:
+            return "pressure";
+        case HA_BG_BUDGET_PROTECT:
+            return "protect";
+        case HA_BG_BUDGET_CRITICAL:
+            return "critical";
+        default:
+            return "unknown";
     }
 }
 
-static ha_bg_budget_level_t ha_client_eval_bg_budget_level(
-    size_t free_internal, uint8_t ws_q_fill_pct, uint32_t ws_error_streak)
-{
+static ha_bg_budget_level_t ha_client_eval_bg_budget_level(size_t free_internal, uint8_t ws_q_fill_pct, uint32_t ws_error_streak) {
     ha_bg_budget_level_t level = HA_BG_BUDGET_NORMAL;
 
     if (free_internal < HA_BG_HEAP_CRITICAL_BYTES || ws_q_fill_pct >= HA_BG_WS_Q_CRITICAL_PCT) {
@@ -730,69 +714,64 @@ static ha_bg_budget_level_t ha_client_eval_bg_budget_level(
     return level;
 }
 
-static int64_t ha_client_interval_initial_step_ms(ha_bg_budget_level_t level)
-{
+static int64_t ha_client_interval_initial_step_ms(ha_bg_budget_level_t level) {
     switch (level) {
-    case HA_BG_BUDGET_PRESSURE:
-        return HA_BG_INTERVAL_INITIAL_PRESSURE_MS;
-    case HA_BG_BUDGET_PROTECT:
-        return HA_BG_INTERVAL_INITIAL_PROTECT_MS;
-    case HA_BG_BUDGET_CRITICAL:
-        return HA_BG_INTERVAL_INITIAL_CRITICAL_MS;
-    case HA_BG_BUDGET_NORMAL:
-    default:
-        return HA_BG_INTERVAL_INITIAL_NORMAL_MS;
+        case HA_BG_BUDGET_PRESSURE:
+            return HA_BG_INTERVAL_INITIAL_PRESSURE_MS;
+        case HA_BG_BUDGET_PROTECT:
+            return HA_BG_INTERVAL_INITIAL_PROTECT_MS;
+        case HA_BG_BUDGET_CRITICAL:
+            return HA_BG_INTERVAL_INITIAL_CRITICAL_MS;
+        case HA_BG_BUDGET_NORMAL:
+        default:
+            return HA_BG_INTERVAL_INITIAL_NORMAL_MS;
     }
 }
 
-static int64_t ha_client_interval_priority_step_ms(ha_bg_budget_level_t level)
-{
+static int64_t ha_client_interval_priority_step_ms(ha_bg_budget_level_t level) {
     switch (level) {
-    case HA_BG_BUDGET_PRESSURE:
-        return HA_BG_INTERVAL_PRIORITY_PRESSURE_MS;
-    case HA_BG_BUDGET_PROTECT:
-        return HA_BG_INTERVAL_PRIORITY_PROTECT_MS;
-    case HA_BG_BUDGET_CRITICAL:
-        return HA_BG_INTERVAL_PRIORITY_CRITICAL_MS;
-    case HA_BG_BUDGET_NORMAL:
-    default:
-        return HA_BG_INTERVAL_PRIORITY_NORMAL_MS;
+        case HA_BG_BUDGET_PRESSURE:
+            return HA_BG_INTERVAL_PRIORITY_PRESSURE_MS;
+        case HA_BG_BUDGET_PROTECT:
+            return HA_BG_INTERVAL_PRIORITY_PROTECT_MS;
+        case HA_BG_BUDGET_CRITICAL:
+            return HA_BG_INTERVAL_PRIORITY_CRITICAL_MS;
+        case HA_BG_BUDGET_NORMAL:
+        default:
+            return HA_BG_INTERVAL_PRIORITY_NORMAL_MS;
     }
 }
 
-static int64_t ha_client_interval_periodic_step_ms(ha_bg_budget_level_t level)
-{
+static int64_t ha_client_interval_periodic_step_ms(ha_bg_budget_level_t level) {
     switch (level) {
-    case HA_BG_BUDGET_PRESSURE:
-        return HA_BG_INTERVAL_PERIODIC_PRESSURE_MS;
-    case HA_BG_BUDGET_PROTECT:
-        return HA_BG_INTERVAL_PERIODIC_PROTECT_MS;
-    case HA_BG_BUDGET_CRITICAL:
-        return HA_BG_INTERVAL_PERIODIC_CRITICAL_MS;
-    case HA_BG_BUDGET_NORMAL:
-    default:
-        return HA_BG_INTERVAL_PERIODIC_NORMAL_MS;
+        case HA_BG_BUDGET_PRESSURE:
+            return HA_BG_INTERVAL_PERIODIC_PRESSURE_MS;
+        case HA_BG_BUDGET_PROTECT:
+            return HA_BG_INTERVAL_PERIODIC_PROTECT_MS;
+        case HA_BG_BUDGET_CRITICAL:
+            return HA_BG_INTERVAL_PERIODIC_CRITICAL_MS;
+        case HA_BG_BUDGET_NORMAL:
+        default:
+            return HA_BG_INTERVAL_PERIODIC_NORMAL_MS;
     }
 }
 
-static uint32_t ha_client_http_open_budget_per_minute(ha_bg_budget_level_t level)
-{
+static uint32_t ha_client_http_open_budget_per_minute(ha_bg_budget_level_t level) {
     switch (level) {
-    case HA_BG_BUDGET_PRESSURE:
-        return 40U;
-    case HA_BG_BUDGET_PROTECT:
-        return 12U;
-    case HA_BG_BUDGET_CRITICAL:
-        return 4U;
-    case HA_BG_BUDGET_NORMAL:
-    default:
-        return 120U;
+        case HA_BG_BUDGET_PRESSURE:
+            return 40U;
+        case HA_BG_BUDGET_PROTECT:
+            return 12U;
+        case HA_BG_BUDGET_CRITICAL:
+            return 4U;
+        case HA_BG_BUDGET_NORMAL:
+        default:
+            return 120U;
     }
 }
 
-static void ha_client_update_bg_budget_state(
-    ha_bg_budget_level_t level, size_t free_internal, uint8_t ws_q_fill_pct, uint32_t ws_error_streak, int64_t now_ms)
-{
+static void ha_client_update_bg_budget_state(ha_bg_budget_level_t level, size_t free_internal, uint8_t ws_q_fill_pct,
+                                             uint32_t ws_error_streak, int64_t now_ms) {
     if (s_client.mutex == NULL) {
         return;
     }
@@ -819,21 +798,20 @@ static void ha_client_update_bg_budget_state(
         size_t q_used = 0;
         size_t q_cap = APP_HA_QUEUE_LENGTH;
         if (s_client.ws_rx_queue != NULL) {
-            q_used = (size_t)uxQueueMessagesWaiting(s_client.ws_rx_queue);
+            q_used = (size_t) uxQueueMessagesWaiting(s_client.ws_rx_queue);
         }
         ESP_LOGW(TAG_HA_CLIENT,
-            "BG budget=%s free_internal=%u ws_q=%u/%u (%u%%) ws_err_streak=%u",
-            ha_client_bg_budget_level_name(level),
-            (unsigned)free_internal,
-            (unsigned)q_used,
-            (unsigned)q_cap,
-            (unsigned)ws_q_fill_pct,
-            (unsigned)ws_error_streak);
+                 "BG budget=%s free_internal=%u ws_q=%u/%u (%u%%) ws_err_streak=%u",
+                 ha_client_bg_budget_level_name(level),
+                 (unsigned) free_internal,
+                 (unsigned) q_used,
+                 (unsigned) q_cap,
+                 (unsigned) ws_q_fill_pct,
+                 (unsigned) ws_error_streak);
     }
 }
 
-static bool ha_client_should_defer_bg_http(ha_bg_budget_level_t level, int64_t now_ms, int64_t *out_wait_ms)
-{
+static bool ha_client_should_defer_bg_http(ha_bg_budget_level_t level, int64_t now_ms, int64_t *out_wait_ms) {
     int64_t wait_ms = 0;
 
     if (s_client.mutex != NULL) {
@@ -878,13 +856,12 @@ static bool ha_client_should_defer_bg_http(ha_bg_budget_level_t level, int64_t n
     return false;
 }
 
-static void ha_client_queue_weather_priority_sync_from_layout(int64_t now_ms)
-{
+static void ha_client_queue_weather_priority_sync_from_layout(int64_t now_ms) {
     if (now_ms <= 0) {
         now_ms = ha_client_now_ms();
     }
 
-    size_t max_entities = (size_t)HA_LAYOUT_ENTITY_MAX;
+    size_t max_entities = (size_t) HA_LAYOUT_ENTITY_MAX;
     char *entity_ids = calloc(max_entities, APP_MAX_ENTITY_ID_LEN);
     if (entity_ids == NULL) {
         return;
@@ -911,9 +888,7 @@ static void ha_client_queue_weather_priority_sync_from_layout(int64_t now_ms)
         xSemaphoreGive(s_client.mutex);
     }
     if (next_retry_unix_ms > now_ms) {
-        ESP_LOGD(TAG_HA_CLIENT,
-            "Skip weather forecast bootstrap: next retry in %" PRId64 " ms",
-            next_retry_unix_ms - now_ms);
+        ESP_LOGD(TAG_HA_CLIENT, "Skip weather forecast bootstrap: next retry in %" PRId64 " ms", next_retry_unix_ms - now_ms);
         free(entity_ids);
         return;
     }
@@ -936,8 +911,7 @@ static void ha_client_queue_weather_priority_sync_from_layout(int64_t now_ms)
             ready_ms = grace_until;
         }
     }
-    if (s_client.priority_sync_count > 0 &&
-        (s_client.next_priority_sync_unix_ms == 0 || s_client.next_priority_sync_unix_ms > ready_ms)) {
+    if (s_client.priority_sync_count > 0 && (s_client.next_priority_sync_unix_ms == 0 || s_client.next_priority_sync_unix_ms > ready_ms)) {
         s_client.next_priority_sync_unix_ms = ready_ms;
     }
     if (s_client.next_weather_forecast_retry_unix_ms < now_ms) {
@@ -946,23 +920,23 @@ static void ha_client_queue_weather_priority_sync_from_layout(int64_t now_ms)
     xSemaphoreGive(s_client.mutex);
 
     if (queued_count > 0) {
-        ESP_LOGI(TAG_HA_CLIENT, "Queued weather WS forecast sync for %u layout entities", (unsigned)queued_count);
+        ESP_LOGI(TAG_HA_CLIENT, "Queued weather WS forecast sync for %u layout entities", (unsigned) queued_count);
     }
 
     free(entity_ids);
 }
 
 /* Feeds a status from Home Assistant to ha_auth_state.c and logs a new block once (see there). */
-static void ha_client_auth_status(int status, bool template_request)
-{
+static void ha_client_auth_status(int status, bool template_request) {
     if (ha_auth_state_report_http(status, template_request, s_client.authenticated)) {
-        ESP_LOGE(TAG_HA_CLIENT, "HA rejected the panel (HTTP %d, %s): no more requests with this token until "
-                 "a manual reconnect or corrected Settings", status, ha_auth_state_name());
+        ESP_LOGE(TAG_HA_CLIENT,
+                 "HA rejected the panel (HTTP %d, %s): no more requests with this token until "
+                 "a manual reconnect or corrected Settings",
+                 status, ha_auth_state_name());
     }
 }
 
-static esp_err_t ha_client_http_open_budgeted(esp_http_client_handle_t client, int write_len, const char *reason)
-{
+static esp_err_t ha_client_http_open_budgeted(esp_http_client_handle_t client, int write_len, const char *reason) {
     if (client == NULL || ha_auth_state_blocked()) {
         return client == NULL ? ESP_ERR_INVALID_ARG : ESP_ERR_INVALID_STATE;
     }
@@ -1008,11 +982,11 @@ static esp_err_t ha_client_http_open_budgeted(esp_http_client_handle_t client, i
 
     if (!allowed) {
         ESP_LOGW(TAG_HA_CLIENT,
-            "HTTP open budget blocked (%s): budget=%u/min level=%s wait=%" PRId64 " ms",
-            (reason != NULL) ? reason : "n/a",
-            (unsigned)open_budget,
-            ha_client_bg_budget_level_name(level),
-            wait_ms);
+                 "HTTP open budget blocked (%s): budget=%u/min level=%s wait=%" PRId64 " ms",
+                 (reason != NULL) ? reason : "n/a",
+                 (unsigned) open_budget,
+                 ha_client_bg_budget_level_name(level),
+                 wait_ms);
         return ESP_ERR_TIMEOUT;
     }
 
@@ -1048,24 +1022,21 @@ static esp_err_t ha_client_http_open_budgeted(esp_http_client_handle_t client, i
     return err;
 }
 
-static char *ha_client_entities_sub_target_at(uint16_t idx)
-{
+static char *ha_client_entities_sub_target_at(uint16_t idx) {
     if (s_client.entities_sub_targets == NULL || idx >= HA_WS_ENTITIES_SUB_MAX) {
         return NULL;
     }
-    return s_client.entities_sub_targets + ((size_t)idx * (size_t)APP_MAX_ENTITY_ID_LEN);
+    return s_client.entities_sub_targets + ((size_t) idx * (size_t) APP_MAX_ENTITY_ID_LEN);
 }
 
-static char *ha_client_entities_sub_seen_at(uint16_t idx)
-{
+static char *ha_client_entities_sub_seen_at(uint16_t idx) {
     if (s_client.entities_sub_seen == NULL || idx >= HA_WS_ENTITIES_SUB_MAX) {
         return NULL;
     }
-    return s_client.entities_sub_seen + ((size_t)idx * (size_t)APP_MAX_ENTITY_ID_LEN);
+    return s_client.entities_sub_seen + ((size_t) idx * (size_t) APP_MAX_ENTITY_ID_LEN);
 }
 
-static void ha_client_clear_entities_sub_buffers(void)
-{
+static void ha_client_clear_entities_sub_buffers(void) {
     if (s_client.entities_sub_targets != NULL) {
         memset(s_client.entities_sub_targets, 0, HA_WS_ENTITIES_SUB_ID_BYTES);
     }
@@ -1077,9 +1048,8 @@ static void ha_client_clear_entities_sub_buffers(void)
     }
 }
 
-static uint16_t ha_client_prepare_entities_resubscribe_locked(int64_t now_ms)
-{
-    size_t max_entities = (size_t)HA_LAYOUT_ENTITY_MAX;
+static uint16_t ha_client_prepare_entities_resubscribe_locked(int64_t now_ms) {
+    size_t max_entities = (size_t) HA_LAYOUT_ENTITY_MAX;
     char *entity_ids = calloc(max_entities, APP_MAX_ENTITY_ID_LEN);
     size_t entity_count = 0;
 
@@ -1087,16 +1057,16 @@ static uint16_t ha_client_prepare_entities_resubscribe_locked(int64_t now_ms)
         bool need_weather_forecast = false;
         entity_count = ha_client_collect_layout_entity_ids(entity_ids, max_entities, &need_weather_forecast);
         s_client.layout_needs_weather_forecast = need_weather_forecast;
-        if (!ha_display_precision_set_wanted(entity_ids, entity_count)) s_registry_lookup_due = true;
+        if (!ha_display_precision_set_wanted(entity_ids, entity_count))
+            s_registry_lookup_due = true;
     }
 
-    uint16_t target_count =
-        (entity_count > HA_WS_ENTITIES_SUB_MAX) ? HA_WS_ENTITIES_SUB_MAX : (uint16_t)entity_count;
+    uint16_t target_count = (entity_count > HA_WS_ENTITIES_SUB_MAX) ? HA_WS_ENTITIES_SUB_MAX : (uint16_t) entity_count;
     ha_client_clear_entities_sub_buffers();
     for (uint16_t i = 0; i < target_count; i++) {
         char *target = ha_client_entities_sub_target_at(i);
         if (target != NULL) {
-            safe_copy_cstr(target, APP_MAX_ENTITY_ID_LEN, entity_ids + ((size_t)i * APP_MAX_ENTITY_ID_LEN));
+            safe_copy_cstr(target, APP_MAX_ENTITY_ID_LEN, entity_ids + ((size_t) i * APP_MAX_ENTITY_ID_LEN));
         }
     }
     s_client.entities_sub_target_count = target_count;
@@ -1115,8 +1085,7 @@ static uint16_t ha_client_prepare_entities_resubscribe_locked(int64_t now_ms)
     return target_count;
 }
 
-static void ha_client_free_entities_sub_buffers(void)
-{
+static void ha_client_free_entities_sub_buffers(void) {
     if (s_client.entities_sub_targets != NULL) {
         heap_caps_free(s_client.entities_sub_targets);
         s_client.entities_sub_targets = NULL;
@@ -1131,11 +1100,8 @@ static void ha_client_free_entities_sub_buffers(void)
     }
 }
 
-static esp_err_t ha_client_ensure_entities_sub_buffers(void)
-{
-    if (s_client.entities_sub_targets != NULL &&
-        s_client.entities_sub_req_ids != NULL &&
-        s_client.entities_sub_seen != NULL) {
+static esp_err_t ha_client_ensure_entities_sub_buffers(void) {
+    if (s_client.entities_sub_targets != NULL && s_client.entities_sub_req_ids != NULL && s_client.entities_sub_seen != NULL) {
         return ESP_OK;
     }
 
@@ -1147,9 +1113,9 @@ static esp_err_t ha_client_ensure_entities_sub_buffers(void)
     bool alloc_seen = false;
 
     if (targets == NULL) {
-        targets = (char *)heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        targets = (char *) heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (targets == NULL) {
-            targets = (char *)heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_8BIT);
+            targets = (char *) heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_8BIT);
         }
         if (targets == NULL) {
             goto fail;
@@ -1157,9 +1123,9 @@ static esp_err_t ha_client_ensure_entities_sub_buffers(void)
         alloc_targets = true;
     }
     if (req_ids == NULL) {
-        req_ids = (uint32_t *)heap_caps_malloc(HA_WS_ENTITIES_SUB_REQ_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        req_ids = (uint32_t *) heap_caps_malloc(HA_WS_ENTITIES_SUB_REQ_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (req_ids == NULL) {
-            req_ids = (uint32_t *)heap_caps_malloc(HA_WS_ENTITIES_SUB_REQ_BYTES, MALLOC_CAP_8BIT);
+            req_ids = (uint32_t *) heap_caps_malloc(HA_WS_ENTITIES_SUB_REQ_BYTES, MALLOC_CAP_8BIT);
         }
         if (req_ids == NULL) {
             goto fail;
@@ -1167,9 +1133,9 @@ static esp_err_t ha_client_ensure_entities_sub_buffers(void)
         alloc_req_ids = true;
     }
     if (seen == NULL) {
-        seen = (char *)heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        seen = (char *) heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (seen == NULL) {
-            seen = (char *)heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_8BIT);
+            seen = (char *) heap_caps_malloc(HA_WS_ENTITIES_SUB_ID_BYTES, MALLOC_CAP_8BIT);
         }
         if (seen == NULL) {
             goto fail;
@@ -1197,19 +1163,18 @@ fail:
     return ESP_ERR_NO_MEM;
 }
 
-static esp_err_t ha_client_ensure_ws_rx_buffer(void)
-{
+static esp_err_t ha_client_ensure_ws_rx_buffer(void) {
     if (s_ws_rx_buf != NULL && s_ws_rx_buf_cap > 0U) {
         return ESP_OK;
     }
 
-    char *buf = (char *)heap_caps_malloc(HA_WS_RX_ASSEMBLY_BUF_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    char *buf = (char *) heap_caps_malloc(HA_WS_RX_ASSEMBLY_BUF_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (buf == NULL) {
         /* Fallback only if PSRAM allocation is unavailable. */
-        buf = (char *)heap_caps_malloc(HA_WS_RX_ASSEMBLY_BUF_SIZE, MALLOC_CAP_8BIT);
+        buf = (char *) heap_caps_malloc(HA_WS_RX_ASSEMBLY_BUF_SIZE, MALLOC_CAP_8BIT);
     }
     if (buf == NULL) {
-        ESP_LOGE(TAG_HA_CLIENT, "Failed to allocate WS RX assembly buffer (%u bytes)", (unsigned)HA_WS_RX_ASSEMBLY_BUF_SIZE);
+        ESP_LOGE(TAG_HA_CLIENT, "Failed to allocate WS RX assembly buffer (%u bytes)", (unsigned) HA_WS_RX_ASSEMBLY_BUF_SIZE);
         return ESP_ERR_NO_MEM;
     }
 
@@ -1219,8 +1184,7 @@ static esp_err_t ha_client_ensure_ws_rx_buffer(void)
     return ESP_OK;
 }
 
-static void ha_client_reset_ws_rx_assembly(void)
-{
+static void ha_client_reset_ws_rx_assembly(void) {
     s_ws_rx_len = 0;
     s_ws_rx_expected_len = 0;
     s_ws_rx_overflow = false;
@@ -1229,8 +1193,7 @@ static void ha_client_reset_ws_rx_assembly(void)
     }
 }
 
-static void ha_client_handle_text_chunk(const ha_ws_event_t *event)
-{
+static void ha_client_handle_text_chunk(const ha_ws_event_t *event) {
     if (event == NULL) {
         return;
     }
@@ -1260,22 +1223,20 @@ static void ha_client_handle_text_chunk(const ha_ws_event_t *event)
     if (chunk_len > 0) {
         if (event->data == NULL) {
             s_ws_rx_overflow = true;
-            ESP_LOGW(TAG_HA_CLIENT, "WS chunk payload missing (offset=%d len=%d), dropping message",
-                event->payload_offset, chunk_len);
+            ESP_LOGW(TAG_HA_CLIENT, "WS chunk payload missing (offset=%d len=%d), dropping message", event->payload_offset, chunk_len);
         } else if (!s_ws_rx_overflow) {
             if (event->payload_offset > 0 && event->payload_offset != s_ws_rx_len) {
                 s_ws_rx_overflow = true;
-                ESP_LOGW(TAG_HA_CLIENT,
-                         "WS chunk offset mismatch (offset=%d expected=%d len=%d total=%d), dropping message",
+                ESP_LOGW(TAG_HA_CLIENT, "WS chunk offset mismatch (offset=%d expected=%d len=%d total=%d), dropping message",
                          event->payload_offset, s_ws_rx_len, chunk_len, event->payload_len);
             } else {
-                int space = (int)s_ws_rx_buf_cap - 1 - s_ws_rx_len;
+                int space = (int) s_ws_rx_buf_cap - 1 - s_ws_rx_len;
                 if (space < chunk_len) {
                     s_ws_rx_overflow = true;
                     ESP_LOGW(TAG_HA_CLIENT, "WS message too large for buffer (%d > %d), dropping fragmented message",
-                        s_ws_rx_len + chunk_len, (int)s_ws_rx_buf_cap - 1);
+                             s_ws_rx_len + chunk_len, (int) s_ws_rx_buf_cap - 1);
                 } else {
-                    memcpy(&s_ws_rx_buf[s_ws_rx_len], event->data, (size_t)chunk_len);
+                    memcpy(&s_ws_rx_buf[s_ws_rx_len], event->data, (size_t) chunk_len);
                     s_ws_rx_len += chunk_len;
                     s_ws_rx_buf[s_ws_rx_len] = '\0';
                 }
@@ -1302,8 +1263,7 @@ static void ha_client_handle_text_chunk(const ha_ws_event_t *event)
     ha_client_reset_ws_rx_assembly();
 }
 
-static bool ha_client_rest_enabled(void)
-{
+static bool ha_client_rest_enabled(void) {
     bool enabled = false;
     if (s_client.mutex != NULL) {
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -1313,8 +1273,7 @@ static bool ha_client_rest_enabled(void)
     return enabled;
 }
 
-static void safe_copy_cstr(char *dst, size_t dst_size, const char *src)
-{
+static void safe_copy_cstr(char *dst, size_t dst_size, const char *src) {
     if (dst == NULL || dst_size == 0) {
         return;
     }
@@ -1325,46 +1284,39 @@ static void safe_copy_cstr(char *dst, size_t dst_size, const char *src)
     strlcpy(dst, src, dst_size);
 }
 
-static bool ha_client_entity_is_weather(const char *entity_id)
-{
+static bool ha_client_entity_is_weather(const char *entity_id) {
     if (entity_id == NULL) {
         return false;
     }
     return strncmp(entity_id, "weather.", 8) == 0;
 }
 
-static bool ha_client_entity_is_light(const char *entity_id)
-{
+static bool ha_client_entity_is_light(const char *entity_id) {
     if (entity_id == NULL) {
         return false;
     }
     return strncmp(entity_id, "light.", 6) == 0;
 }
 
-static bool ha_client_entity_is_cover(const char *entity_id)
-{
+static bool ha_client_entity_is_cover(const char *entity_id) {
     if (entity_id == NULL) {
         return false;
     }
     return strncmp(entity_id, "cover.", 6) == 0;
 }
 
-static bool ha_client_entity_is_alarm(const char *entity_id)
-{
+static bool ha_client_entity_is_alarm(const char *entity_id) {
     return entity_id != NULL && strncmp(entity_id, "alarm_control_panel.", 20) == 0;
 }
 
-static bool ha_client_entity_is_fan(const char *entity_id)
-{
+static bool ha_client_entity_is_fan(const char *entity_id) {
     if (entity_id == NULL) {
         return false;
     }
     return strncmp(entity_id, "fan.", 4) == 0;
 }
 
-
-static void ha_client_discovery_normalize_search(const char *src, char *dst, size_t dst_size)
-{
+static void ha_client_discovery_normalize_search(const char *src, char *dst, size_t dst_size) {
     if (dst == NULL || dst_size == 0) {
         return;
     }
@@ -1386,37 +1338,32 @@ static void ha_client_discovery_normalize_search(const char *src, char *dst, siz
     }
 }
 
-static bool ha_client_entity_is_climate(const char *entity_id)
-{
+static bool ha_client_entity_is_climate(const char *entity_id) {
     if (entity_id == NULL) {
         return false;
     }
     return strncmp(entity_id, "climate.", 8) == 0;
 }
 
-static bool ha_client_entity_is_media_player(const char *entity_id)
-{
+static bool ha_client_entity_is_media_player(const char *entity_id) {
     if (entity_id == NULL) {
         return false;
     }
     return strncmp(entity_id, "media_player.", 13) == 0;
 }
 
-static bool ha_client_entity_is_image(const char *entity_id)
-{
+static bool ha_client_entity_is_image(const char *entity_id) {
     if (entity_id == NULL) {
         return false;
     }
     return strncmp(entity_id, "image.", 6) == 0;
 }
 
-static bool ha_client_entity_is_sonos_favorites_sensor(const char *entity_id)
-{
+static bool ha_client_entity_is_sonos_favorites_sensor(const char *entity_id) {
     return entity_id != NULL && strcmp(entity_id, "sensor.sonos_favorites") == 0;
 }
 
-static bool ha_client_json_string_value(cJSON *obj, const char *key, char *dst, size_t dst_size)
-{
+static bool ha_client_json_string_value(cJSON *obj, const char *key, char *dst, size_t dst_size) {
     if (!cJSON_IsObject(obj) || key == NULL || dst == NULL || dst_size == 0) {
         return false;
     }
@@ -1428,66 +1375,55 @@ static bool ha_client_json_string_value(cJSON *obj, const char *key, char *dst, 
     return true;
 }
 
-static bool ha_client_light_discovery_ensure_cache_locked(void)
-{
+static bool ha_client_light_discovery_ensure_cache_locked(void) {
     if (s_client.light_discovery_items == NULL) {
-        s_client.light_discovery_items = (ha_light_discovery_item_t *)ha_discovery_calloc(
-            APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_item_t));
+        s_client.light_discovery_items =
+            (ha_light_discovery_item_t *) ha_discovery_calloc(APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_item_t));
     }
     return s_client.light_discovery_items != NULL;
 }
 
-static bool ha_client_light_discovery_ensure_buffers_locked(void)
-{
+static bool ha_client_light_discovery_ensure_buffers_locked(void) {
     if (!ha_client_light_discovery_ensure_cache_locked()) {
         return false;
     }
     if (s_client.light_discovery_pending_items == NULL) {
-        s_client.light_discovery_pending_items =
-            (ha_light_discovery_pending_item_t *)ha_discovery_calloc(
-                APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_pending_item_t));
+        s_client.light_discovery_pending_items = (ha_light_discovery_pending_item_t *) ha_discovery_calloc(
+            APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_pending_item_t));
     }
     if (s_client.light_discovery_areas == NULL) {
-        s_client.light_discovery_areas = (ha_light_discovery_area_t *)ha_discovery_calloc(
-            APP_HA_LIGHT_DISCOVERY_MAX_AREAS, sizeof(ha_light_discovery_area_t));
+        s_client.light_discovery_areas =
+            (ha_light_discovery_area_t *) ha_discovery_calloc(APP_HA_LIGHT_DISCOVERY_MAX_AREAS, sizeof(ha_light_discovery_area_t));
     }
     if (s_client.light_discovery_devices == NULL) {
-        s_client.light_discovery_devices = (ha_light_discovery_device_t *)ha_discovery_calloc(
-            APP_HA_LIGHT_DISCOVERY_MAX_DEVICES, sizeof(ha_light_discovery_device_t));
+        s_client.light_discovery_devices =
+            (ha_light_discovery_device_t *) ha_discovery_calloc(APP_HA_LIGHT_DISCOVERY_MAX_DEVICES, sizeof(ha_light_discovery_device_t));
     }
 
-    return s_client.light_discovery_items != NULL &&
-           s_client.light_discovery_pending_items != NULL &&
-           s_client.light_discovery_areas != NULL &&
-           s_client.light_discovery_devices != NULL;
+    return s_client.light_discovery_items != NULL && s_client.light_discovery_pending_items != NULL &&
+           s_client.light_discovery_areas != NULL && s_client.light_discovery_devices != NULL;
 }
 
-static bool ha_client_light_discovery_ensure_template_buffers_locked(void)
-{
+static bool ha_client_light_discovery_ensure_template_buffers_locked(void) {
     if (!ha_client_light_discovery_ensure_cache_locked()) {
         return false;
     }
     if (s_client.light_discovery_pending_items == NULL) {
-        s_client.light_discovery_pending_items =
-            (ha_light_discovery_pending_item_t *)ha_discovery_calloc(
-                APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_pending_item_t));
+        s_client.light_discovery_pending_items = (ha_light_discovery_pending_item_t *) ha_discovery_calloc(
+            APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_light_discovery_pending_item_t));
     }
     return s_client.light_discovery_pending_items != NULL;
 }
 
-static void ha_client_light_discovery_reset_pending_locked(void)
-{
+static void ha_client_light_discovery_reset_pending_locked(void) {
     if (s_client.light_discovery_pending_items != NULL) {
-        memset(s_client.light_discovery_pending_items, 0,
-            sizeof(ha_light_discovery_pending_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+        memset(s_client.light_discovery_pending_items, 0, sizeof(ha_light_discovery_pending_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     }
     if (s_client.light_discovery_areas != NULL) {
-        memset(s_client.light_discovery_areas, 0,
-            sizeof(ha_light_discovery_area_t) * APP_HA_LIGHT_DISCOVERY_MAX_AREAS);
+        memset(s_client.light_discovery_areas, 0, sizeof(ha_light_discovery_area_t) * APP_HA_LIGHT_DISCOVERY_MAX_AREAS);
     }
     if (s_client.light_discovery_devices != NULL) {
-        memset(s_client.light_discovery_devices, 0,
-            sizeof(ha_light_discovery_device_t) * APP_HA_LIGHT_DISCOVERY_MAX_DEVICES);
+        memset(s_client.light_discovery_devices, 0, sizeof(ha_light_discovery_device_t) * APP_HA_LIGHT_DISCOVERY_MAX_DEVICES);
     }
     s_client.light_discovery_pending_count = 0;
     s_client.light_discovery_pending_truncated = false;
@@ -1499,8 +1435,7 @@ static void ha_client_light_discovery_reset_pending_locked(void)
     s_client.light_discovery_template_offset = 0;
 }
 
-static void ha_client_light_discovery_free_work_buffers_locked(void)
-{
+static void ha_client_light_discovery_free_work_buffers_locked(void) {
     if (s_client.light_discovery_pending_items != NULL) {
         heap_caps_free(s_client.light_discovery_pending_items);
         s_client.light_discovery_pending_items = NULL;
@@ -1523,24 +1458,19 @@ static void ha_client_light_discovery_free_work_buffers_locked(void)
     s_client.light_discovery_template_offset = 0;
 }
 
-static bool ha_client_light_discovery_has_ready_cache_locked(void)
-{
-    return s_client.light_discovery_items != NULL &&
-           s_client.light_discovery_updated_unix_ms > 0;
+static bool ha_client_light_discovery_has_ready_cache_locked(void) {
+    return s_client.light_discovery_items != NULL && s_client.light_discovery_updated_unix_ms > 0;
 }
 
-static bool ha_client_light_discovery_start_locked(const char *domain, const char *search, int64_t now_ms)
-{
+static bool ha_client_light_discovery_start_locked(const char *domain, const char *search, int64_t now_ms) {
     const char *checked_domain = ha_discovery_domain_or_default(domain);
     char checked_search[APP_HA_DISCOVERY_SEARCH_MAX_LEN] = {0};
     ha_client_discovery_normalize_search(search, checked_search, sizeof(checked_search));
-    bool same_domain =
-        strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
-        strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
+    bool same_domain = strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
+                       strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
     if (!same_domain) {
         if (s_client.light_discovery_items != NULL) {
-            memset(s_client.light_discovery_items, 0,
-                sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+            memset(s_client.light_discovery_items, 0, sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
         }
         s_client.light_discovery_count = 0;
         s_client.light_discovery_truncated = false;
@@ -1550,9 +1480,8 @@ static bool ha_client_light_discovery_start_locked(const char *domain, const cha
     safe_copy_cstr(s_client.light_discovery_search, sizeof(s_client.light_discovery_search), checked_search);
     ha_discovery_begin(&s_client.discovery_guard, now_ms);
     s_client.discovery_page_size = APP_HA_LIGHT_DISCOVERY_PAGE_SIZE;
-    bool have_buffers = APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED
-        ? ha_client_light_discovery_ensure_template_buffers_locked()
-        : ha_client_light_discovery_ensure_buffers_locked();
+    bool have_buffers = APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED ? ha_client_light_discovery_ensure_template_buffers_locked()
+                                                                : ha_client_light_discovery_ensure_buffers_locked();
     if (!have_buffers) {
         ESP_LOGW(TAG_HA_CLIENT, "Entity discovery buffer allocation failed");
         ha_client_light_discovery_free_work_buffers_locked();
@@ -1565,9 +1494,8 @@ static bool ha_client_light_discovery_start_locked(const char *domain, const cha
     }
     s_client.light_discovery_requested = true;
     s_client.light_discovery_inflight = false;
-    s_client.light_discovery_phase = APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED
-        ? HA_LIGHT_DISCOVERY_PHASE_TEMPLATE
-        : HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY;
+    s_client.light_discovery_phase =
+        APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED ? HA_LIGHT_DISCOVERY_PHASE_TEMPLATE : HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY;
     s_client.light_discovery_req_id = 0;
     s_client.light_discovery_started_unix_ms = now_ms;
     s_client.light_discovery_next_step_unix_ms = now_ms;
@@ -1575,33 +1503,30 @@ static bool ha_client_light_discovery_start_locked(const char *domain, const cha
     s_client.light_discovery_template_total = 0;
     s_client.light_discovery_last_wait_log_unix_ms = 0;
     ESP_LOGI(TAG_HA_CLIENT, "Entity discovery queued: domain=%s search=\"%s\" mode=%s page_size=%u generation=%lu",
-        s_client.light_discovery_domain,
-        s_client.light_discovery_search,
-        APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED ? "template-pages" : "registry-ws",
-        (unsigned)APP_HA_LIGHT_DISCOVERY_PAGE_SIZE, (unsigned long)s_client.discovery_guard.generation);
+             s_client.light_discovery_domain, s_client.light_discovery_search,
+             APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED ? "template-pages" : "registry-ws", (unsigned) APP_HA_LIGHT_DISCOVERY_PAGE_SIZE,
+             (unsigned long) s_client.discovery_guard.generation);
     return true;
 }
 
-static const char *ha_client_light_discovery_phase_name(ha_light_discovery_phase_t phase)
-{
+static const char *ha_client_light_discovery_phase_name(ha_light_discovery_phase_t phase) {
     switch (phase) {
-    case HA_LIGHT_DISCOVERY_PHASE_TEMPLATE:
-        return "template";
-    case HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY:
-        return "entity_display";
-    case HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL:
-        return "entity_full";
-    case HA_LIGHT_DISCOVERY_PHASE_AREAS:
-        return "areas";
-    case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
-        return "devices";
-    default:
-        return "idle";
+        case HA_LIGHT_DISCOVERY_PHASE_TEMPLATE:
+            return "template";
+        case HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY:
+            return "entity_display";
+        case HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL:
+            return "entity_full";
+        case HA_LIGHT_DISCOVERY_PHASE_AREAS:
+            return "areas";
+        case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
+            return "devices";
+        default:
+            return "idle";
     }
 }
 
-static bool ha_client_light_discovery_pending_contains_locked(const char *entity_id)
-{
+static bool ha_client_light_discovery_pending_contains_locked(const char *entity_id) {
     if (entity_id == NULL || entity_id[0] == '\0' || s_client.light_discovery_pending_items == NULL) {
         return false;
     }
@@ -1613,10 +1538,8 @@ static bool ha_client_light_discovery_pending_contains_locked(const char *entity
     return false;
 }
 
-static void ha_client_light_discovery_add_pending_locked(const ha_light_discovery_pending_item_t *item)
-{
-    if (item == NULL || item->id[0] == '\0' ||
-        s_client.light_discovery_pending_items == NULL ||
+static void ha_client_light_discovery_add_pending_locked(const ha_light_discovery_pending_item_t *item) {
+    if (item == NULL || item->id[0] == '\0' || s_client.light_discovery_pending_items == NULL ||
         !ha_discovery_entity_matches(item->id, s_client.light_discovery_domain)) {
         return;
     }
@@ -1630,39 +1553,39 @@ static void ha_client_light_discovery_add_pending_locked(const ha_light_discover
     s_client.light_discovery_pending_items[s_client.light_discovery_pending_count++] = *item;
 }
 
-static void ha_client_light_discovery_parse_entities_locked(cJSON *result, bool display)
-{
+static void ha_client_light_discovery_parse_entities_locked(cJSON *result, bool display) {
     cJSON *entities = display && cJSON_IsObject(result) ? cJSON_GetObjectItemCaseSensitive(result, "entities") : result;
-    if (!cJSON_IsArray(entities)) return;
+    if (!cJSON_IsArray(entities))
+        return;
     cJSON *entry = NULL;
     cJSON_ArrayForEach(entry, entities) {
         cJSON *hidden = cJSON_GetObjectItemCaseSensitive(entry, display ? "hb" : "hidden_by");
         cJSON *disabled = cJSON_GetObjectItemCaseSensitive(entry, "disabled_by");
         if (cJSON_IsTrue(hidden) || (cJSON_IsString(hidden) && hidden->valuestring[0] != '\0') ||
-            (cJSON_IsString(disabled) && disabled->valuestring[0] != '\0')) continue;
+            (cJSON_IsString(disabled) && disabled->valuestring[0] != '\0'))
+            continue;
         ha_light_discovery_pending_item_t item = {0};
         if (!ha_client_json_string_value(entry, display ? "ei" : "entity_id", item.id, sizeof(item.id)) ||
-            !ha_discovery_entity_matches(item.id, s_client.light_discovery_domain)) continue;
+            !ha_discovery_entity_matches(item.id, s_client.light_discovery_domain))
+            continue;
         ha_registry_name_t name;
         ha_registry_name_parse(entry, display, &name);
         safe_copy_cstr(item.name, sizeof(item.name), name.text);
         item.prefix_device = name.prefix_device;
-        (void)ha_client_json_string_value(entry, display ? "ai" : "area_id", item.area_id, sizeof(item.area_id));
-        (void)ha_client_json_string_value(entry, display ? "di" : "device_id", item.device_id, sizeof(item.device_id));
-        (void)ha_client_json_string_value(entry, display ? "ic" : "icon", item.icon, sizeof(item.icon));
+        (void) ha_client_json_string_value(entry, display ? "ai" : "area_id", item.area_id, sizeof(item.area_id));
+        (void) ha_client_json_string_value(entry, display ? "di" : "device_id", item.device_id, sizeof(item.device_id));
+        (void) ha_client_json_string_value(entry, display ? "ic" : "icon", item.icon, sizeof(item.icon));
         ha_client_light_discovery_add_pending_locked(&item);
     }
 }
 
-static void ha_client_light_discovery_parse_areas_locked(cJSON *result)
-{
+static void ha_client_light_discovery_parse_areas_locked(cJSON *result) {
     if (!cJSON_IsArray(result)) {
         return;
     }
 
     cJSON *entry = NULL;
-    cJSON_ArrayForEach(entry, result)
-    {
+    cJSON_ArrayForEach(entry, result) {
         if (!cJSON_IsObject(entry)) {
             continue;
         }
@@ -1681,15 +1604,13 @@ static void ha_client_light_discovery_parse_areas_locked(cJSON *result)
     }
 }
 
-static void ha_client_light_discovery_parse_devices_locked(cJSON *result)
-{
+static void ha_client_light_discovery_parse_devices_locked(cJSON *result) {
     if (!cJSON_IsArray(result)) {
         return;
     }
 
     cJSON *entry = NULL;
-    cJSON_ArrayForEach(entry, result)
-    {
+    cJSON_ArrayForEach(entry, result) {
         if (!cJSON_IsObject(entry)) {
             continue;
         }
@@ -1698,13 +1619,13 @@ static void ha_client_light_discovery_parse_devices_locked(cJSON *result)
             return;
         }
         ha_light_discovery_device_t device = {0};
-        if (!ha_registry_device_parse(entry, &device)) continue;
+        if (!ha_registry_device_parse(entry, &device))
+            continue;
         s_client.light_discovery_devices[s_client.light_discovery_device_count++] = device;
     }
 }
 
-static const char *ha_client_light_discovery_area_name_locked(const char *area_id)
-{
+static const char *ha_client_light_discovery_area_name_locked(const char *area_id) {
     if (area_id == NULL || area_id[0] == '\0' || s_client.light_discovery_areas == NULL) {
         return "";
     }
@@ -1717,10 +1638,9 @@ static const char *ha_client_light_discovery_area_name_locked(const char *area_i
     return area_id;
 }
 
-static int ha_client_light_discovery_item_cmp(const void *lhs, const void *rhs)
-{
-    const ha_light_discovery_item_t *a = (const ha_light_discovery_item_t *)lhs;
-    const ha_light_discovery_item_t *b = (const ha_light_discovery_item_t *)rhs;
+static int ha_client_light_discovery_item_cmp(const void *lhs, const void *rhs) {
+    const ha_light_discovery_item_t *a = (const ha_light_discovery_item_t *) lhs;
+    const ha_light_discovery_item_t *b = (const ha_light_discovery_item_t *) rhs;
     int room_cmp = strncmp(a->room, b->room, APP_MAX_NAME_LEN);
     if (room_cmp != 0) {
         if (a->room[0] == '\0') {
@@ -1738,19 +1658,15 @@ static int ha_client_light_discovery_item_cmp(const void *lhs, const void *rhs)
     return strncmp(a->id, b->id, APP_MAX_ENTITY_ID_LEN);
 }
 
-static void ha_client_light_discovery_finish_locked(int64_t now_ms)
-{
+static void ha_client_light_discovery_finish_locked(int64_t now_ms) {
     if (!ha_client_light_discovery_ensure_cache_locked()) {
         return;
     }
 
-    memset(s_client.light_discovery_items, 0,
-        sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+    memset(s_client.light_discovery_items, 0, sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     s_client.light_discovery_count = 0;
     s_client.light_discovery_truncated =
-        s_client.light_discovery_pending_truncated ||
-        s_client.light_discovery_area_truncated ||
-        s_client.light_discovery_device_truncated;
+        s_client.light_discovery_pending_truncated || s_client.light_discovery_area_truncated || s_client.light_discovery_device_truncated;
 
     for (uint16_t i = 0; i < s_client.light_discovery_pending_count; i++) {
         if (s_client.light_discovery_count >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
@@ -1762,17 +1678,20 @@ static void ha_client_light_discovery_finish_locked(int64_t now_ms)
         safe_copy_cstr(dst->id, sizeof(dst->id), src->id);
         ha_registry_name_t name = {.prefix_device = src->prefix_device};
         safe_copy_cstr(name.text, sizeof(name.text), src->name);
-        ha_registry_name_resolve(&name, src->id, src->device_id, s_client.light_discovery_devices,
-            s_client.light_discovery_device_count, dst->name, sizeof(dst->name));
+        ha_registry_name_resolve(&name, src->id, src->device_id, s_client.light_discovery_devices, s_client.light_discovery_device_count,
+                                 dst->name, sizeof(dst->name));
         /* Template names are already computed. Registry-only discovery keeps HA's legacy
          * display name when present (including custom names on HA 2026.10). */
-        if (!src->name_from_template) (void)ha_model_get_entity_name(src->id, dst->name, sizeof(dst->name));
-        if (strcmp(src->id, dst->name) != 0) (void)ha_model_set_entity_name(src->id, dst->name);
+        if (!src->name_from_template)
+            (void) ha_model_get_entity_name(src->id, dst->name, sizeof(dst->name));
+        if (strcmp(src->id, dst->name) != 0)
+            (void) ha_model_set_entity_name(src->id, dst->name);
         safe_copy_cstr(dst->icon, sizeof(dst->icon), src->icon);
         safe_copy_cstr(dst->device_class, sizeof(dst->device_class), src->device_class);
         safe_copy_cstr(dst->unit, sizeof(dst->unit), src->unit);
         safe_copy_cstr(dst->state_class, sizeof(dst->state_class), src->state_class);
-        dst->has_price_series = src->has_price_series; dst->has_solar_forecast = src->has_solar_forecast;
+        dst->has_price_series = src->has_price_series;
+        dst->has_solar_forecast = src->has_solar_forecast;
         dst->search = src->search;
         safe_copy_cstr(dst->floor, sizeof(dst->floor), src->floor);
 
@@ -1789,8 +1708,8 @@ static void ha_client_light_discovery_finish_locked(int64_t now_ms)
     }
 
     if (s_client.light_discovery_count > 1) {
-        qsort(s_client.light_discovery_items, s_client.light_discovery_count,
-            sizeof(ha_light_discovery_item_t), ha_client_light_discovery_item_cmp);
+        qsort(s_client.light_discovery_items, s_client.light_discovery_count, sizeof(ha_light_discovery_item_t),
+              ha_client_light_discovery_item_cmp);
     }
 
     s_client.light_discovery_updated_unix_ms = now_ms;
@@ -1803,14 +1722,11 @@ static void ha_client_light_discovery_finish_locked(int64_t now_ms)
     s_client.light_discovery_last_wait_log_unix_ms = 0;
     s_client.light_discovery_template_offset = 0;
     ha_client_light_discovery_free_work_buffers_locked();
-    ESP_LOGI(TAG_HA_CLIENT, "Entity discovery ready: domain=%s count=%u%s",
-        s_client.light_discovery_domain,
-        (unsigned)s_client.light_discovery_count,
-        s_client.light_discovery_truncated ? " (truncated)" : "");
+    ESP_LOGI(TAG_HA_CLIENT, "Entity discovery ready: domain=%s count=%u%s", s_client.light_discovery_domain,
+             (unsigned) s_client.light_discovery_count, s_client.light_discovery_truncated ? " (truncated)" : "");
 }
 
-static void ha_client_light_discovery_abort_locked(void)
-{
+static void ha_client_light_discovery_abort_locked(void) {
     ha_discovery_cancel(&s_client.discovery_guard);
     s_client.light_discovery_requested = false;
     s_client.light_discovery_inflight = false;
@@ -1826,36 +1742,31 @@ static void ha_client_light_discovery_abort_locked(void)
 }
 
 /* Preserve the query identity and any ready cache on failure; polling cannot restart it. */
-static void ha_client_discovery_stop_work_locked(void)
-{
+static void ha_client_discovery_stop_work_locked(void) {
     s_client.light_discovery_requested = s_client.light_discovery_inflight = false;
     s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_NONE;
     s_client.light_discovery_req_id = 0;
     ha_client_light_discovery_free_work_buffers_locked();
 }
 
-static void ha_client_discovery_expire_locked(int64_t now_ms)
-{
+static void ha_client_discovery_expire_locked(int64_t now_ms) {
     if (APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED && ha_discovery_expire(&s_client.discovery_guard, now_ms)) {
-        ESP_LOGW(TAG_HA_CLIENT, "Entity discovery timed out: reason=%s",
-            ha_discovery_wait_name(s_client.discovery_guard.reason));
+        ESP_LOGW(TAG_HA_CLIENT, "Entity discovery timed out: reason=%s", ha_discovery_wait_name(s_client.discovery_guard.reason));
         ha_client_discovery_stop_work_locked();
     }
 }
 
-static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain, const char *search, int64_t now_ms)
-{
+static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain, const char *search, int64_t now_ms) {
     const char *checked_domain = ha_discovery_domain_or_default(domain);
     char checked_search[APP_HA_DISCOVERY_SEARCH_MAX_LEN] = {0};
     ha_client_discovery_normalize_search(search, checked_search, sizeof(checked_search));
-    ha_entity_info_t *model_items = (ha_entity_info_t *)ha_discovery_calloc(
-        APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_entity_info_t));
+    ha_entity_info_t *model_items = (ha_entity_info_t *) ha_discovery_calloc(APP_HA_LIGHT_DISCOVERY_MAX_ITEMS, sizeof(ha_entity_info_t));
     if (model_items == NULL) {
         return ESP_ERR_NO_MEM;
     }
 
-    size_t model_count = ha_model_list_entities(
-        checked_domain, checked_search[0] != '\0' ? checked_search : NULL, model_items, APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+    size_t model_count = ha_model_list_entities(checked_domain, checked_search[0] != '\0' ? checked_search : NULL, model_items,
+                                                APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     if (model_count > APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
         model_count = APP_HA_LIGHT_DISCOVERY_MAX_ITEMS;
     }
@@ -1869,8 +1780,7 @@ static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain
 
     safe_copy_cstr(s_client.light_discovery_domain, sizeof(s_client.light_discovery_domain), checked_domain);
     safe_copy_cstr(s_client.light_discovery_search, sizeof(s_client.light_discovery_search), checked_search);
-    memset(s_client.light_discovery_items, 0,
-        sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+    memset(s_client.light_discovery_items, 0, sizeof(ha_light_discovery_item_t) * APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     s_client.light_discovery_count = 0;
     s_client.light_discovery_truncated = (model_count >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
     for (size_t i = 0; i < model_count; i++) {
@@ -1896,8 +1806,8 @@ static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain
         dst->search.dimming = src->supports_dimming;
     }
     if (s_client.light_discovery_count > 1) {
-        qsort(s_client.light_discovery_items, s_client.light_discovery_count,
-            sizeof(ha_light_discovery_item_t), ha_client_light_discovery_item_cmp);
+        qsort(s_client.light_discovery_items, s_client.light_discovery_count, sizeof(ha_light_discovery_item_t),
+              ha_client_light_discovery_item_cmp);
     }
 
     s_client.light_discovery_updated_unix_ms = now_ms;
@@ -1908,32 +1818,26 @@ static esp_err_t ha_client_light_discovery_refresh_from_model(const char *domain
     s_client.light_discovery_next_step_unix_ms = 0;
     s_client.light_discovery_last_wait_log_unix_ms = 0;
     s_client.light_discovery_template_offset = 0;
-    s_client.light_discovery_template_total = (uint16_t)s_client.light_discovery_count;
+    s_client.light_discovery_template_total = (uint16_t) s_client.light_discovery_count;
     ha_client_light_discovery_free_work_buffers_locked();
     xSemaphoreGive(s_client.mutex);
 
     free(model_items);
-    ESP_LOGI(TAG_HA_CLIENT, "Entity discovery served from HA model cache: domain=%s search=\"%s\" count=%u%s",
-        checked_domain,
-        checked_search,
-        (unsigned)s_client.light_discovery_count,
-        s_client.light_discovery_truncated ? " (truncated)" : "");
+    ESP_LOGI(TAG_HA_CLIENT, "Entity discovery served from HA model cache: domain=%s search=\"%s\" count=%u%s", checked_domain,
+             checked_search, (unsigned) s_client.light_discovery_count, s_client.light_discovery_truncated ? " (truncated)" : "");
     return ESP_OK;
 }
 
-static bool ha_client_media_player_attr_key_is_tracked(const char *key)
-{
+static bool ha_client_media_player_attr_key_is_tracked(const char *key) {
     if (key == NULL || key[0] == '\0') {
         return false;
     }
-    return (strcmp(key, "volume_level") == 0) || (strcmp(key, "is_volume_muted") == 0) ||
-           (strcmp(key, "media_title") == 0) || (strcmp(key, "media_artist") == 0) ||
-           (strcmp(key, "media_duration") == 0) || (strcmp(key, "media_position") == 0) ||
+    return (strcmp(key, "volume_level") == 0) || (strcmp(key, "is_volume_muted") == 0) || (strcmp(key, "media_title") == 0) ||
+           (strcmp(key, "media_artist") == 0) || (strcmp(key, "media_duration") == 0) || (strcmp(key, "media_position") == 0) ||
            (strcmp(key, "media_position_updated_at") == 0) || (strcmp(key, "entity_picture") == 0);
 }
 
-static bool ha_client_ws_media_player_change_can_skip(cJSON *changed_entry)
-{
+static bool ha_client_ws_media_player_change_can_skip(cJSON *changed_entry) {
     if (!cJSON_IsObject(changed_entry)) {
         return false;
     }
@@ -1948,8 +1852,7 @@ static bool ha_client_ws_media_player_change_can_skip(cJSON *changed_entry)
         cJSON *plus_attrs = cJSON_GetObjectItemCaseSensitive(plus_obj, "a");
         if (cJSON_IsObject(plus_attrs)) {
             cJSON *item = NULL;
-            cJSON_ArrayForEach(item, plus_attrs)
-            {
+            cJSON_ArrayForEach(item, plus_attrs) {
                 if (item->string != NULL && ha_client_media_player_attr_key_is_tracked(item->string)) {
                     return false;
                 }
@@ -1966,10 +1869,8 @@ static bool ha_client_ws_media_player_change_can_skip(cJSON *changed_entry)
         cJSON *minus_attrs = cJSON_GetObjectItemCaseSensitive(minus_obj, "a");
         if (cJSON_IsArray(minus_attrs)) {
             cJSON *key = NULL;
-            cJSON_ArrayForEach(key, minus_attrs)
-            {
-                if (cJSON_IsString(key) && key->valuestring != NULL &&
-                    ha_client_media_player_attr_key_is_tracked(key->valuestring)) {
+            cJSON_ArrayForEach(key, minus_attrs) {
+                if (cJSON_IsString(key) && key->valuestring != NULL && ha_client_media_player_attr_key_is_tracked(key->valuestring)) {
                     return false;
                 }
             }
@@ -1980,8 +1881,7 @@ static bool ha_client_ws_media_player_change_can_skip(cJSON *changed_entry)
     return true;
 }
 
-static bool ha_client_entity_should_use_trigger_subscription(const char *entity_id)
-{
+static bool ha_client_entity_should_use_trigger_subscription(const char *entity_id) {
     if (entity_id == NULL || entity_id[0] == '\0') {
         return false;
     }
@@ -1993,10 +1893,8 @@ static bool ha_client_entity_should_use_trigger_subscription(const char *entity_
     return true;
 }
 
-
-static esp_err_t ha_client_fetch_weather_daily_forecast_http(
-    const char *base_url, const char *host_header, const char *entity_id, cJSON **out_forecast)
-{
+static esp_err_t ha_client_fetch_weather_daily_forecast_http(const char *base_url, const char *host_header, const char *entity_id,
+                                                             cJSON **out_forecast) {
     if (base_url == NULL || entity_id == NULL || out_forecast == NULL || entity_id[0] == '\0' || s_client.http.handle == NULL ||
         !entity_id_valid(entity_id)) { /* the id is pasted into a JSON body below: only [a-z0-9_.] may get there */
         return ESP_ERR_INVALID_ARG;
@@ -2005,13 +1903,13 @@ static esp_err_t ha_client_fetch_weather_daily_forecast_http(
 
     char url[384] = {0};
     int url_len = snprintf(url, sizeof(url), "%s/api/services/weather/get_forecasts?return_response", base_url);
-    if (url_len <= 0 || (size_t)url_len >= sizeof(url)) {
+    if (url_len <= 0 || (size_t) url_len >= sizeof(url)) {
         return ESP_ERR_INVALID_SIZE;
     }
 
     char body[256] = {0};
     int body_len = snprintf(body, sizeof(body), "{\"type\":\"daily\",\"entity_id\":\"%s\"}", entity_id);
-    if (body_len <= 0 || (size_t)body_len >= sizeof(body)) {
+    if (body_len <= 0 || (size_t) body_len >= sizeof(body)) {
         return ESP_ERR_INVALID_SIZE;
     }
 
@@ -2040,7 +1938,7 @@ static esp_err_t ha_client_fetch_weather_daily_forecast_http(
     int64_t content_length = esp_http_client_fetch_headers(s_client.http.handle);
     size_t payload_cap = 12288;
     if (content_length > 0 && content_length < 65536) {
-        payload_cap = (size_t)content_length + 1U;
+        payload_cap = (size_t) content_length + 1U;
     }
 
     char *payload = calloc(payload_cap, sizeof(char));
@@ -2050,9 +1948,8 @@ static esp_err_t ha_client_fetch_weather_daily_forecast_http(
     }
 
     int total_read = 0;
-    while (total_read < (int)payload_cap - 1) {
-        int read =
-            esp_http_client_read(s_client.http.handle, payload + total_read, (int)payload_cap - 1 - total_read);
+    while (total_read < (int) payload_cap - 1) {
+        int read = esp_http_client_read(s_client.http.handle, payload + total_read, (int) payload_cap - 1 - total_read);
         if (read < 0) {
             err = ESP_FAIL;
             break;
@@ -2093,15 +1990,13 @@ static esp_err_t ha_client_fetch_weather_daily_forecast_http(
     return ESP_OK;
 }
 
-
-static bool ha_client_priority_sync_queue_contains_locked(const char *entity_id)
-{
+static bool ha_client_priority_sync_queue_contains_locked(const char *entity_id) {
     if (entity_id == NULL || entity_id[0] == '\0') {
         return false;
     }
     for (uint8_t i = 0; i < s_client.priority_sync_count; i++) {
-        uint8_t idx = (uint8_t)((s_client.priority_sync_head + i) % (uint8_t)(sizeof(s_client.priority_sync_entities) /
-                                                                                sizeof(s_client.priority_sync_entities[0])));
+        uint8_t idx = (uint8_t) ((s_client.priority_sync_head + i) %
+                                 (uint8_t) (sizeof(s_client.priority_sync_entities) / sizeof(s_client.priority_sync_entities[0])));
         if (strncmp(s_client.priority_sync_entities[idx], entity_id, APP_MAX_ENTITY_ID_LEN) == 0) {
             return true;
         }
@@ -2109,8 +2004,7 @@ static bool ha_client_priority_sync_queue_contains_locked(const char *entity_id)
     return false;
 }
 
-static void ha_client_priority_sync_queue_push_locked(const char *entity_id)
-{
+static void ha_client_priority_sync_queue_push_locked(const char *entity_id) {
     if (entity_id == NULL || entity_id[0] == '\0') {
         return;
     }
@@ -2118,30 +2012,27 @@ static void ha_client_priority_sync_queue_push_locked(const char *entity_id)
         return;
     }
 
-    const uint8_t queue_len =
-        (uint8_t)(sizeof(s_client.priority_sync_entities) / sizeof(s_client.priority_sync_entities[0]));
+    const uint8_t queue_len = (uint8_t) (sizeof(s_client.priority_sync_entities) / sizeof(s_client.priority_sync_entities[0]));
     if (s_client.priority_sync_count >= queue_len) {
         /* Keep freshest work first under sustained churn. */
-        s_client.priority_sync_head = (uint8_t)((s_client.priority_sync_head + 1) % queue_len);
+        s_client.priority_sync_head = (uint8_t) ((s_client.priority_sync_head + 1) % queue_len);
         s_client.priority_sync_count--;
     }
 
     safe_copy_cstr(s_client.priority_sync_entities[s_client.priority_sync_tail], APP_MAX_ENTITY_ID_LEN, entity_id);
-    s_client.priority_sync_tail = (uint8_t)((s_client.priority_sync_tail + 1) % queue_len);
+    s_client.priority_sync_tail = (uint8_t) ((s_client.priority_sync_tail + 1) % queue_len);
     s_client.priority_sync_count++;
 }
 
-static bool ha_client_priority_sync_queue_pop_locked(char *out_entity_id, size_t out_entity_id_len)
-{
+static bool ha_client_priority_sync_queue_pop_locked(char *out_entity_id, size_t out_entity_id_len) {
     if (out_entity_id == NULL || out_entity_id_len == 0 || s_client.priority_sync_count == 0) {
         return false;
     }
-    const uint8_t queue_len =
-        (uint8_t)(sizeof(s_client.priority_sync_entities) / sizeof(s_client.priority_sync_entities[0]));
+    const uint8_t queue_len = (uint8_t) (sizeof(s_client.priority_sync_entities) / sizeof(s_client.priority_sync_entities[0]));
 
     safe_copy_cstr(out_entity_id, out_entity_id_len, s_client.priority_sync_entities[s_client.priority_sync_head]);
     s_client.priority_sync_entities[s_client.priority_sync_head][0] = '\0';
-    s_client.priority_sync_head = (uint8_t)((s_client.priority_sync_head + 1) % queue_len);
+    s_client.priority_sync_head = (uint8_t) ((s_client.priority_sync_head + 1) % queue_len);
     s_client.priority_sync_count--;
     if (s_client.priority_sync_count == 0) {
         s_client.priority_sync_tail = s_client.priority_sync_head;
@@ -2149,36 +2040,33 @@ static bool ha_client_priority_sync_queue_pop_locked(char *out_entity_id, size_t
     return true;
 }
 
-static int ha_client_service_trace_find_by_id_locked(uint32_t id)
-{
+static int ha_client_service_trace_find_by_id_locked(uint32_t id) {
     const size_t count = sizeof(s_client.service_traces) / sizeof(s_client.service_traces[0]);
     for (size_t i = 0; i < count; i++) {
         if (s_client.service_traces[i].active && s_client.service_traces[i].id == id) {
-            return (int)i;
+            return (int) i;
         }
     }
     return -1;
 }
 
-static int ha_client_service_trace_alloc_locked(void)
-{
+static int ha_client_service_trace_alloc_locked(void) {
     const size_t count = sizeof(s_client.service_traces) / sizeof(s_client.service_traces[0]);
     int oldest_idx = 0;
     int64_t oldest_ts = INT64_MAX;
     for (size_t i = 0; i < count; i++) {
         if (!s_client.service_traces[i].active) {
-            return (int)i;
+            return (int) i;
         }
         if (s_client.service_traces[i].queued_unix_ms < oldest_ts) {
             oldest_ts = s_client.service_traces[i].queued_unix_ms;
-            oldest_idx = (int)i;
+            oldest_idx = (int) i;
         }
     }
     return oldest_idx;
 }
 
-static void ha_client_service_trace_expire_locked(int64_t now_ms)
-{
+static void ha_client_service_trace_expire_locked(int64_t now_ms) {
     const size_t count = sizeof(s_client.service_traces) / sizeof(s_client.service_traces[0]);
     for (size_t i = 0; i < count; i++) {
         ha_service_trace_t *trace = &s_client.service_traces[i];
@@ -2191,9 +2079,7 @@ static void ha_client_service_trace_expire_locked(int64_t now_ms)
     }
 }
 
-static const char *ha_client_expected_state_from_service(
-    const char *service, const char *entity_id, const char *current_state)
-{
+static const char *ha_client_expected_state_from_service(const char *service, const char *entity_id, const char *current_state) {
     if (service == NULL || service[0] == '\0') {
         return NULL;
     }
@@ -2224,8 +2110,7 @@ static const char *ha_client_expected_state_from_service(
 }
 
 static void ha_client_trace_service_queued(uint32_t id, const char *domain, const char *service, const char *entity_id,
-    const char *expected_state)
-{
+                                           const char *expected_state) {
     if (s_client.mutex == NULL) {
         return;
     }
@@ -2245,14 +2130,11 @@ static void ha_client_trace_service_queued(uint32_t id, const char *domain, cons
     safe_copy_cstr(trace->expected_state, sizeof(trace->expected_state), expected_state);
     xSemaphoreGive(s_client.mutex);
 
-    ESP_LOGD(TAG_HA_CLIENT, "svc[%u] queued %s.%s entity=%s", (unsigned)id,
-        (domain != NULL && domain[0] != '\0') ? domain : "?",
-        (service != NULL && service[0] != '\0') ? service : "?",
-        (entity_id != NULL && entity_id[0] != '\0') ? entity_id : "?");
+    ESP_LOGD(TAG_HA_CLIENT, "svc[%u] queued %s.%s entity=%s", (unsigned) id, (domain != NULL && domain[0] != '\0') ? domain : "?",
+             (service != NULL && service[0] != '\0') ? service : "?", (entity_id != NULL && entity_id[0] != '\0') ? entity_id : "?");
 }
 
-static void ha_client_trace_service_sent(uint32_t id, esp_err_t err)
-{
+static void ha_client_trace_service_sent(uint32_t id, esp_err_t err) {
     if (s_client.mutex == NULL) {
         return;
     }
@@ -2284,20 +2166,19 @@ static void ha_client_trace_service_sent(uint32_t id, esp_err_t err)
     int64_t queue_to_send_ms = (queued_ms > 0 && now_ms >= queued_ms) ? (now_ms - queued_ms) : 0;
     if (err == ESP_OK) {
         if (queue_to_send_ms >= HA_SVC_LATENCY_INFO_MS) {
-            ESP_LOGI(TAG_HA_CLIENT, "svc[%u] sent entity=%s queue->send=%" PRId64 " ms", (unsigned)id,
-                (entity_id[0] != '\0') ? entity_id : "?", queue_to_send_ms);
+            ESP_LOGI(TAG_HA_CLIENT, "svc[%u] sent entity=%s queue->send=%" PRId64 " ms", (unsigned) id,
+                     (entity_id[0] != '\0') ? entity_id : "?", queue_to_send_ms);
         } else {
-            ESP_LOGD(TAG_HA_CLIENT, "svc[%u] sent entity=%s queue->send=%" PRId64 " ms", (unsigned)id,
-                (entity_id[0] != '\0') ? entity_id : "?", queue_to_send_ms);
+            ESP_LOGD(TAG_HA_CLIENT, "svc[%u] sent entity=%s queue->send=%" PRId64 " ms", (unsigned) id,
+                     (entity_id[0] != '\0') ? entity_id : "?", queue_to_send_ms);
         }
     } else {
-        ESP_LOGW(TAG_HA_CLIENT, "svc[%u] send failed (%s) entity=%s queue->fail=%" PRId64 " ms", (unsigned)id,
-            esp_err_to_name(err), (entity_id[0] != '\0') ? entity_id : "?", queue_to_send_ms);
+        ESP_LOGW(TAG_HA_CLIENT, "svc[%u] send failed (%s) entity=%s queue->fail=%" PRId64 " ms", (unsigned) id, esp_err_to_name(err),
+                 (entity_id[0] != '\0') ? entity_id : "?", queue_to_send_ms);
     }
 }
 
-static void ha_client_trace_service_result(uint32_t id, bool success, const char *error_text)
-{
+static void ha_client_trace_service_result(uint32_t id, bool success, const char *error_text) {
     if (s_client.mutex == NULL) {
         return;
     }
@@ -2337,36 +2218,23 @@ static void ha_client_trace_service_result(uint32_t id, bool success, const char
     int64_t send_to_result_ms = (sent_ms > 0 && now_ms >= sent_ms) ? (now_ms - sent_ms) : -1;
     if (success) {
         if (queue_to_result_ms >= HA_SVC_LATENCY_INFO_MS || send_to_result_ms >= HA_SVC_LATENCY_INFO_MS) {
-            ESP_LOGI(TAG_HA_CLIENT,
-                "svc[%u] result ok %s.%s entity=%s queue->result=%" PRId64 " ms send->result=%" PRId64 " ms",
-                (unsigned)id,
-                (domain[0] != '\0') ? domain : "?",
-                (service[0] != '\0') ? service : "?",
-                (entity_id[0] != '\0') ? entity_id : "?",
-                queue_to_result_ms, send_to_result_ms);
+            ESP_LOGI(TAG_HA_CLIENT, "svc[%u] result ok %s.%s entity=%s queue->result=%" PRId64 " ms send->result=%" PRId64 " ms",
+                     (unsigned) id, (domain[0] != '\0') ? domain : "?", (service[0] != '\0') ? service : "?",
+                     (entity_id[0] != '\0') ? entity_id : "?", queue_to_result_ms, send_to_result_ms);
         } else {
-            ESP_LOGD(TAG_HA_CLIENT,
-                "svc[%u] result ok %s.%s entity=%s queue->result=%" PRId64 " ms send->result=%" PRId64 " ms",
-                (unsigned)id,
-                (domain[0] != '\0') ? domain : "?",
-                (service[0] != '\0') ? service : "?",
-                (entity_id[0] != '\0') ? entity_id : "?",
-                queue_to_result_ms, send_to_result_ms);
+            ESP_LOGD(TAG_HA_CLIENT, "svc[%u] result ok %s.%s entity=%s queue->result=%" PRId64 " ms send->result=%" PRId64 " ms",
+                     (unsigned) id, (domain[0] != '\0') ? domain : "?", (service[0] != '\0') ? service : "?",
+                     (entity_id[0] != '\0') ? entity_id : "?", queue_to_result_ms, send_to_result_ms);
         }
     } else {
-        ESP_LOGW(TAG_HA_CLIENT,
-            "svc[%u] result failed %s.%s entity=%s queue->result=%" PRId64 " ms send->result=%" PRId64 " ms error=%s",
-            (unsigned)id,
-            (domain[0] != '\0') ? domain : "?",
-            (service[0] != '\0') ? service : "?",
-            (entity_id[0] != '\0') ? entity_id : "?",
-            queue_to_result_ms, send_to_result_ms,
-            (error_text != NULL && error_text[0] != '\0') ? error_text : "-");
+        ESP_LOGW(TAG_HA_CLIENT, "svc[%u] result failed %s.%s entity=%s queue->result=%" PRId64 " ms send->result=%" PRId64 " ms error=%s",
+                 (unsigned) id, (domain[0] != '\0') ? domain : "?", (service[0] != '\0') ? service : "?",
+                 (entity_id[0] != '\0') ? entity_id : "?", queue_to_result_ms, send_to_result_ms,
+                 (error_text != NULL && error_text[0] != '\0') ? error_text : "-");
     }
 }
 
-static void ha_client_trace_service_state_changed(const char *entity_id, const char *new_state)
-{
+static void ha_client_trace_service_state_changed(const char *entity_id, const char *new_state) {
     if (entity_id == NULL || entity_id[0] == '\0' || s_client.mutex == NULL) {
         return;
     }
@@ -2412,7 +2280,7 @@ static void ha_client_trace_service_state_changed(const char *entity_id, const c
         if (score < best_score || (score == best_score && candidate_ts >= best_ts)) {
             best_score = score;
             best_ts = candidate_ts;
-            best_idx = (int)i;
+            best_idx = (int) i;
         }
     }
 
@@ -2433,14 +2301,14 @@ static void ha_client_trace_service_state_changed(const char *entity_id, const c
     if (best_idx < 0) {
 #if APP_HA_ROUTE_TRACE_LOG
         ESP_LOGI(TAG_HA_CLIENT, "route ws->panel entity=%s state=%s source=external", entity_id,
-            (new_state != NULL && new_state[0] != '\0') ? new_state : "?");
+                 (new_state != NULL && new_state[0] != '\0') ? new_state : "?");
 #endif
         return;
     }
 
 #if APP_HA_ROUTE_TRACE_LOG
     ESP_LOGI(TAG_HA_CLIENT, "route ws->panel entity=%s state=%s source=matched_service svc=%u", entity_id,
-        (new_state != NULL && new_state[0] != '\0') ? new_state : "?", (unsigned)id);
+             (new_state != NULL && new_state[0] != '\0') ? new_state : "?", (unsigned) id);
 #endif
 
     int64_t queue_to_state_ms = (queued_ms > 0 && now_ms >= queued_ms) ? (now_ms - queued_ms) : 0;
@@ -2448,45 +2316,26 @@ static void ha_client_trace_service_state_changed(const char *entity_id, const c
     int64_t result_to_state_ms = (result_ms > 0 && now_ms >= result_ms) ? (now_ms - result_ms) : -1;
     if (queue_to_state_ms >= HA_SVC_LATENCY_WARN_MS || send_to_state_ms >= HA_SVC_LATENCY_WARN_MS) {
         ESP_LOGW(TAG_HA_CLIENT,
-            "svc[%u] slow state_changed %s.%s entity=%s queue->state=%" PRId64 " ms send->state=%" PRId64
-            " ms result_seen=%d result_ok=%d result->state=%" PRId64 " ms",
-            (unsigned)id,
-            (domain[0] != '\0') ? domain : "?",
-            (service[0] != '\0') ? service : "?",
-            entity_id,
-            queue_to_state_ms, send_to_state_ms,
-            result_seen ? 1 : 0,
-            result_success ? 1 : 0,
-            result_to_state_ms);
+                 "svc[%u] slow state_changed %s.%s entity=%s queue->state=%" PRId64 " ms send->state=%" PRId64
+                 " ms result_seen=%d result_ok=%d result->state=%" PRId64 " ms",
+                 (unsigned) id, (domain[0] != '\0') ? domain : "?", (service[0] != '\0') ? service : "?", entity_id, queue_to_state_ms,
+                 send_to_state_ms, result_seen ? 1 : 0, result_success ? 1 : 0, result_to_state_ms);
     } else if (queue_to_state_ms >= HA_SVC_LATENCY_INFO_MS || send_to_state_ms >= HA_SVC_LATENCY_INFO_MS) {
         ESP_LOGI(TAG_HA_CLIENT,
-            "svc[%u] state_changed %s.%s entity=%s queue->state=%" PRId64 " ms send->state=%" PRId64
-            " ms result_seen=%d result_ok=%d result->state=%" PRId64 " ms",
-            (unsigned)id,
-            (domain[0] != '\0') ? domain : "?",
-            (service[0] != '\0') ? service : "?",
-            entity_id,
-            queue_to_state_ms, send_to_state_ms,
-            result_seen ? 1 : 0,
-            result_success ? 1 : 0,
-            result_to_state_ms);
+                 "svc[%u] state_changed %s.%s entity=%s queue->state=%" PRId64 " ms send->state=%" PRId64
+                 " ms result_seen=%d result_ok=%d result->state=%" PRId64 " ms",
+                 (unsigned) id, (domain[0] != '\0') ? domain : "?", (service[0] != '\0') ? service : "?", entity_id, queue_to_state_ms,
+                 send_to_state_ms, result_seen ? 1 : 0, result_success ? 1 : 0, result_to_state_ms);
     } else {
         ESP_LOGD(TAG_HA_CLIENT,
-            "svc[%u] state_changed %s.%s entity=%s queue->state=%" PRId64 " ms send->state=%" PRId64
-            " ms result_seen=%d result_ok=%d result->state=%" PRId64 " ms",
-            (unsigned)id,
-            (domain[0] != '\0') ? domain : "?",
-            (service[0] != '\0') ? service : "?",
-            entity_id,
-            queue_to_state_ms, send_to_state_ms,
-            result_seen ? 1 : 0,
-            result_success ? 1 : 0,
-            result_to_state_ms);
+                 "svc[%u] state_changed %s.%s entity=%s queue->state=%" PRId64 " ms send->state=%" PRId64
+                 " ms result_seen=%d result_ok=%d result->state=%" PRId64 " ms",
+                 (unsigned) id, (domain[0] != '\0') ? domain : "?", (service[0] != '\0') ? service : "?", entity_id, queue_to_state_ms,
+                 send_to_state_ms, result_seen ? 1 : 0, result_success ? 1 : 0, result_to_state_ms);
     }
 }
 
-static bool ha_client_parse_ws_endpoint(const char *ws_url, bool *secure, char *host, size_t host_size, int *port)
-{
+static bool ha_client_parse_ws_endpoint(const char *ws_url, bool *secure, char *host, size_t host_size, int *port) {
     if (ws_url == NULL || secure == NULL || host == NULL || host_size == 0 || port == NULL) {
         return false;
     }
@@ -2505,7 +2354,7 @@ static bool ha_client_parse_ws_endpoint(const char *ws_url, bool *secure, char *
     }
 
     const char *path = strchr(p, '/');
-    size_t authority_len = (path != NULL) ? (size_t)(path - p) : strlen(p);
+    size_t authority_len = (path != NULL) ? (size_t) (path - p) : strlen(p);
     if (authority_len == 0) {
         return false;
     }
@@ -2519,7 +2368,7 @@ static bool ha_client_parse_ws_endpoint(const char *ws_url, bool *secure, char *
 
     size_t host_len = authority_len;
     if (last_colon != NULL) {
-        host_len = (size_t)(last_colon - p);
+        host_len = (size_t) (last_colon - p);
         const char *port_str = last_colon + 1;
         if (port_str < (p + authority_len)) {
             int parsed_port = atoi(port_str);
@@ -2538,8 +2387,7 @@ static bool ha_client_parse_ws_endpoint(const char *ws_url, bool *secure, char *
     return true;
 }
 
-static bool ha_client_resolve_ipv4_with_cache(const char *host, char *ip_out, size_t ip_out_size)
-{
+static bool ha_client_resolve_ipv4_with_cache(const char *host, char *ip_out, size_t ip_out_size) {
     if (host == NULL || host[0] == '\0' || ip_out == NULL || ip_out_size == 0) {
         return false;
     }
@@ -2560,8 +2408,8 @@ static bool ha_client_resolve_ipv4_with_cache(const char *host, char *ip_out, si
 
     char ws_host[128] = {0};
     char ws_ip[64] = {0};
-    if (ha_ws_get_cached_resolved_ipv4(ws_host, sizeof(ws_host), ws_ip, sizeof(ws_ip)) &&
-        ws_host[0] != '\0' && ws_ip[0] != '\0' && strncmp(ws_host, host, sizeof(ws_host)) == 0) {
+    if (ha_ws_get_cached_resolved_ipv4(ws_host, sizeof(ws_host), ws_ip, sizeof(ws_ip)) && ws_host[0] != '\0' && ws_ip[0] != '\0' &&
+        strncmp(ws_host, host, sizeof(ws_host)) == 0) {
         safe_copy_cstr(ip_out, ip_out_size, ws_ip);
         safe_copy_cstr(s_client.http_resolved_host, sizeof(s_client.http_resolved_host), host);
         safe_copy_cstr(s_client.http_resolved_ip, sizeof(s_client.http_resolved_ip), ws_ip);
@@ -2574,9 +2422,8 @@ static bool ha_client_resolve_ipv4_with_cache(const char *host, char *ip_out, si
     hints.ai_socktype = SOCK_STREAM;
 
     int rc = getaddrinfo(host, NULL, &hints, &result);
-    if (rc == 0 && result != NULL && result->ai_family == AF_INET &&
-        result->ai_addrlen >= sizeof(struct sockaddr_in)) {
-        struct sockaddr_in *sa = (struct sockaddr_in *)result->ai_addr;
+    if (rc == 0 && result != NULL && result->ai_family == AF_INET && result->ai_addrlen >= sizeof(struct sockaddr_in)) {
+        struct sockaddr_in *sa = (struct sockaddr_in *) result->ai_addr;
         char ip_resolved[64] = {0};
         if (inet_ntop(AF_INET, &sa->sin_addr, ip_resolved, sizeof(ip_resolved)) != NULL) {
             safe_copy_cstr(ip_out, ip_out_size, ip_resolved);
@@ -2593,11 +2440,11 @@ static bool ha_client_resolve_ipv4_with_cache(const char *host, char *ip_out, si
     return false;
 }
 
-static bool ha_client_build_http_request_context(const char *ws_url, char *out_base_url, size_t out_base_url_size,
-    char *out_host_header, size_t out_host_header_size, char *out_cert_common_name, size_t out_cert_common_name_size)
-{
-    if (ws_url == NULL || out_base_url == NULL || out_base_url_size == 0 || out_host_header == NULL ||
-        out_host_header_size == 0 || out_cert_common_name == NULL || out_cert_common_name_size == 0) {
+static bool ha_client_build_http_request_context(const char *ws_url, char *out_base_url, size_t out_base_url_size, char *out_host_header,
+                                                 size_t out_host_header_size, char *out_cert_common_name,
+                                                 size_t out_cert_common_name_size) {
+    if (ws_url == NULL || out_base_url == NULL || out_base_url_size == 0 || out_host_header == NULL || out_host_header_size == 0 ||
+        out_cert_common_name == NULL || out_cert_common_name_size == 0) {
         return false;
     }
 
@@ -2614,7 +2461,7 @@ static bool ha_client_build_http_request_context(const char *ws_url, char *out_b
 
     const char *scheme = secure ? "https" : "http";
     int base_written = snprintf(out_base_url, out_base_url_size, "%s://%s:%d", scheme, connect_host, port);
-    if (base_written <= 0 || (size_t)base_written >= out_base_url_size) {
+    if (base_written <= 0 || (size_t) base_written >= out_base_url_size) {
         return false;
     }
 
@@ -2623,7 +2470,7 @@ static bool ha_client_build_http_request_context(const char *ws_url, char *out_b
 
     if (has_resolved_ip) {
         int host_written = snprintf(out_host_header, out_host_header_size, "%s:%d", host, port);
-        if (host_written <= 0 || (size_t)host_written >= out_host_header_size) {
+        if (host_written <= 0 || (size_t) host_written >= out_host_header_size) {
             return false;
         }
         if (secure) {
@@ -2634,18 +2481,15 @@ static bool ha_client_build_http_request_context(const char *ws_url, char *out_b
     return true;
 }
 
-static void ha_client_reset_http_client(void)
-{
+static void ha_client_reset_http_client(void) {
     ha_http_session_reset(&s_client.http, "reset");
 }
 
-static esp_err_t ha_client_ensure_http_client(const char *base_url, const char *cert_common_name)
-{
+static esp_err_t ha_client_ensure_http_client(const char *base_url, const char *cert_common_name) {
     return ha_http_session_ensure(&s_client.http, base_url, cert_common_name);
 }
 
-static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16_t page_size, uint32_t generation)
-{
+static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16_t page_size, uint32_t generation) {
     char domain[APP_HA_DISCOVERY_DOMAIN_MAX_LEN] = {0};
     char search[APP_HA_DISCOVERY_SEARCH_MAX_LEN] = {0};
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -2672,95 +2516,98 @@ static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16
     char host_header[192] = {0};
     char cert_common_name[128] = {0};
     esp_err_t err = ESP_OK;
-    if (!ha_client_build_http_request_context(s_client.ws_url, base_url, sizeof(base_url), host_header,
-            sizeof(host_header), cert_common_name, sizeof(cert_common_name))) {
+    if (!ha_client_build_http_request_context(s_client.ws_url, base_url, sizeof(base_url), host_header, sizeof(host_header),
+                                              cert_common_name, sizeof(cert_common_name))) {
         err = ESP_ERR_HTTP_CONNECT;
         goto fail;
     }
 
     char url[384] = {0};
     int url_len = snprintf(url, sizeof(url), "%s/api/template", base_url);
-    if (url_len <= 0 || (size_t)url_len >= sizeof(url)) {
+    if (url_len <= 0 || (size_t) url_len >= sizeof(url)) {
         err = ESP_ERR_INVALID_SIZE;
         goto fail;
     }
 
-    ESP_LOGI(TAG_HA_CLIENT,
-        "Requesting HA entity discovery page via template: domain=%s search=\"%s\" offset=%u limit=%u",
-        domain, search, (unsigned)offset, (unsigned)page_size);
+    ESP_LOGI(TAG_HA_CLIENT, "Requesting HA entity discovery page via template: domain=%s search=\"%s\" offset=%u limit=%u", domain, search,
+             (unsigned) offset, (unsigned) page_size);
 
     err = ha_client_ensure_http_client(base_url, cert_common_name);
-    if (err != ESP_OK) goto fail;
+    if (err != ESP_OK)
+        goto fail;
     ha_discovery_request_t request = {
-        .client = s_client.http.handle, .url = url, .token = s_client.access_token,
-        .host = host_header, .domain = domain, .search = search, .offset = offset,
-        .page_size = page_size, .open = ha_client_http_open_budgeted, .auth_status = ha_client_auth_status,
+        .client = s_client.http.handle,
+        .url = url,
+        .token = s_client.access_token,
+        .host = host_header,
+        .domain = domain,
+        .search = search,
+        .offset = offset,
+        .page_size = page_size,
+        .open = ha_client_http_open_budgeted,
+        .auth_status = ha_client_auth_status,
     };
     cJSON *root = NULL;
     err = ha_discovery_request_page(&request, &root);
     if (err != ESP_OK) {
-        if (err != ESP_ERR_TIMEOUT) ha_client_reset_http_client();
+        if (err != ESP_ERR_TIMEOUT)
+            ha_client_reset_http_client();
         goto fail;
     }
 
     cJSON *total_item = cJSON_GetObjectItemCaseSensitive(root, "total");
     cJSON *items = cJSON_GetObjectItemCaseSensitive(root, "items");
-    uint16_t total = (uint16_t)(json_util_number_u32(total_item) > UINT16_MAX ? UINT16_MAX : json_util_number_u32(total_item));
-    uint16_t page_count = cJSON_IsArray(items) ? (uint16_t)cJSON_GetArraySize(items) : 0;
+    uint16_t total = (uint16_t) (json_util_number_u32(total_item) > UINT16_MAX ? UINT16_MAX : json_util_number_u32(total_item));
+    uint16_t page_count = cJSON_IsArray(items) ? (uint16_t) cJSON_GetArraySize(items) : 0;
 
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     ha_client_discovery_expire_locked(ha_client_now_ms());
-    if (!s_client.light_discovery_inflight ||
-        !ha_discovery_matches(&s_client.discovery_guard, generation) ||
+    if (!s_client.light_discovery_inflight || !ha_discovery_matches(&s_client.discovery_guard, generation) ||
         s_client.light_discovery_phase != HA_LIGHT_DISCOVERY_PHASE_TEMPLATE ||
         strncmp(s_client.light_discovery_domain, domain, sizeof(s_client.light_discovery_domain)) != 0 ||
         strncmp(s_client.light_discovery_search, search, sizeof(s_client.light_discovery_search)) != 0) {
         xSemaphoreGive(s_client.mutex);
         cJSON_Delete(root);
-        ESP_LOGI(TAG_HA_CLIENT, "Entity discovery page ignored after cancel: domain=%s offset=%u",
-            domain, (unsigned)offset);
+        ESP_LOGI(TAG_HA_CLIENT, "Entity discovery page ignored after cancel: domain=%s offset=%u", domain, (unsigned) offset);
         return ESP_OK;
     }
     if (offset == 0) {
         ha_client_light_discovery_reset_pending_locked();
     }
     cJSON *entry = NULL;
-    cJSON_ArrayForEach(entry, items)
-    {
+    cJSON_ArrayForEach(entry, items) {
         if (!cJSON_IsObject(entry)) {
             continue;
         }
         ha_light_discovery_pending_item_t item = {0};
-        if (!ha_client_json_string_value(entry, "id", item.id, sizeof(item.id)) ||
-            !ha_discovery_entity_matches(item.id, domain)) {
+        if (!ha_client_json_string_value(entry, "id", item.id, sizeof(item.id)) || !ha_discovery_entity_matches(item.id, domain)) {
             continue;
         }
         if (!ha_client_json_string_value(entry, "name", item.name, sizeof(item.name))) {
             safe_copy_cstr(item.name, sizeof(item.name), item.id);
         }
         item.name_from_template = true;
-        (void)ha_client_json_string_value(entry, "room", item.room, sizeof(item.room));
-        (void)ha_client_json_string_value(entry, "icon", item.icon, sizeof(item.icon));
-        (void)ha_client_json_string_value(entry, "dc", item.device_class, sizeof(item.device_class));
-        (void)ha_client_json_string_value(entry, "u", item.unit, sizeof(item.unit));
-        (void)ha_client_json_string_value(entry, "sc", item.state_class, sizeof(item.state_class));
+        (void) ha_client_json_string_value(entry, "room", item.room, sizeof(item.room));
+        (void) ha_client_json_string_value(entry, "icon", item.icon, sizeof(item.icon));
+        (void) ha_client_json_string_value(entry, "dc", item.device_class, sizeof(item.device_class));
+        (void) ha_client_json_string_value(entry, "u", item.unit, sizeof(item.unit));
+        (void) ha_client_json_string_value(entry, "sc", item.state_class, sizeof(item.state_class));
         ha_entity_search_parse(entry, &item.search);
         item.has_price_series = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "ps"));
         item.has_solar_forecast = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "sf"));
-        (void)ha_client_json_string_value(entry, "fl", item.floor, sizeof(item.floor));
+        (void) ha_client_json_string_value(entry, "fl", item.floor, sizeof(item.floor));
         ha_client_light_discovery_add_pending_locked(&item);
     }
 
     if (total == 0) {
-        total = (uint16_t)(offset + page_count);
+        total = (uint16_t) (offset + page_count);
     }
-    uint16_t next_offset = (uint16_t)(offset + page_count);
+    uint16_t next_offset = (uint16_t) (offset + page_count);
     int64_t complete_ms = ha_client_now_ms();
     s_client.light_discovery_template_total = total;
     s_client.discovery_guard.progress_ms = complete_ms;
     s_client.discovery_guard.reason = HA_DISCOVERY_WAIT_NONE;
-    if (page_count == 0 || page_count < page_size || next_offset >= total ||
-        next_offset >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
+    if (page_count == 0 || page_count < page_size || next_offset >= total || next_offset >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
         if (total > APP_HA_LIGHT_DISCOVERY_MAX_ITEMS || next_offset >= APP_HA_LIGHT_DISCOVERY_MAX_ITEMS) {
             s_client.light_discovery_pending_truncated = true;
         }
@@ -2776,14 +2623,13 @@ static esp_err_t ha_client_light_discovery_template_step(uint16_t offset, uint16
     xSemaphoreGive(s_client.mutex);
     cJSON_Delete(root);
 
-    ESP_LOGI(TAG_HA_CLIENT, "Entity discovery page: domain=%s offset=%u count=%u total=%u",
-        domain, (unsigned)offset, (unsigned)page_count, (unsigned)total);
+    ESP_LOGI(TAG_HA_CLIENT, "Entity discovery page: domain=%s offset=%u count=%u total=%u", domain, (unsigned) offset,
+             (unsigned) page_count, (unsigned) total);
     return ESP_OK;
 
 fail:
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    if (s_client.light_discovery_inflight &&
-        ha_discovery_matches(&s_client.discovery_guard, generation) &&
+    if (s_client.light_discovery_inflight && ha_discovery_matches(&s_client.discovery_guard, generation) &&
         s_client.light_discovery_phase == HA_LIGHT_DISCOVERY_PHASE_TEMPLATE &&
         strncmp(s_client.light_discovery_domain, domain, sizeof(s_client.light_discovery_domain)) == 0 &&
         strncmp(s_client.light_discovery_search, search, sizeof(s_client.light_discovery_search)) == 0) {
@@ -2791,8 +2637,8 @@ fail:
         if (err == ESP_ERR_INVALID_SIZE && s_client.discovery_page_size > 1) {
             s_client.discovery_page_size = ha_discovery_smaller_page(s_client.discovery_page_size);
         } else if (err == ESP_ERR_INVALID_SIZE || ha_auth_state_template_disabled()) {
-            ha_discovery_fail(&s_client.discovery_guard, ha_auth_state_template_disabled()
-                ? HA_DISCOVERY_WAIT_PERMISSION : HA_DISCOVERY_WAIT_RESPONSE);
+            ha_discovery_fail(&s_client.discovery_guard,
+                              ha_auth_state_template_disabled() ? HA_DISCOVERY_WAIT_PERMISSION : HA_DISCOVERY_WAIT_RESPONSE);
             ha_client_discovery_stop_work_locked();
         }
         if (s_client.discovery_guard.active) {
@@ -2807,14 +2653,11 @@ fail:
     return err;
 }
 
-static void ha_client_layout_entity_overflow_log(size_t capacity, const char *entity_id)
-{
-    ESP_LOGW(TAG_HA_CLIENT, "Entity budget full (%u): dropping %s from live subscription",
-             (unsigned)capacity, entity_id);
+static void ha_client_layout_entity_overflow_log(size_t capacity, const char *entity_id) {
+    ESP_LOGW(TAG_HA_CLIENT, "Entity budget full (%u): dropping %s from live subscription", (unsigned) capacity, entity_id);
 }
 
-static size_t ha_client_collect_layout_entity_ids(char *entity_ids, size_t max_count, bool *out_need_weather_forecast)
-{
+static size_t ha_client_collect_layout_entity_ids(char *entity_ids, size_t max_count, bool *out_need_weather_forecast) {
     if (entity_ids == NULL || max_count == 0) {
         if (out_need_weather_forecast != NULL) {
             *out_need_weather_forecast = false;
@@ -2842,16 +2685,14 @@ static size_t ha_client_collect_layout_entity_ids(char *entity_ids, size_t max_c
      * stack alongside the WS handling frames. */
     runtime_settings_t *settings = calloc(1, sizeof(*settings));
     if (settings != NULL) {
-        if (runtime_settings_load(settings) == ESP_OK &&
-            settings->topbar_weather_enabled &&
+        if (runtime_settings_load(settings) == ESP_OK && settings->topbar_weather_enabled &&
             settings->topbar_weather_entity_id[0] != '\0') {
             ha_layout_entities_add(&set, settings->topbar_weather_entity_id);
         }
         if (settings->topbar_stock_entity_id[0] != '\0') {
             ha_layout_entities_add(&set, settings->topbar_stock_entity_id);
         }
-        if (strcmp(settings->hardware_saver_mode, "weather") == 0 &&
-            settings->hardware_saver_weather_entity_id[0] != '\0') {
+        if (strcmp(settings->hardware_saver_mode, "weather") == 0 && settings->hardware_saver_weather_entity_id[0] != '\0') {
             ha_layout_entities_add(&set, settings->hardware_saver_weather_entity_id);
         }
         free(settings);
@@ -2863,8 +2704,7 @@ static size_t ha_client_collect_layout_entity_ids(char *entity_ids, size_t max_c
     return set.count;
 }
 
-static bool ha_client_layout_needs_ha_energy(void)
-{
+static bool ha_client_layout_needs_ha_energy(void) {
     cJSON *root = layout_store_load_parsed();
     if (root == NULL) {
         return false;
@@ -2875,9 +2715,7 @@ static bool ha_client_layout_needs_ha_energy(void)
     return needs_ha_energy;
 }
 
-static bool ha_client_capture_layout_snapshot(
-    uint32_t *out_signature, uint16_t *out_count, bool *out_need_weather_forecast)
-{
+static bool ha_client_capture_layout_snapshot(uint32_t *out_signature, uint16_t *out_count, bool *out_need_weather_forecast) {
     if (out_signature == NULL || out_count == NULL || out_need_weather_forecast == NULL) {
         return false;
     }
@@ -2886,7 +2724,7 @@ static bool ha_client_capture_layout_snapshot(
     *out_count = 0;
     *out_need_weather_forecast = false;
 
-    size_t max_entities = (size_t)HA_LAYOUT_ENTITY_MAX;
+    size_t max_entities = (size_t) HA_LAYOUT_ENTITY_MAX;
     char *entity_ids = calloc(max_entities, APP_MAX_ENTITY_ID_LEN);
     if (entity_ids == NULL) {
         return false;
@@ -2899,13 +2737,12 @@ static bool ha_client_capture_layout_snapshot(
     free(entity_ids);
 
     *out_signature = signature;
-    *out_count = (entity_count > UINT16_MAX) ? UINT16_MAX : (uint16_t)entity_count;
+    *out_count = (entity_count > UINT16_MAX) ? UINT16_MAX : (uint16_t) entity_count;
     *out_need_weather_forecast = need_weather_forecast;
     return true;
 }
 
-static void ha_client_refresh_layout_capabilities(void)
-{
+static void ha_client_refresh_layout_capabilities(void) {
     uint32_t signature = 0;
     uint16_t entity_count = 0;
     bool need_weather_forecast = false;
@@ -2924,16 +2761,13 @@ static void ha_client_refresh_layout_capabilities(void)
         s_client.layout_entity_count = entity_count;
         xSemaphoreGive(s_client.mutex);
         if (changed) {
-            ESP_LOGI(TAG_HA_CLIENT, "Layout capability: weather forecast %s (%s)",
-                need_weather_forecast ? "needed" : "not needed",
-                rest_enabled ? "REST fallback enabled" : "WS-only mode");
+            ESP_LOGI(TAG_HA_CLIENT, "Layout capability: weather forecast %s (%s)", need_weather_forecast ? "needed" : "not needed",
+                     rest_enabled ? "REST fallback enabled" : "WS-only mode");
         }
     }
 }
 
-static esp_err_t ha_client_fetch_state_http(
-    const char *entity_id, bool allow_weather_forecast_rest, bool allow_when_rest_disabled)
-{
+static esp_err_t ha_client_fetch_state_http(const char *entity_id, bool allow_weather_forecast_rest, bool allow_when_rest_disabled) {
     if (entity_id == NULL || entity_id[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
@@ -2945,15 +2779,15 @@ static esp_err_t ha_client_fetch_state_http(
     char base_url[256] = {0};
     char host_header[192] = {0};
     char cert_common_name[128] = {0};
-    if (!ha_client_build_http_request_context(s_client.ws_url, base_url, sizeof(base_url), host_header,
-            sizeof(host_header), cert_common_name, sizeof(cert_common_name))) {
+    if (!ha_client_build_http_request_context(s_client.ws_url, base_url, sizeof(base_url), host_header, sizeof(host_header),
+                                              cert_common_name, sizeof(cert_common_name))) {
         ESP_LOGW(TAG_HA_CLIENT, "Failed to build HA HTTP request context");
         return ESP_ERR_HTTP_CONNECT;
     }
 
     char url[384] = {0};
     int url_len = snprintf(url, sizeof(url), "%s/api/states/%s", base_url, entity_id);
-    if (url_len <= 0 || (size_t)url_len >= sizeof(url)) {
+    if (url_len <= 0 || (size_t) url_len >= sizeof(url)) {
         return ESP_ERR_INVALID_SIZE;
     }
 
@@ -2984,7 +2818,7 @@ static esp_err_t ha_client_fetch_state_http(
     int64_t content_length = esp_http_client_fetch_headers(s_client.http.handle);
     size_t payload_cap = 8192;
     if (content_length > 0 && content_length < 32768) {
-        payload_cap = (size_t)content_length + 1U;
+        payload_cap = (size_t) content_length + 1U;
     }
     char *payload = calloc(payload_cap, sizeof(char));
     if (payload == NULL) {
@@ -2993,9 +2827,8 @@ static esp_err_t ha_client_fetch_state_http(
     }
 
     int total_read = 0;
-    while (total_read < (int)payload_cap - 1) {
-        int read =
-            esp_http_client_read(s_client.http.handle, payload + total_read, (int)payload_cap - 1 - total_read);
+    while (total_read < (int) payload_cap - 1) {
+        int read = esp_http_client_read(s_client.http.handle, payload + total_read, (int) payload_cap - 1 - total_read);
         if (read < 0) {
             err = ESP_FAIL;
             break;
@@ -3046,8 +2879,7 @@ static esp_err_t ha_client_fetch_state_http(
             cJSON *forecast_daily = cJSON_GetObjectItemCaseSensitive(attrs, "forecast_daily");
             if (!cJSON_IsArray(forecast) && !cJSON_IsArray(forecast_daily)) {
                 cJSON *service_forecast = NULL;
-                esp_err_t forecast_err =
-                    ha_client_fetch_weather_daily_forecast_http(base_url, host_header, entity_id, &service_forecast);
+                esp_err_t forecast_err = ha_client_fetch_weather_daily_forecast_http(base_url, host_header, entity_id, &service_forecast);
                 if (forecast_err == ESP_OK && cJSON_IsArray(service_forecast)) {
                     cJSON_AddItemToObject(attrs, "forecast", service_forecast);
                 } else if (service_forecast != NULL) {
@@ -3057,7 +2889,7 @@ static esp_err_t ha_client_fetch_state_http(
         }
     }
 
-    (void)ha_client_import_state_object(state_obj);
+    (void) ha_client_import_state_object(state_obj);
     cJSON_Delete(state_obj);
     int64_t t_total_ms = ha_client_now_ms() - t_start_ms;
     if (t_total_ms >= HA_SVC_LATENCY_WARN_MS) {
@@ -3068,14 +2900,13 @@ static esp_err_t ha_client_fetch_state_http(
     return ESP_OK;
 }
 
-static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io_index, uint32_t *out_count,
-    uint32_t *io_imported, bool *out_done, bool allow_http_when_rest_disabled)
-{
+static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io_index, uint32_t *out_count, uint32_t *io_imported,
+                                                   bool *out_done, bool allow_http_when_rest_disabled) {
     if (io_index == NULL || out_count == NULL || out_done == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    size_t max_entities = (size_t)HA_LAYOUT_ENTITY_MAX;
+    size_t max_entities = (size_t) HA_LAYOUT_ENTITY_MAX;
     char *entity_ids = calloc(max_entities, APP_MAX_ENTITY_ID_LEN);
     if (entity_ids == NULL) {
         return ESP_ERR_NO_MEM;
@@ -3088,14 +2919,14 @@ static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io
         s_client.layout_needs_weather_forecast = need_weather_forecast;
         xSemaphoreGive(s_client.mutex);
     }
-    *out_count = (uint32_t)entity_count;
+    *out_count = (uint32_t) entity_count;
     if (entity_count == 0) {
         *out_done = true;
         free(entity_ids);
         return ESP_OK;
     }
     if (!is_initial && *io_index >= entity_count) {
-        *io_index = (uint32_t)(*io_index % entity_count);
+        *io_index = (uint32_t) (*io_index % entity_count);
     }
     if (*io_index >= entity_count) {
         *out_done = true;
@@ -3103,7 +2934,7 @@ static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io
         return ESP_OK;
     }
 
-    const char *entity_id = entity_ids + ((size_t)(*io_index) * APP_MAX_ENTITY_ID_LEN);
+    const char *entity_id = entity_ids + ((size_t) (*io_index) * APP_MAX_ENTITY_ID_LEN);
     esp_err_t err = ha_client_fetch_state_http(entity_id, need_weather_forecast, allow_http_when_rest_disabled);
     if (err == ESP_OK) {
         if (io_imported != NULL) {
@@ -3111,8 +2942,8 @@ static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io
         }
         ha_client_publish_event(EV_HA_STATE_CHANGED, entity_id);
     } else {
-        ESP_LOGW(TAG_HA_CLIENT, "%s layout state sync failed for '%s': %s", is_initial ? "Initial" : "Periodic",
-            entity_id, esp_err_to_name(err));
+        ESP_LOGW(TAG_HA_CLIENT, "%s layout state sync failed for '%s': %s", is_initial ? "Initial" : "Periodic", entity_id,
+                 esp_err_to_name(err));
     }
 
     (*io_index)++;
@@ -3121,18 +2952,17 @@ static esp_err_t ha_client_sync_layout_entity_step(bool is_initial, uint32_t *io
     return err;
 }
 
-static uint32_t ha_client_next_message_id(void)
-{
+static uint32_t ha_client_next_message_id(void) {
     uint32_t id;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     id = ++s_client.next_message_id;
-    if (id == 0U) id = s_client.next_message_id = 1U; /* after 2^32 messages; 0 means "no id" everywhere */
+    if (id == 0U)
+        id = s_client.next_message_id = 1U; /* after 2^32 messages; 0 means "no id" everywhere */
     xSemaphoreGive(s_client.mutex);
     return id;
 }
 
-static void ha_client_mark_ws_priority_boost(int64_t now_ms)
-{
+static void ha_client_mark_ws_priority_boost(int64_t now_ms) {
     if (s_client.mutex == NULL) {
         return;
     }
@@ -3156,7 +2986,7 @@ static void ha_client_mark_ws_priority_boost(int64_t now_ms)
  * tiny on purpose — the only current consumer is the todo list widget and
  * it never has more than one request in flight per widget.
  * ------------------------------------------------------------------------ */
-#define HA_CLIENT_PENDING_RESPONSE_MAX 4
+#define HA_CLIENT_PENDING_RESPONSE_MAX        4
 #define HA_CLIENT_PENDING_RESPONSE_TIMEOUT_MS 15000
 
 typedef struct {
@@ -3168,9 +2998,7 @@ typedef struct {
 
 static ha_client_pending_response_slot_t s_pending_responses[HA_CLIENT_PENDING_RESPONSE_MAX];
 
-static bool ha_client_pending_response_register_locked(
-    uint32_t msg_id, ha_client_response_cb_t cb, void *user, int64_t now_ms)
-{
+static bool ha_client_pending_response_register_locked(uint32_t msg_id, ha_client_response_cb_t cb, void *user, int64_t now_ms) {
     if (msg_id == 0U || cb == NULL) {
         return false;
     }
@@ -3201,9 +3029,7 @@ static bool ha_client_pending_response_register_locked(
     return false;
 }
 
-static bool ha_client_pending_response_take_locked(
-    uint32_t msg_id, ha_client_response_cb_t *out_cb, void **out_user)
-{
+static bool ha_client_pending_response_take_locked(uint32_t msg_id, ha_client_response_cb_t *out_cb, void **out_user) {
     if (msg_id == 0U) {
         return false;
     }
@@ -3226,8 +3052,7 @@ static bool ha_client_pending_response_take_locked(
     return false;
 }
 
-static void ha_client_pending_response_expire_all(bool invoke_callbacks)
-{
+static void ha_client_pending_response_expire_all(bool invoke_callbacks) {
     ha_client_response_cb_t cbs[HA_CLIENT_PENDING_RESPONSE_MAX] = {0};
     void *users[HA_CLIENT_PENDING_RESPONSE_MAX] = {0};
     size_t fired = 0;
@@ -3254,8 +3079,7 @@ static void ha_client_pending_response_expire_all(bool invoke_callbacks)
     }
 }
 
-static esp_err_t ha_client_send_json_impl(cJSON *obj, bool retry)
-{
+static esp_err_t ha_client_send_json_impl(cJSON *obj, bool retry) {
     char *payload = cJSON_PrintUnformatted(obj);
     if (payload == NULL) {
         return ESP_ERR_NO_MEM;
@@ -3269,13 +3093,11 @@ static esp_err_t ha_client_send_json_impl(cJSON *obj, bool retry)
     return err;
 }
 
-static esp_err_t ha_client_send_json(cJSON *obj)
-{
+static esp_err_t ha_client_send_json(cJSON *obj) {
     return ha_client_send_json_impl(obj, true);
 }
 
-static void ha_client_publish_event(app_event_type_t type, const char *entity_id)
-{
+static void ha_client_publish_event(app_event_type_t type, const char *entity_id) {
     static uint32_t dropped_count = 0;
     static int64_t last_drop_log_ms = 0;
 
@@ -3298,18 +3120,17 @@ static void ha_client_publish_event(app_event_type_t type, const char *entity_id
     QueueHandle_t q = app_events_get_queue();
     UBaseType_t depth = (q != NULL) ? uxQueueMessagesWaiting(q) : 0;
     ESP_LOGW(TAG_HA_CLIENT,
-        "App event queue saturated: dropped=%u type=%d entity=%s depth=%u/%u",
-        (unsigned)dropped_count,
-        (int)type,
-        (entity_id != NULL && entity_id[0] != '\0') ? entity_id : "-",
-        (unsigned)depth,
-        (unsigned)APP_EVENT_QUEUE_LENGTH);
+             "App event queue saturated: dropped=%u type=%d entity=%s depth=%u/%u",
+             (unsigned) dropped_count,
+             (int) type,
+             (entity_id != NULL && entity_id[0] != '\0') ? entity_id : "-",
+             (unsigned) depth,
+             (unsigned) APP_EVENT_QUEUE_LENGTH);
     dropped_count = 0;
     last_drop_log_ms = now_ms;
 }
 
-static esp_err_t ha_client_send_auth(void)
-{
+static esp_err_t ha_client_send_auth(void) {
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         return ESP_ERR_NO_MEM;
@@ -3324,8 +3145,7 @@ static esp_err_t ha_client_send_auth(void)
     return err;
 }
 
-static esp_err_t ha_client_send_get_states(void)
-{
+static esp_err_t ha_client_send_get_states(void) {
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         return ESP_ERR_NO_MEM;
@@ -3335,7 +3155,7 @@ static esp_err_t ha_client_send_get_states(void)
     s_client.get_states_req_id = req_id;
     xSemaphoreGive(s_client.mutex);
 
-    cJSON_AddNumberToObject(root, "id", (double)req_id);
+    cJSON_AddNumberToObject(root, "id", (double) req_id);
     cJSON_AddStringToObject(root, "type", "get_states");
     esp_err_t err = ha_client_send_json(root);
     if (err != ESP_OK) {
@@ -3345,22 +3165,19 @@ static esp_err_t ha_client_send_get_states(void)
     return err;
 }
 
-static void ha_client_energy_clear_refs_locked(void)
-{
+static void ha_client_energy_clear_refs_locked(void) {
     memset(s_client.energy_stat_refs, 0, sizeof(s_client.energy_stat_refs));
     s_client.energy_stat_ref_count = 0;
 }
 
-size_t ha_client_energy_source_ids(ha_energy_resource_t resource, char ids[][APP_MAX_ENTITY_ID_LEN], size_t max_ids)
-{
+size_t ha_client_energy_source_ids(ha_energy_resource_t resource, char ids[][APP_MAX_ENTITY_ID_LEN], size_t max_ids) {
     /* the public resources follow the order of ha_energy_stat_kind_t */
-    _Static_assert((int)HA_ENERGY_RES_GRID_IMPORT == (int)HA_ENERGY_STAT_GRID_FROM &&
-                       (int)HA_ENERGY_RES_GRID_EXPORT == (int)HA_ENERGY_STAT_GRID_TO &&
-                       (int)HA_ENERGY_RES_SOLAR == (int)HA_ENERGY_STAT_SOLAR &&
-                       (int)HA_ENERGY_RES_BATTERY_DISCHARGE == (int)HA_ENERGY_STAT_BATTERY_FROM &&
-                       (int)HA_ENERGY_RES_BATTERY_CHARGE == (int)HA_ENERGY_STAT_BATTERY_TO &&
-                       (int)HA_ENERGY_RES_GAS == (int)HA_ENERGY_STAT_GAS &&
-                       (int)HA_ENERGY_RES_WATER == (int)HA_ENERGY_STAT_WATER,
+    _Static_assert((int) HA_ENERGY_RES_GRID_IMPORT == (int) HA_ENERGY_STAT_GRID_FROM &&
+                       (int) HA_ENERGY_RES_GRID_EXPORT == (int) HA_ENERGY_STAT_GRID_TO &&
+                       (int) HA_ENERGY_RES_SOLAR == (int) HA_ENERGY_STAT_SOLAR &&
+                       (int) HA_ENERGY_RES_BATTERY_DISCHARGE == (int) HA_ENERGY_STAT_BATTERY_FROM &&
+                       (int) HA_ENERGY_RES_BATTERY_CHARGE == (int) HA_ENERGY_STAT_BATTERY_TO &&
+                       (int) HA_ENERGY_RES_GAS == (int) HA_ENERGY_STAT_GAS && (int) HA_ENERGY_RES_WATER == (int) HA_ENERGY_STAT_WATER,
                    "ha_energy_resource_t must match ha_energy_stat_kind_t");
     if (ids == NULL || max_ids == 0 || s_client.mutex == NULL) {
         return 0;
@@ -3369,7 +3186,7 @@ size_t ha_client_energy_source_ids(ha_energy_resource_t resource, char ids[][APP
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     for (uint8_t i = 0; i < s_client.energy_stat_ref_count && n < max_ids; i++) {
         const ha_energy_stat_ref_t *ref = &s_client.energy_stat_refs[i];
-        if ((int)ref->kind == (int)resource && ref->id[0] != '\0') {
+        if ((int) ref->kind == (int) resource && ref->id[0] != '\0') {
             safe_copy_cstr(ids[n++], APP_MAX_ENTITY_ID_LEN, ref->id);
         }
     }
@@ -3377,10 +3194,8 @@ size_t ha_client_energy_source_ids(ha_energy_resource_t resource, char ids[][APP
     return n;
 }
 
-static void ha_client_energy_parse_prefs_locked(cJSON *result)
-{
-    s_client.energy_stat_ref_count =
-        (uint8_t)ha_energy_prefs_parse(result, s_client.energy_stat_refs, HA_ENERGY_STAT_REF_MAX);
+static void ha_client_energy_parse_prefs_locked(cJSON *result) {
+    s_client.energy_stat_ref_count = (uint8_t) ha_energy_prefs_parse(result, s_client.energy_stat_refs, HA_ENERGY_STAT_REF_MAX);
 
     /* Trace the parsed refs so we can diagnose mismatched stat IDs (e.g. if
      * the user renamed a sensor in HA after configuring the energy page). */
@@ -3388,20 +3203,33 @@ static void ha_client_energy_parse_prefs_locked(cJSON *result)
         const ha_energy_stat_ref_t *ref = &s_client.energy_stat_refs[i];
         const char *kind = "?";
         switch (ref->kind) {
-        case HA_ENERGY_STAT_GRID_FROM:    kind = "grid_from"; break;
-        case HA_ENERGY_STAT_GRID_TO:      kind = "grid_to"; break;
-        case HA_ENERGY_STAT_SOLAR:        kind = "solar"; break;
-        case HA_ENERGY_STAT_BATTERY_FROM: kind = "battery_from"; break;
-        case HA_ENERGY_STAT_BATTERY_TO:   kind = "battery_to"; break;
-        case HA_ENERGY_STAT_GAS:          kind = "gas"; break;
-        case HA_ENERGY_STAT_WATER:        kind = "water"; break;
+            case HA_ENERGY_STAT_GRID_FROM:
+                kind = "grid_from";
+                break;
+            case HA_ENERGY_STAT_GRID_TO:
+                kind = "grid_to";
+                break;
+            case HA_ENERGY_STAT_SOLAR:
+                kind = "solar";
+                break;
+            case HA_ENERGY_STAT_BATTERY_FROM:
+                kind = "battery_from";
+                break;
+            case HA_ENERGY_STAT_BATTERY_TO:
+                kind = "battery_to";
+                break;
+            case HA_ENERGY_STAT_GAS:
+                kind = "gas";
+                break;
+            case HA_ENERGY_STAT_WATER:
+                kind = "water";
+                break;
         }
-        ESP_LOGI(TAG_HA_CLIENT, "  energy stat[%u] %s = %s", (unsigned)i, kind, ref->id);
+        ESP_LOGI(TAG_HA_CLIENT, "  energy stat[%u] %s = %s", (unsigned) i, kind, ref->id);
     }
 }
 
-static bool ha_client_format_energy_period_iso(char *start_buf, size_t start_size, char *end_buf, size_t end_size)
-{
+static bool ha_client_format_energy_period_iso(char *start_buf, size_t start_size, char *end_buf, size_t end_size) {
     if (start_buf == NULL || start_size == 0 || end_buf == NULL || end_size == 0) {
         return false;
     }
@@ -3437,15 +3265,14 @@ static bool ha_client_format_energy_period_iso(char *start_buf, size_t start_siz
            strftime(end_buf, end_size, "%Y-%m-%dT%H:%M:%SZ", &utc_end) > 0;
 }
 
-static esp_err_t ha_client_send_energy_prefs_ws(uint32_t *out_req_id)
-{
+static esp_err_t ha_client_send_energy_prefs_ws(uint32_t *out_req_id) {
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         return ESP_ERR_NO_MEM;
     }
 
     uint32_t req_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(root, "id", (double)req_id);
+    cJSON_AddNumberToObject(root, "id", (double) req_id);
     cJSON_AddStringToObject(root, "type", "energy/get_prefs");
     esp_err_t err = ha_client_send_json(root);
     cJSON_Delete(root);
@@ -3468,8 +3295,7 @@ static esp_err_t ha_client_send_energy_prefs_ws(uint32_t *out_req_id)
  * room to breathe while cutting ~2.4 s off a typical 4-batch sync. */
 #define HA_ENERGY_STATS_BATCH_DELAY_MS 400U
 
-static esp_err_t ha_client_send_energy_stats_ws(uint32_t *out_req_id)
-{
+static esp_err_t ha_client_send_energy_stats_ws(uint32_t *out_req_id) {
     ha_energy_stat_ref_t refs[HA_ENERGY_STAT_REF_MAX] = {0};
     uint8_t ref_count = 0;
     uint8_t batch_offset = 0;
@@ -3509,7 +3335,7 @@ static esp_err_t ha_client_send_energy_stats_ws(uint32_t *out_req_id)
     }
 
     uint32_t req_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(root, "id", (double)req_id);
+    cJSON_AddNumberToObject(root, "id", (double) req_id);
     cJSON_AddStringToObject(root, "type", "recorder/statistics_during_period");
     cJSON_AddStringToObject(root, "start_time", start_time);
     cJSON_AddStringToObject(root, "end_time", end_time);
@@ -3550,25 +3376,22 @@ static esp_err_t ha_client_send_energy_stats_ws(uint32_t *out_req_id)
     return err;
 }
 
-static float ha_client_energy_sum_change(cJSON *series)
-{
+static float ha_client_energy_sum_change(cJSON *series) {
     if (!cJSON_IsArray(series)) {
         return 0.0f;
     }
     double total = 0.0;
     cJSON *point = NULL;
-    cJSON_ArrayForEach(point, series)
-    {
+    cJSON_ArrayForEach(point, series) {
         cJSON *change = cJSON_IsObject(point) ? cJSON_GetObjectItemCaseSensitive(point, "change") : NULL;
         if (cJSON_IsNumber(change)) {
             total += change->valuedouble;
         }
     }
-    return (float)total;
+    return (float) total;
 }
 
-static void ha_client_energy_handle_stats_result(cJSON *result, bool is_final_batch)
-{
+static void ha_client_energy_handle_stats_result(cJSON *result, bool is_final_batch) {
     ha_energy_stat_ref_t refs[HA_ENERGY_STAT_REF_MAX] = {0};
     uint8_t ref_count = 0;
     uint8_t batch_offset = 0;
@@ -3590,42 +3413,42 @@ static void ha_client_energy_handle_stats_result(cJSON *result, bool is_final_ba
         cJSON *series = cJSON_IsObject(result) ? cJSON_GetObjectItemCaseSensitive(result, refs[i].id) : NULL;
         float value = ha_client_energy_sum_change(series);
         switch (refs[i].kind) {
-        case HA_ENERGY_STAT_GRID_FROM:
-            s_client.energy_staging.has_grid = true;
-            s_client.energy_staging.from_grid_kwh += value;
-            break;
-        case HA_ENERGY_STAT_GRID_TO:
-            s_client.energy_staging.has_grid = true;
-            s_client.energy_staging.to_grid_kwh += value;
-            break;
-        case HA_ENERGY_STAT_SOLAR:
-            s_client.energy_staging.has_solar = true;
-            s_client.energy_staging.solar_kwh += value;
-            break;
-        case HA_ENERGY_STAT_BATTERY_FROM:
-            s_client.energy_staging.has_battery = true;
-            s_client.energy_staging.from_battery_kwh += value;
-            break;
-        case HA_ENERGY_STAT_BATTERY_TO:
-            s_client.energy_staging.has_battery = true;
-            s_client.energy_staging.to_battery_kwh += value;
-            break;
-        case HA_ENERGY_STAT_GAS:
-            s_client.energy_staging.has_gas = true;
-            s_client.energy_staging.gas_value += value;
-            if (s_client.energy_staging.gas_unit[0] == '\0') {
-                safe_copy_cstr(s_client.energy_staging.gas_unit, sizeof(s_client.energy_staging.gas_unit), refs[i].unit);
-            }
-            break;
-        case HA_ENERGY_STAT_WATER:
-            s_client.energy_staging.has_water = true;
-            s_client.energy_staging.water_value += value;
-            if (s_client.energy_staging.water_unit[0] == '\0') {
-                safe_copy_cstr(s_client.energy_staging.water_unit, sizeof(s_client.energy_staging.water_unit), refs[i].unit);
-            }
-            break;
-        default:
-            break;
+            case HA_ENERGY_STAT_GRID_FROM:
+                s_client.energy_staging.has_grid = true;
+                s_client.energy_staging.from_grid_kwh += value;
+                break;
+            case HA_ENERGY_STAT_GRID_TO:
+                s_client.energy_staging.has_grid = true;
+                s_client.energy_staging.to_grid_kwh += value;
+                break;
+            case HA_ENERGY_STAT_SOLAR:
+                s_client.energy_staging.has_solar = true;
+                s_client.energy_staging.solar_kwh += value;
+                break;
+            case HA_ENERGY_STAT_BATTERY_FROM:
+                s_client.energy_staging.has_battery = true;
+                s_client.energy_staging.from_battery_kwh += value;
+                break;
+            case HA_ENERGY_STAT_BATTERY_TO:
+                s_client.energy_staging.has_battery = true;
+                s_client.energy_staging.to_battery_kwh += value;
+                break;
+            case HA_ENERGY_STAT_GAS:
+                s_client.energy_staging.has_gas = true;
+                s_client.energy_staging.gas_value += value;
+                if (s_client.energy_staging.gas_unit[0] == '\0') {
+                    safe_copy_cstr(s_client.energy_staging.gas_unit, sizeof(s_client.energy_staging.gas_unit), refs[i].unit);
+                }
+                break;
+            case HA_ENERGY_STAT_WATER:
+                s_client.energy_staging.has_water = true;
+                s_client.energy_staging.water_value += value;
+                if (s_client.energy_staging.water_unit[0] == '\0') {
+                    safe_copy_cstr(s_client.energy_staging.water_unit, sizeof(s_client.energy_staging.water_unit), refs[i].unit);
+                }
+                break;
+            default:
+                break;
         }
     }
 
@@ -3638,24 +3461,22 @@ static void ha_client_energy_handle_stats_result(cJSON *result, bool is_final_ba
     }
 }
 
-static const char *ha_client_light_discovery_ws_type(ha_light_discovery_phase_t phase)
-{
+static const char *ha_client_light_discovery_ws_type(ha_light_discovery_phase_t phase) {
     switch (phase) {
-    case HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY:
-        return "config/entity_registry/list_for_display";
-    case HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL:
-        return "config/entity_registry/list";
-    case HA_LIGHT_DISCOVERY_PHASE_AREAS:
-        return "config/area_registry/list";
-    case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
-        return "config/device_registry/list";
-    default:
-        return NULL;
+        case HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY:
+            return "config/entity_registry/list_for_display";
+        case HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL:
+            return "config/entity_registry/list";
+        case HA_LIGHT_DISCOVERY_PHASE_AREAS:
+            return "config/area_registry/list";
+        case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
+            return "config/device_registry/list";
+        default:
+            return NULL;
     }
 }
 
-static esp_err_t ha_client_send_light_discovery_request(ha_light_discovery_phase_t phase)
-{
+static esp_err_t ha_client_send_light_discovery_request(ha_light_discovery_phase_t phase) {
     const char *type = ha_client_light_discovery_ws_type(phase);
     if (type == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -3667,7 +3488,7 @@ static esp_err_t ha_client_send_light_discovery_request(ha_light_discovery_phase
     }
 
     uint32_t req_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(root, "id", (double)req_id);
+    cJSON_AddNumberToObject(root, "id", (double) req_id);
     cJSON_AddStringToObject(root, "type", type);
 
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -3688,14 +3509,13 @@ static esp_err_t ha_client_send_light_discovery_request(ha_light_discovery_phase
             s_client.light_discovery_req_id = 0;
         }
         xSemaphoreGive(s_client.mutex);
-        ESP_LOGW(TAG_HA_CLIENT, "Failed to request light discovery phase %s: %s",
-            ha_client_light_discovery_phase_name(phase), esp_err_to_name(err));
+        ESP_LOGW(TAG_HA_CLIENT, "Failed to request light discovery phase %s: %s", ha_client_light_discovery_phase_name(phase),
+                 esp_err_to_name(err));
     }
     return err;
 }
 
-static esp_err_t ha_client_send_weather_daily_forecast_ws(const char *entity_id, uint32_t *out_req_id)
-{
+static esp_err_t ha_client_send_weather_daily_forecast_ws(const char *entity_id, uint32_t *out_req_id) {
     if (entity_id == NULL || entity_id[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
@@ -3715,7 +3535,7 @@ static esp_err_t ha_client_send_weather_daily_forecast_ws(const char *entity_id,
     }
 
     uint32_t req_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(root, "id", (double)req_id);
+    cJSON_AddNumberToObject(root, "id", (double) req_id);
     cJSON_AddStringToObject(root, "type", "call_service");
     cJSON_AddStringToObject(root, "domain", "weather");
     cJSON_AddStringToObject(root, "service", "get_forecasts");
@@ -3728,8 +3548,7 @@ static esp_err_t ha_client_send_weather_daily_forecast_ws(const char *entity_id,
     ESP_LOGI(TAG_HA_CLIENT, "Requesting WS weather forecast for %s", entity_id);
     esp_err_t err = ha_client_send_json(root);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG_HA_CLIENT, "Failed to request weather forecast via WS for '%s': %s",
-            entity_id, esp_err_to_name(err));
+        ESP_LOGW(TAG_HA_CLIENT, "Failed to request weather forecast via WS for '%s': %s", entity_id, esp_err_to_name(err));
     } else if (out_req_id != NULL) {
         *out_req_id = req_id;
     }
@@ -3737,8 +3556,7 @@ static esp_err_t ha_client_send_weather_daily_forecast_ws(const char *entity_id,
     return err;
 }
 
-static esp_err_t ha_client_send_subscribe_single_entity(const char *entity_id, uint32_t *out_req_id)
-{
+static esp_err_t ha_client_send_subscribe_single_entity(const char *entity_id, uint32_t *out_req_id) {
     if (entity_id == NULL || entity_id[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
@@ -3752,7 +3570,7 @@ static esp_err_t ha_client_send_subscribe_single_entity(const char *entity_id, u
     }
 
     uint32_t req_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(root, "id", (double)req_id);
+    cJSON_AddNumberToObject(root, "id", (double) req_id);
     cJSON_AddStringToObject(root, "type", "subscribe_entities");
 
     cJSON *id_item = cJSON_CreateString(entity_id);
@@ -3771,9 +3589,8 @@ static esp_err_t ha_client_send_subscribe_single_entity(const char *entity_id, u
     return err;
 }
 
-static esp_err_t ha_client_send_subscribe_layout_state_trigger(void)
-{
-    size_t max_entities = (size_t)HA_LAYOUT_ENTITY_MAX;
+static esp_err_t ha_client_send_subscribe_layout_state_trigger(void) {
+    size_t max_entities = (size_t) HA_LAYOUT_ENTITY_MAX;
     char *entity_ids = calloc(max_entities, APP_MAX_ENTITY_ID_LEN);
     if (entity_ids == NULL) {
         return ESP_ERR_NO_MEM;
@@ -3810,15 +3627,13 @@ static esp_err_t ha_client_send_subscribe_layout_state_trigger(void)
         s_client.next_entities_subscribe_unix_ms = 0;
         ha_client_clear_entities_sub_buffers();
         xSemaphoreGive(s_client.mutex);
-        ESP_LOGW(TAG_HA_CLIENT, "No eligible entities for trigger subscription (skipped=%u)",
-            (unsigned)skipped_count);
+        ESP_LOGW(TAG_HA_CLIENT, "No eligible entities for trigger subscription (skipped=%u)", (unsigned) skipped_count);
         free(entity_ids);
         return ESP_OK;
     }
     if (eligible_count > HA_TRIGGER_SUBSCRIBE_MAX_ENTITIES) {
-        ESP_LOGW(TAG_HA_CLIENT,
-            "Layout has %u eligible trigger entities; limit is %u. Falling back to global state_changed",
-            (unsigned)eligible_count, (unsigned)HA_TRIGGER_SUBSCRIBE_MAX_ENTITIES);
+        ESP_LOGW(TAG_HA_CLIENT, "Layout has %u eligible trigger entities; limit is %u. Falling back to global state_changed",
+                 (unsigned) eligible_count, (unsigned) HA_TRIGGER_SUBSCRIBE_MAX_ENTITIES);
         free(entity_ids);
         return ESP_ERR_INVALID_SIZE;
     }
@@ -3833,7 +3648,7 @@ static esp_err_t ha_client_send_subscribe_layout_state_trigger(void)
     }
 
     uint32_t req_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(root, "id", (double)req_id);
+    cJSON_AddNumberToObject(root, "id", (double) req_id);
     cJSON_AddStringToObject(root, "type", "subscribe_trigger");
 
     for (size_t i = 0; i < entity_count; i++) {
@@ -3867,27 +3682,25 @@ static esp_err_t ha_client_send_subscribe_layout_state_trigger(void)
     s_client.sub_state_via_entities = false;
     s_client.entities_sub_req_id = 0;
     xSemaphoreGive(s_client.mutex);
-    ESP_LOGI(TAG_HA_CLIENT, "Subscribed to layout state changes via trigger (%u entities, skipped=%u)",
-        (unsigned)eligible_count, (unsigned)skipped_count);
+    ESP_LOGI(TAG_HA_CLIENT, "Subscribed to layout state changes via trigger (%u entities, skipped=%u)", (unsigned) eligible_count,
+             (unsigned) skipped_count);
     return ESP_OK;
 }
 
-static esp_err_t ha_client_send_subscribe_state_changed(void)
-{
+static esp_err_t ha_client_send_subscribe_state_changed(void) {
     if (HA_USE_TRIGGER_SUBSCRIPTION) {
         esp_err_t trigger_err = ha_client_send_subscribe_layout_state_trigger();
         if (trigger_err == ESP_OK) {
             return ESP_OK;
         }
-        ESP_LOGW(TAG_HA_CLIENT, "Trigger subscribe failed (%s), falling back to global state_changed",
-            esp_err_to_name(trigger_err));
+        ESP_LOGW(TAG_HA_CLIENT, "Trigger subscribe failed (%s), falling back to global state_changed", esp_err_to_name(trigger_err));
     }
 
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    cJSON_AddNumberToObject(root, "id", (double)ha_client_next_message_id());
+    cJSON_AddNumberToObject(root, "id", (double) ha_client_next_message_id());
     cJSON_AddStringToObject(root, "type", "subscribe_events");
     cJSON_AddStringToObject(root, "event_type", "state_changed");
     esp_err_t err = ha_client_send_json(root);
@@ -3912,14 +3725,13 @@ static esp_err_t ha_client_send_subscribe_state_changed(void)
     return err;
 }
 
-static esp_err_t ha_client_send_ping(uint32_t *out_ping_id)
-{
+static esp_err_t ha_client_send_ping(uint32_t *out_ping_id) {
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         return ESP_ERR_NO_MEM;
     }
     uint32_t ping_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(root, "id", (double)ping_id);
+    cJSON_AddNumberToObject(root, "id", (double) ping_id);
     cJSON_AddStringToObject(root, "type", "ping");
     esp_err_t err = ha_client_send_json(root);
     cJSON_Delete(root);
@@ -3929,13 +3741,12 @@ static esp_err_t ha_client_send_ping(uint32_t *out_ping_id)
     return err;
 }
 
-static esp_err_t ha_client_send_pong(uint32_t pong_id)
-{
+static esp_err_t ha_client_send_pong(uint32_t pong_id) {
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    cJSON_AddNumberToObject(root, "id", (double)pong_id);
+    cJSON_AddNumberToObject(root, "id", (double) pong_id);
     cJSON_AddStringToObject(root, "type", "pong");
     esp_err_t err = ha_client_send_json(root);
     cJSON_Delete(root);
@@ -3944,8 +3755,7 @@ static esp_err_t ha_client_send_pong(uint32_t pong_id)
 
 static double s_import_last_changed_s = 0.0; /* set by the WS import around ha_client_import_state_object */
 
-static bool ha_client_import_state_object(cJSON *state_obj)
-{
+static bool ha_client_import_state_object(cJSON *state_obj) {
     if (!cJSON_IsObject(state_obj)) {
         return false;
     }
@@ -3954,8 +3764,7 @@ static bool ha_client_import_state_object(cJSON *state_obj)
     cJSON *state = cJSON_GetObjectItemCaseSensitive(state_obj, "state");
     cJSON *attributes = cJSON_GetObjectItemCaseSensitive(state_obj, "attributes");
 
-    if (!cJSON_IsString(entity_id) || entity_id->valuestring == NULL || !cJSON_IsString(state) ||
-        state->valuestring == NULL) {
+    if (!cJSON_IsString(entity_id) || entity_id->valuestring == NULL || !cJSON_IsString(state) || state->valuestring == NULL) {
         return false;
     }
 
@@ -3963,7 +3772,7 @@ static bool ha_client_import_state_object(cJSON *state_obj)
     snprintf(model_state.entity_id, sizeof(model_state.entity_id), "%s", entity_id->valuestring);
     snprintf(model_state.state, sizeof(model_state.state), "%s", state->valuestring);
     model_state.last_changed_unix_ms = esp_timer_get_time() / 1000;
-    model_state.ha_changed_s = (int64_t)s_import_last_changed_s;
+    model_state.ha_changed_s = (int64_t) s_import_last_changed_s;
     bool weather_missing_forecast = false;
     bool is_media_player = ha_client_entity_is_media_player(model_state.entity_id);
     ha_state_t previous_compact_state = {0};
@@ -3975,17 +3784,16 @@ static bool ha_client_import_state_object(cJSON *state_obj)
     if (cJSON_IsObject(attributes)) {
         bool serialized = false;
         if (ha_client_entity_is_weather(model_state.entity_id)) {
-            serialized = ha_client_serialize_weather_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_weather_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             bool weather_has_forecast = serialized && ha_client_weather_attrs_has_forecast_json(model_state.attributes_json);
             if (serialized && !weather_has_forecast) {
                 ha_state_t previous_weather_state = {0};
                 if (ha_model_get_state(model_state.entity_id, &previous_weather_state)) {
-                    cJSON *previous_forecast =
-                        ha_client_extract_compact_forecast_from_attrs_json(previous_weather_state.attributes_json);
+                    cJSON *previous_forecast = ha_client_extract_compact_forecast_from_attrs_json(previous_weather_state.attributes_json);
                     if (previous_forecast != NULL) {
-                        if (!ha_client_append_compact_forecast_to_attrs_json(
-                                model_state.attributes_json, sizeof(model_state.attributes_json), previous_forecast)) {
+                        if (!ha_client_append_compact_forecast_to_attrs_json(model_state.attributes_json,
+                                                                             sizeof(model_state.attributes_json), previous_forecast)) {
                             ESP_LOGW(TAG_HA_CLIENT, "Failed to preserve previous forecast for %s", model_state.entity_id);
                         }
                     }
@@ -3996,15 +3804,15 @@ static bool ha_client_import_state_object(cJSON *state_obj)
                 weather_missing_forecast = true;
             }
         } else if (ha_client_entity_is_sonos_favorites_sensor(model_state.entity_id)) {
-            serialized = ha_client_serialize_sonos_favorites_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized = ha_client_serialize_sonos_favorites_attrs_compact(attributes, model_state.attributes_json,
+                                                                           sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
             }
         } else if (ha_client_entity_is_light(model_state.entity_id)) {
-            serialized = ha_client_serialize_light_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_light_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
@@ -4014,50 +3822,50 @@ static bool ha_client_import_state_object(cJSON *state_obj)
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
             serialized = true;
         } else if (ha_client_entity_is_climate(model_state.entity_id)) {
-            serialized = ha_client_serialize_climate_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_climate_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
             }
         } else if (ha_client_entity_is_media_player(model_state.entity_id)) {
-            serialized = ha_client_serialize_media_player_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized = ha_client_serialize_media_player_attrs_compact(attributes, model_state.attributes_json,
+                                                                        sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
             }
         } else if (ha_client_entity_is_image(model_state.entity_id)) {
-            serialized = ha_client_serialize_image_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_image_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
             }
         } else if (ha_client_entity_is_cover(model_state.entity_id)) {
-            serialized = ha_client_serialize_cover_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_cover_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
             }
         } else if (ha_client_entity_is_fan(model_state.entity_id)) {
-            serialized = ha_client_serialize_fan_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_fan_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
             }
         } else if (ha_client_entity_is_alarm(model_state.entity_id)) {
-            serialized = ha_client_serialize_alarm_attrs_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_alarm_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
             }
         } else if (ha_client_attrs_is_weather_report(attributes)) {
-            serialized = ha_client_serialize_weather_report_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_weather_report_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "{}");
                 serialized = true;
@@ -4065,29 +3873,27 @@ static bool ha_client_import_state_object(cJSON *state_obj)
         } else if (ha_client_attrs_is_price_series(attributes)) {
             /* An electricity price list (EPEX Spot, Day Ahead Optimizer, ...) is far beyond the attribute buffer: keep it as a
              * regular grid, or, when it cannot be kept exactly, only the generic metadata and no list (never a cut one). */
-            serialized = ha_client_serialize_price_series_compact(
-                attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+            serialized =
+                ha_client_serialize_price_series_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
             if (!serialized) {
                 ESP_LOGW(TAG_HA_CLIENT, "price list of %s is not representable, dropping it", model_state.entity_id);
-                ha_attrs_build_generic_overflow_fallback(
-                    attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+                ha_attrs_build_generic_overflow_fallback(attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
                 serialized = true;
             }
         }
 
-        if (!serialized && (strncmp(model_state.entity_id, "select.", 7) == 0 ||
-                            strncmp(model_state.entity_id, "number.", 7) == 0)) {
-            (void)ha_evcc_control_attrs(attributes, strncmp(model_state.entity_id, "number.", 7) == 0,
-                model_state.attributes_json, sizeof(model_state.attributes_json));
+        if (!serialized && (strncmp(model_state.entity_id, "select.", 7) == 0 || strncmp(model_state.entity_id, "number.", 7) == 0)) {
+            (void) ha_evcc_control_attrs(attributes, strncmp(model_state.entity_id, "number.", 7) == 0, model_state.attributes_json,
+                                         sizeof(model_state.attributes_json));
             serialized = true;
         }
         if (!serialized) {
             char *attr_json = cJSON_PrintUnformatted(attributes);
             if (attr_json != NULL) {
                 int written = snprintf(model_state.attributes_json, sizeof(model_state.attributes_json), "%s", attr_json);
-                if (written >= (int)sizeof(model_state.attributes_json)) {
+                if (written >= (int) sizeof(model_state.attributes_json)) {
                     ESP_LOGW(TAG_HA_CLIENT, "attributes_json too large for %s (%d > %u bytes), using the generic fallback",
-                        model_state.entity_id, written, (unsigned)(sizeof(model_state.attributes_json) - 1U));
+                             model_state.entity_id, written, (unsigned) (sizeof(model_state.attributes_json) - 1U));
                     /* The snprintf() above already left an invalid, truncated JSON string in the
                      * buffer -- silently unparseable by every reader's cJSON_Parse(). Replace it with
                      * a small but always-valid object holding the handful of fields a generic
@@ -4095,8 +3901,8 @@ static bool ha_client_import_state_object(cJSON *state_obj)
                      * sensor keeps its ids, interval and positions instead (long fund names push it over the limit). */
                     if (!parqet_attrs_is_portfolio(attributes) ||
                         !parqet_attrs_compact(attributes, model_state.attributes_json, sizeof(model_state.attributes_json))) {
-                        ha_attrs_build_generic_overflow_fallback(
-                            attributes, model_state.attributes_json, sizeof(model_state.attributes_json));
+                        ha_attrs_build_generic_overflow_fallback(attributes, model_state.attributes_json,
+                                                                 sizeof(model_state.attributes_json));
                     }
                 }
                 cJSON_free(attr_json);
@@ -4110,8 +3916,7 @@ static bool ha_client_import_state_object(cJSON *state_obj)
     if (is_media_player && has_previous_compact_state) {
         media_player_compact_changed =
             (strncmp(previous_compact_state.state, model_state.state, sizeof(model_state.state)) != 0) ||
-            (strncmp(previous_compact_state.attributes_json, model_state.attributes_json,
-                sizeof(model_state.attributes_json)) != 0);
+            (strncmp(previous_compact_state.attributes_json, model_state.attributes_json, sizeof(model_state.attributes_json)) != 0);
         if (!media_player_compact_changed) {
             model_state.last_changed_unix_ms = previous_compact_state.last_changed_unix_ms;
         }
@@ -4144,8 +3949,7 @@ static bool ha_client_import_state_object(cJSON *state_obj)
             if (delay_ms < 0) {
                 delay_ms = 0;
             }
-            ESP_LOGI(TAG_HA_CLIENT, "Queued missing weather forecast retry for %s in %" PRId64 " ms",
-                model_state.entity_id, delay_ms);
+            ESP_LOGI(TAG_HA_CLIENT, "Queued missing weather forecast retry for %s in %" PRId64 " ms", model_state.entity_id, delay_ms);
         } else {
             ESP_LOGD(TAG_HA_CLIENT, "Weather forecast retry deferred for %s", model_state.entity_id);
         }
@@ -4156,7 +3960,7 @@ static bool ha_client_import_state_object(cJSON *state_obj)
     safe_copy_cstr(entity.name, sizeof(entity.name), model_state.entity_id);
     const char *dot = strchr(model_state.entity_id, '.');
     if (dot != NULL) {
-        size_t domain_len = (size_t)(dot - model_state.entity_id);
+        size_t domain_len = (size_t) (dot - model_state.entity_id);
         if (domain_len >= sizeof(entity.domain)) {
             domain_len = sizeof(entity.domain) - 1U;
         }
@@ -4173,7 +3977,8 @@ static bool ha_client_import_state_object(cJSON *state_obj)
         const char *state_class = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(attributes, "state_class"));
         safe_copy_cstr(entity.state_class, sizeof(entity.state_class), state_class);
         entity.has_price_series = strncmp(model_state.attributes_json, "{\"pf\":", 6) == 0;
-        entity.has_solar_forecast = cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(attributes, "detailedForecast")) || cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(attributes, "fc_kw"));
+        entity.has_solar_forecast = cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(attributes, "detailedForecast")) ||
+                                    cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(attributes, "fc_kw"));
         cJSON *icon = cJSON_GetObjectItemCaseSensitive(attributes, "icon");
         cJSON *supported_features = cJSON_GetObjectItemCaseSensitive(attributes, "supported_features");
         if (cJSON_IsString(friendly_name) && friendly_name->valuestring != NULL) {
@@ -4201,9 +4006,7 @@ static bool ha_client_import_state_object(cJSON *state_obj)
     return (!is_media_player) || media_player_compact_changed || !has_previous_compact_state;
 }
 
-static bool ha_client_import_ws_entity_state_lc(const char *entity_id, const char *state_value, cJSON *attrs_obj,
-    double last_changed_s)
-{
+static bool ha_client_import_ws_entity_state_lc(const char *entity_id, const char *state_value, cJSON *attrs_obj, double last_changed_s) {
     if (entity_id == NULL || entity_id[0] == '\0' || state_value == NULL) {
         return false;
     }
@@ -4233,13 +4036,11 @@ static bool ha_client_import_ws_entity_state_lc(const char *entity_id, const cha
     return changed;
 }
 
-static bool ha_client_import_ws_entity_state(const char *entity_id, const char *state_value, cJSON *attrs_obj)
-{
+static bool ha_client_import_ws_entity_state(const char *entity_id, const char *state_value, cJSON *attrs_obj) {
     return ha_client_import_ws_entity_state_lc(entity_id, state_value, attrs_obj, 0.0);
 }
 
-static bool ha_client_entities_sub_req_known_locked(uint32_t req_id)
-{
+static bool ha_client_entities_sub_req_known_locked(uint32_t req_id) {
     if (req_id == 0U || s_client.entities_sub_req_ids == NULL) {
         return false;
     }
@@ -4251,8 +4052,7 @@ static bool ha_client_entities_sub_req_known_locked(uint32_t req_id)
     return false;
 }
 
-static void ha_client_mark_entities_seen(const char *entity_id)
-{
+static void ha_client_mark_entities_seen(const char *entity_id) {
     if (entity_id == NULL || entity_id[0] == '\0' || s_client.mutex == NULL) {
         return;
     }
@@ -4289,27 +4089,23 @@ static void ha_client_mark_entities_seen(const char *entity_id)
     xSemaphoreGive(s_client.mutex);
 }
 
-static uint32_t ha_client_import_ws_entities_added(cJSON *added_map)
-{
+static uint32_t ha_client_import_ws_entities_added(cJSON *added_map) {
     if (!cJSON_IsObject(added_map)) {
         return 0;
     }
 
     uint32_t imported = 0;
     cJSON *entry = NULL;
-    cJSON_ArrayForEach(entry, added_map)
-    {
+    cJSON_ArrayForEach(entry, added_map) {
         if (entry->string == NULL || !cJSON_IsObject(entry)) {
             continue;
         }
         cJSON *state_item = cJSON_GetObjectItemCaseSensitive(entry, "s");
         cJSON *attrs_item = cJSON_GetObjectItemCaseSensitive(entry, "a");
-        const char *state_value = cJSON_IsString(state_item) && state_item->valuestring != NULL
-            ? state_item->valuestring
-            : "unknown";
+        const char *state_value = cJSON_IsString(state_item) && state_item->valuestring != NULL ? state_item->valuestring : "unknown";
         cJSON *lc_item = cJSON_GetObjectItemCaseSensitive(entry, "lc");
         bool state_changed = ha_client_import_ws_entity_state_lc(entry->string, state_value, attrs_item,
-            cJSON_IsNumber(lc_item) ? lc_item->valuedouble : 0.0);
+                                                                 cJSON_IsNumber(lc_item) ? lc_item->valuedouble : 0.0);
         ha_client_mark_entities_seen(entry->string);
         if (!state_changed) {
             continue;
@@ -4321,14 +4117,12 @@ static uint32_t ha_client_import_ws_entities_added(cJSON *added_map)
     return imported;
 }
 
-static void ha_client_apply_ws_attr_plus(cJSON *attrs_obj, cJSON *plus_attrs)
-{
+static void ha_client_apply_ws_attr_plus(cJSON *attrs_obj, cJSON *plus_attrs) {
     if (!cJSON_IsObject(attrs_obj) || !cJSON_IsObject(plus_attrs)) {
         return;
     }
     cJSON *item = NULL;
-    cJSON_ArrayForEach(item, plus_attrs)
-    {
+    cJSON_ArrayForEach(item, plus_attrs) {
         if (item->string == NULL) {
             continue;
         }
@@ -4337,8 +4131,7 @@ static void ha_client_apply_ws_attr_plus(cJSON *attrs_obj, cJSON *plus_attrs)
     }
 }
 
-static void ha_client_apply_ws_attr_minus(cJSON *attrs_obj, cJSON *minus_obj)
-{
+static void ha_client_apply_ws_attr_minus(cJSON *attrs_obj, cJSON *minus_obj) {
     if (!cJSON_IsObject(attrs_obj) || !cJSON_IsObject(minus_obj)) {
         return;
     }
@@ -4347,29 +4140,25 @@ static void ha_client_apply_ws_attr_minus(cJSON *attrs_obj, cJSON *minus_obj)
         return;
     }
     cJSON *key = NULL;
-    cJSON_ArrayForEach(key, minus_attrs)
-    {
+    cJSON_ArrayForEach(key, minus_attrs) {
         if (cJSON_IsString(key) && key->valuestring != NULL) {
             cJSON_DeleteItemFromObjectCaseSensitive(attrs_obj, key->valuestring);
         }
     }
 }
 
-static uint32_t ha_client_import_ws_entities_changed(cJSON *changed_map)
-{
+static uint32_t ha_client_import_ws_entities_changed(cJSON *changed_map) {
     if (!cJSON_IsObject(changed_map)) {
         return 0;
     }
 
     uint32_t updated = 0;
     cJSON *entry = NULL;
-    cJSON_ArrayForEach(entry, changed_map)
-    {
+    cJSON_ArrayForEach(entry, changed_map) {
         if (entry->string == NULL || !cJSON_IsObject(entry)) {
             continue;
         }
-        if (ha_client_entity_is_media_player(entry->string) &&
-            ha_client_ws_media_player_change_can_skip(entry)) {
+        if (ha_client_entity_is_media_player(entry->string) && ha_client_ws_media_player_change_can_skip(entry)) {
             ha_client_mark_entities_seen(entry->string);
             continue;
         }
@@ -4406,7 +4195,7 @@ static uint32_t ha_client_import_ws_entities_changed(cJSON *changed_map)
         cJSON *minus_obj = cJSON_GetObjectItemCaseSensitive(entry, "-");
         ha_client_apply_ws_attr_minus(attrs_obj, minus_obj);
 
-        double changed_s = has_prev ? (double)prev.ha_changed_s : 0.0;
+        double changed_s = has_prev ? (double) prev.ha_changed_s : 0.0;
         if (cJSON_IsObject(plus_obj)) {
             cJSON *plus_lc = cJSON_GetObjectItemCaseSensitive(plus_obj, "lc");
             if (cJSON_IsNumber(plus_lc)) {
@@ -4426,16 +4215,14 @@ static uint32_t ha_client_import_ws_entities_changed(cJSON *changed_map)
     return updated;
 }
 
-static uint32_t ha_client_import_ws_entities_removed(cJSON *removed_list)
-{
+static uint32_t ha_client_import_ws_entities_removed(cJSON *removed_list) {
     if (!cJSON_IsArray(removed_list)) {
         return 0;
     }
 
     uint32_t removed = 0;
     cJSON *entity_id = NULL;
-    cJSON_ArrayForEach(entity_id, removed_list)
-    {
+    cJSON_ArrayForEach(entity_id, removed_list) {
         if (!cJSON_IsString(entity_id) || entity_id->valuestring == NULL) {
             continue;
         }
@@ -4456,8 +4243,7 @@ static uint32_t ha_client_import_ws_entities_removed(cJSON *removed_list)
     return removed;
 }
 
-static esp_err_t ha_client_send_room_registry_requests(void)
-{
+static esp_err_t ha_client_send_room_registry_requests(void) {
     static const char *const types[2] = {"config/area_registry/list", "config/floor_registry/list"};
     uint32_t req_ids[2] = {ha_client_next_message_id(), ha_client_next_message_id()};
     /* Both requests count as in flight before the first is sent, so the areas-only API never
@@ -4472,7 +4258,7 @@ static esp_err_t ha_client_send_room_registry_requests(void)
         cJSON *root = cJSON_CreateObject();
         esp_err_t err = ESP_ERR_NO_MEM;
         if (root != NULL) {
-            cJSON_AddNumberToObject(root, "id", (double)req_ids[i]);
+            cJSON_AddNumberToObject(root, "id", (double) req_ids[i]);
             cJSON_AddStringToObject(root, "type", types[i]);
             err = ha_client_send_json(root);
             cJSON_Delete(root);
@@ -4487,22 +4273,20 @@ static esp_err_t ha_client_send_room_registry_requests(void)
     return ESP_OK;
 }
 
-static void ha_client_precision_changed(const char *entity_id)
-{
+static void ha_client_precision_changed(const char *entity_id) {
     ha_client_publish_event(EV_HA_STATE_CHANGED, entity_id);
 }
 
-static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root, cJSON *success_item)
-{
+static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root, cJSON *success_item) {
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    bool room_registry = ha_room_registry_handle_result(msg_id, cJSON_IsTrue(success_item),
-        cJSON_GetObjectItemCaseSensitive(root, "result"));
+    bool room_registry =
+        ha_room_registry_handle_result(msg_id, cJSON_IsTrue(success_item), cJSON_GetObjectItemCaseSensitive(root, "result"));
     xSemaphoreGive(s_client.mutex);
     if (ha_evcc_lookup_handle_result(msg_id, cJSON_IsTrue(success_item), cJSON_GetObjectItemCaseSensitive(root, "result")) ||
-        room_registry || ha_printer_lookup_handle_result(msg_id, cJSON_IsTrue(success_item),
-            cJSON_GetObjectItemCaseSensitive(root, "result")) ||
-        ha_display_precision_handle_result(msg_id, cJSON_IsTrue(success_item),
-            cJSON_GetObjectItemCaseSensitive(root, "result"), ha_client_precision_changed)) {
+        room_registry ||
+        ha_printer_lookup_handle_result(msg_id, cJSON_IsTrue(success_item), cJSON_GetObjectItemCaseSensitive(root, "result")) ||
+        ha_display_precision_handle_result(msg_id, cJSON_IsTrue(success_item), cJSON_GetObjectItemCaseSensitive(root, "result"),
+                                           ha_client_precision_changed)) {
         return true;
     }
     ha_light_discovery_phase_t phase = HA_LIGHT_DISCOVERY_PHASE_NONE;
@@ -4530,32 +4314,31 @@ static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     if (success) {
         switch (phase) {
-        case HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY:
-            ha_client_light_discovery_parse_entities_locked(result, true);
-            s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_AREAS;
-            s_client.light_discovery_requested = true;
-            break;
-        case HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL:
-            ha_client_light_discovery_parse_entities_locked(result, false);
-            s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_AREAS;
-            s_client.light_discovery_requested = true;
-            break;
-        case HA_LIGHT_DISCOVERY_PHASE_AREAS:
-            ha_client_light_discovery_parse_areas_locked(result);
-            s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_DEVICES;
-            s_client.light_discovery_requested = true;
-            break;
-        case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
-            ha_client_light_discovery_parse_devices_locked(result);
-            ha_client_light_discovery_finish_locked(now_ms);
-            break;
-        default:
-            ha_client_light_discovery_abort_locked();
-            break;
+            case HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY:
+                ha_client_light_discovery_parse_entities_locked(result, true);
+                s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_AREAS;
+                s_client.light_discovery_requested = true;
+                break;
+            case HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL:
+                ha_client_light_discovery_parse_entities_locked(result, false);
+                s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_AREAS;
+                s_client.light_discovery_requested = true;
+                break;
+            case HA_LIGHT_DISCOVERY_PHASE_AREAS:
+                ha_client_light_discovery_parse_areas_locked(result);
+                s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_DEVICES;
+                s_client.light_discovery_requested = true;
+                break;
+            case HA_LIGHT_DISCOVERY_PHASE_DEVICES:
+                ha_client_light_discovery_parse_devices_locked(result);
+                ha_client_light_discovery_finish_locked(now_ms);
+                break;
+            default:
+                ha_client_light_discovery_abort_locked();
+                break;
         }
     } else if (phase == HA_LIGHT_DISCOVERY_PHASE_ENTITY_DISPLAY) {
-        ESP_LOGW(TAG_HA_CLIENT,
-            "HA list_for_display light discovery failed; retrying with full entity registry");
+        ESP_LOGW(TAG_HA_CLIENT, "HA list_for_display light discovery failed; retrying with full entity registry");
         s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_ENTITY_FULL;
         s_client.light_discovery_requested = true;
     } else if (phase == HA_LIGHT_DISCOVERY_PHASE_AREAS) {
@@ -4574,8 +4357,7 @@ static bool ha_client_light_discovery_handle_result(uint32_t msg_id, cJSON *root
     return true;
 }
 
-static void ha_client_handle_result_message(cJSON *root)
-{
+static void ha_client_handle_result_message(cJSON *root) {
     cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "id");
     if (!cJSON_IsNumber(id)) {
         return;
@@ -4653,8 +4435,7 @@ static void ha_client_handle_result_message(cJSON *root)
     }
     ha_client_response_cb_t pending_cb = NULL;
     void *pending_cb_user = NULL;
-    bool has_pending_response = ha_client_pending_response_take_locked(
-        msg_id, &pending_cb, &pending_cb_user);
+    bool has_pending_response = ha_client_pending_response_take_locked(msg_id, &pending_cb, &pending_cb_user);
     if (has_pending_response && s_client.call_response_req_id == msg_id) {
         /* Heavy roundtrip done — arm the cooldown so the next heavy send
          * (ours or someone else's) leaves a gap for the TLS receive path. */
@@ -4670,11 +4451,9 @@ static void ha_client_handle_result_message(cJSON *root)
         pending_cb(ok, result_obj, pending_cb_user);
     }
 
-
     if (is_entities_sub) {
         if (entities_sub_failed) {
-            ESP_LOGW(TAG_HA_CLIENT,
-                "WS subscribe_entities was rejected by HA, switching to trigger/global state_changed fallback");
+            ESP_LOGW(TAG_HA_CLIENT, "WS subscribe_entities was rejected by HA, switching to trigger/global state_changed fallback");
         } else if (cJSON_IsBool(success_item) && cJSON_IsTrue(success_item)) {
             ESP_LOGI(TAG_HA_CLIENT, "WS subscribe_entities accepted");
         }
@@ -4695,8 +4474,8 @@ static void ha_client_handle_result_message(cJSON *root)
                     if (state.attributes_json[0] == '\0') {
                         snprintf(state.attributes_json, sizeof(state.attributes_json), "{}");
                     }
-                    if (ha_client_append_compact_forecast_to_attrs_json(
-                            state.attributes_json, sizeof(state.attributes_json), compact_forecast)) {
+                    if (ha_client_append_compact_forecast_to_attrs_json(state.attributes_json, sizeof(state.attributes_json),
+                                                                        compact_forecast)) {
                         state.last_changed_unix_ms = esp_timer_get_time() / 1000;
                         ha_model_upsert_state(&state);
                         ha_client_publish_event(EV_HA_STATE_CHANGED, weather_entity_id);
@@ -4716,8 +4495,7 @@ static void ha_client_handle_result_message(cJSON *root)
         } else if (cJSON_IsBool(success_item) && !cJSON_IsTrue(success_item)) {
             ESP_LOGW(TAG_HA_CLIENT, "WS weather forecast request failed for %s", weather_entity_id);
         } else if (merge_failed) {
-            ESP_LOGW(TAG_HA_CLIENT, "WS weather forecast merge failed for %s (attrs buffer too small or invalid)",
-                weather_entity_id);
+            ESP_LOGW(TAG_HA_CLIENT, "WS weather forecast merge failed for %s (attrs buffer too small or invalid)", weather_entity_id);
         } else if (!forecast_found) {
             ESP_LOGW(TAG_HA_CLIENT, "WS weather forecast response had no usable forecast for %s", weather_entity_id);
         } else if (state_missing) {
@@ -4750,7 +4528,7 @@ static void ha_client_handle_result_message(cJSON *root)
             }
             xSemaphoreGive(s_client.mutex);
             if (ref_count > 0) {
-                ESP_LOGI(TAG_HA_CLIENT, "HA energy preferences loaded (%u statistics)", (unsigned)ref_count);
+                ESP_LOGI(TAG_HA_CLIENT, "HA energy preferences loaded (%u statistics)", (unsigned) ref_count);
             } else {
                 ha_energy_model_reset();
                 ha_client_publish_event(EV_HA_ENERGY_CHANGED, NULL);
@@ -4780,15 +4558,14 @@ static void ha_client_handle_result_message(cJSON *root)
                 s_client.energy_stats_batch_offset = next_offset;
                 s_client.pending_energy_stats = true;
                 s_client.next_energy_sync_unix_ms = ha_client_now_ms() + HA_ENERGY_STATS_BATCH_DELAY_MS;
-                ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics batch done (offset %u/%u), next batch in %u ms",
-                    (unsigned)next_offset, (unsigned)s_client.energy_stat_ref_count,
-                    (unsigned)HA_ENERGY_STATS_BATCH_DELAY_MS);
+                ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics batch done (offset %u/%u), next batch in %u ms", (unsigned) next_offset,
+                         (unsigned) s_client.energy_stat_ref_count, (unsigned) HA_ENERGY_STATS_BATCH_DELAY_MS);
             } else {
                 /* All batches complete */
                 s_client.energy_stats_batch_offset = 0;
                 memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
                 s_client.next_energy_sync_unix_ms = ha_client_now_ms() + HA_ENERGY_SYNC_INTERVAL_MS;
-                ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics updated (%u refs)", (unsigned)s_client.energy_stat_ref_count);
+                ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics updated (%u refs)", (unsigned) s_client.energy_stat_ref_count);
             }
             xSemaphoreGive(s_client.mutex);
         } else {
@@ -4818,12 +4595,11 @@ static void ha_client_handle_result_message(cJSON *root)
     int imported = 0;
     size_t layout_entity_count = 0;
     bool filtered_to_layout = false;
-    size_t max_entities = (size_t)HA_LAYOUT_ENTITY_MAX;
+    size_t max_entities = (size_t) HA_LAYOUT_ENTITY_MAX;
     char *layout_entity_ids = calloc(max_entities, APP_MAX_ENTITY_ID_LEN);
     if (layout_entity_ids != NULL) {
         bool need_weather_forecast = false;
-        layout_entity_count =
-            ha_client_collect_layout_entity_ids(layout_entity_ids, max_entities, &need_weather_forecast);
+        layout_entity_count = ha_client_collect_layout_entity_ids(layout_entity_ids, max_entities, &need_weather_forecast);
         filtered_to_layout = (layout_entity_count > 0);
     }
 
@@ -4839,7 +4615,7 @@ static void ha_client_handle_result_message(cJSON *root)
                 continue;
             }
         }
-        (void)ha_client_import_state_object(state_obj);
+        (void) ha_client_import_state_object(state_obj);
         imported++;
     }
     free(layout_entity_ids);
@@ -4859,8 +4635,7 @@ static void ha_client_handle_result_message(cJSON *root)
         ha_client_queue_weather_priority_sync_from_layout(now_ms);
     }
     if (filtered_to_layout) {
-        ESP_LOGI(TAG_HA_CLIENT, "Imported initial states via WS: %d/%d (layout=%u)", imported, n,
-            (unsigned)layout_entity_count);
+        ESP_LOGI(TAG_HA_CLIENT, "Imported initial states via WS: %d/%d (layout=%u)", imported, n, (unsigned) layout_entity_count);
     } else {
         ESP_LOGI(TAG_HA_CLIENT, "Imported initial states via WS: %d/%d", imported, n);
     }
@@ -4869,8 +4644,7 @@ static void ha_client_handle_result_message(cJSON *root)
     ha_client_publish_event(EV_HA_CONNECTED, NULL);
 }
 
-static void ha_client_handle_event_message(cJSON *root)
-{
+static void ha_client_handle_event_message(cJSON *root) {
     cJSON *id_item = cJSON_GetObjectItemCaseSensitive(root, "id");
     uint32_t msg_id = json_util_number_u32(id_item);
     bool is_trigger_event = false;
@@ -4902,8 +4676,7 @@ static void ha_client_handle_event_message(cJSON *root)
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
         seen_count = s_client.entities_sub_seen_count;
         target_count = s_client.entities_sub_target_count;
-        if (!s_client.initial_layout_sync_done && target_count > 0 &&
-            seen_count >= target_count) {
+        if (!s_client.initial_layout_sync_done && target_count > 0 && seen_count >= target_count) {
             s_client.pending_initial_layout_sync = false;
             s_client.pending_get_states = false;
             s_client.get_states_req_id = 0;
@@ -4924,12 +4697,12 @@ static void ha_client_handle_event_message(cJSON *root)
             ha_client_queue_weather_priority_sync_from_layout(now_ms);
         }
         if (mark_initial_done) {
-            ESP_LOGI(TAG_HA_CLIENT, "Initial layout state sync via WS entities stream: imported %u/%u entities",
-                (unsigned)seen_count, (unsigned)target_count);
+            ESP_LOGI(TAG_HA_CLIENT, "Initial layout state sync via WS entities stream: imported %u/%u entities", (unsigned) seen_count,
+                     (unsigned) target_count);
             ha_client_publish_event(EV_HA_CONNECTED, NULL);
         } else if ((added_count + changed_count + removed_count) > 0U) {
-            ESP_LOGD(TAG_HA_CLIENT, "WS entities stream update: +%u ~%u -%u",
-                (unsigned)added_count, (unsigned)changed_count, (unsigned)removed_count);
+            ESP_LOGD(TAG_HA_CLIENT, "WS entities stream update: +%u ~%u -%u", (unsigned) added_count, (unsigned) changed_count,
+                     (unsigned) removed_count);
         }
         return;
     }
@@ -4990,13 +4763,12 @@ static void ha_client_handle_event_message(cJSON *root)
     }
 }
 
-static void ha_client_handle_text_message(const char *data, int len)
-{
+static void ha_client_handle_text_message(const char *data, int len) {
     if (data == NULL || len <= 0) {
         return;
     }
 
-    cJSON *root = cJSON_ParseWithLength(data, (size_t)len);
+    cJSON *root = cJSON_ParseWithLength(data, (size_t) len);
     if (root == NULL) {
         return;
     }
@@ -5142,10 +4914,8 @@ static void ha_client_handle_text_message(const char *data, int len)
         layout_needs_weather_forecast = s_client.layout_needs_weather_forecast;
         s_client.next_periodic_layout_sync_unix_ms =
             rest_enabled ? (now_ms + ha_client_interval_periodic_step_ms(s_client.bg_budget_level)) : 0;
-        s_client.next_priority_sync_unix_ms =
-            rest_enabled ? now_ms : (now_ms + HA_WS_WEATHER_PRIORITY_GRACE_MS);
-        if (!rest_enabled && layout_needs_weather_forecast &&
-            (!APP_HA_FETCH_INITIAL_STATES || s_client.initial_layout_sync_done)) {
+        s_client.next_priority_sync_unix_ms = rest_enabled ? now_ms : (now_ms + HA_WS_WEATHER_PRIORITY_GRACE_MS);
+        if (!rest_enabled && layout_needs_weather_forecast && (!APP_HA_FETCH_INITIAL_STATES || s_client.initial_layout_sync_done)) {
             queue_weather_bootstrap = true;
         }
         xSemaphoreGive(s_client.mutex);
@@ -5160,18 +4930,19 @@ static void ha_client_handle_text_message(const char *data, int len)
             }
         } else if (resume_initial_layout_sync) {
             if (rest_enabled) {
-                ESP_LOGI(TAG_HA_CLIENT, "Initial targeted state sync resumed (%u imported, cursor=%u)",
-                    (unsigned)initial_sync_progress, (unsigned)initial_sync_total);
+                ESP_LOGI(TAG_HA_CLIENT, "Initial targeted state sync resumed (%u imported, cursor=%u)", (unsigned) initial_sync_progress,
+                         (unsigned) initial_sync_total);
             } else if (ws_entities_stream) {
-                ESP_LOGI(TAG_HA_CLIENT, "Initial targeted state sync resumed (%u imported, cursor=%u, WS-only runtime via subscribe_entities)",
-                    (unsigned)initial_sync_progress, (unsigned)initial_sync_total);
+                ESP_LOGI(TAG_HA_CLIENT,
+                         "Initial targeted state sync resumed (%u imported, cursor=%u, WS-only runtime via subscribe_entities)",
+                         (unsigned) initial_sync_progress, (unsigned) initial_sync_total);
             } else {
                 ESP_LOGI(TAG_HA_CLIENT, "Initial targeted state sync resumed (%u imported, cursor=%u, WS-only runtime via get_states)",
-                    (unsigned)initial_sync_progress, (unsigned)initial_sync_total);
+                         (unsigned) initial_sync_progress, (unsigned) initial_sync_total);
             }
         } else if (reconnect_ws_entities_resync) {
             ESP_LOGI(TAG_HA_CLIENT, "Reconnect state refresh scheduled via WS subscribe_entities (%u entities)",
-                (unsigned)initial_sync_total);
+                     (unsigned) initial_sync_total);
         } else if (APP_HA_FETCH_INITIAL_STATES) {
             if (rest_enabled) {
                 ESP_LOGI(TAG_HA_CLIENT, "Initial targeted state sync already completed, skipping on reconnect");
@@ -5182,12 +4953,10 @@ static void ha_client_handle_text_message(const char *data, int len)
             ESP_LOGW(TAG_HA_CLIENT, "Skipping initial state sync (APP_HA_FETCH_INITIAL_STATES=0)");
         }
         if (!rest_enabled) {
-            ESP_LOGI(TAG_HA_CLIENT, "Deferring WS weather forecast sync for %" PRId64 " ms after connect",
-                HA_WS_WEATHER_PRIORITY_GRACE_MS);
+            ESP_LOGI(TAG_HA_CLIENT, "Deferring WS weather forecast sync for %" PRId64 " ms after connect", HA_WS_WEATHER_PRIORITY_GRACE_MS);
             if (!ws_entities_stream && APP_HA_FETCH_INITIAL_STATES && ws_get_states_block_until > now_ms) {
-                ESP_LOGW(TAG_HA_CLIENT, "WS initial get_states delayed for %" PRId64
-                    " ms after recent TLS BAD_INPUT_DATA (-0x7100)",
-                    (ws_get_states_block_until - now_ms));
+                ESP_LOGW(TAG_HA_CLIENT, "WS initial get_states delayed for %" PRId64 " ms after recent TLS BAD_INPUT_DATA (-0x7100)",
+                         (ws_get_states_block_until - now_ms));
             }
         }
         if (queue_weather_bootstrap) {
@@ -5225,8 +4994,7 @@ static void ha_client_handle_text_message(const char *data, int len)
         xSemaphoreGive(s_client.mutex);
         if (has_id) {
             if (id_mismatch) {
-                ESP_LOGW(TAG_HA_CLIENT, "HA pong id mismatch (expected=%" PRIu32 ", got=%" PRIu32 ")",
-                    expected_id, pong_id);
+                ESP_LOGW(TAG_HA_CLIENT, "HA pong id mismatch (expected=%" PRIu32 ", got=%" PRIu32 ")", expected_id, pong_id);
             } else {
                 ESP_LOGI(TAG_HA_CLIENT, "HA pong received, id=%" PRIu32, pong_id);
             }
@@ -5243,190 +5011,183 @@ static void ha_client_handle_text_message(const char *data, int len)
     cJSON_Delete(root);
 }
 
-static void ha_client_ws_event_cb(const ha_ws_event_t *event, void *user_ctx)
-{
-    (void)user_ctx;
+static void ha_client_ws_event_cb(const ha_ws_event_t *event, void *user_ctx) {
+    (void) user_ctx;
     if (event == NULL) {
         return;
     }
 
     switch (event->type) {
-    case HA_WS_EVENT_CONNECTED:
-        UBaseType_t ws_hwm_connected = uxTaskGetStackHighWaterMark(NULL);
-        ESP_LOGI(TAG_HA_CLIENT, "WebSocket connected (ws_task_hwm=%u words)", (unsigned)ws_hwm_connected);
-        ha_client_log_mem_snapshot("ws_connected", false);
-        ha_client_reset_ws_rx_assembly();
-        ha_client_flush_ws_rx_queue();
-        int64_t ws_connected_now_ms = ha_client_now_ms();
-        xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-        s_client.authenticated = false;
-        s_client.pending_send_auth = false;
-        s_client.next_auth_retry_unix_ms = 0;
-        s_client.pending_send_pong = false;
-        s_client.pending_pong_id = 0;
-        s_client.sub_state_via_trigger = false;
-        s_client.trigger_sub_req_id = 0;
-        s_client.sub_state_via_entities = false;
-        s_client.entities_sub_req_id = 0;
-        s_client.entities_sub_target_count = 0;
-        s_client.entities_sub_sent_count = 0;
-        s_client.entities_sub_seen_count = 0;
-        s_client.entities_sub_all_sent_unix_ms = 0;
-        s_client.next_entities_subscribe_unix_ms = 0;
-        ha_client_clear_entities_sub_buffers();
-        s_client.ping_inflight = false;
-        s_client.ping_inflight_id = 0;
-        s_client.ping_sent_unix_ms = 0;
-        s_client.ping_timeout_strikes = 0;
-        s_client.weather_ws_req_inflight = false;
-        s_client.weather_ws_req_id = 0;
-        s_client.weather_ws_req_entity_id[0] = '\0';
-        s_client.energy_prefs_req_inflight = false;
-        s_client.energy_stats_req_inflight = false;
-        s_client.energy_prefs_req_id = 0;
-        s_client.energy_stats_req_id = 0;
-        s_client.last_ws_tls_stack_err = 0;
-        s_client.last_ws_tls_esp_err = ESP_OK;
-        s_client.last_ws_sock_errno = 0;
-        s_client.last_ws_error_unix_ms = 0;
-        s_client.last_rx_unix_ms = ws_connected_now_ms;
-        s_client.ws_last_connected_unix_ms = ws_connected_now_ms;
-        s_client.ws_error_streak = 0;
-        xSemaphoreGive(s_client.mutex);
-        break;
-    case HA_WS_EVENT_DISCONNECTED:
-        UBaseType_t ws_hwm_disconnected = uxTaskGetStackHighWaterMark(NULL);
-        ESP_LOGW(TAG_HA_CLIENT, "WebSocket disconnected (ws_task_hwm=%u words)", (unsigned)ws_hwm_disconnected);
-        ha_client_log_mem_snapshot("ws_disconnected", false);
-        ha_client_reset_ws_rx_assembly();
-        ha_client_flush_ws_rx_queue();
-        int64_t ws_disconnected_now_ms = ha_client_now_ms();
-        int64_t ws_session_age_ms = 0;
-        uint8_t ws_short_session_strikes = 0;
-        xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-        if (s_client.ws_last_connected_unix_ms > 0 && ws_disconnected_now_ms > s_client.ws_last_connected_unix_ms) {
-            ws_session_age_ms = ws_disconnected_now_ms - s_client.ws_last_connected_unix_ms;
-        }
-        if (ws_session_age_ms > 0 && ws_session_age_ms < HA_WS_SHORT_SESSION_MS) {
-            if (s_client.ws_short_session_strikes < UINT8_MAX) {
-                s_client.ws_short_session_strikes++;
+        case HA_WS_EVENT_CONNECTED:
+            UBaseType_t ws_hwm_connected = uxTaskGetStackHighWaterMark(NULL);
+            ESP_LOGI(TAG_HA_CLIENT, "WebSocket connected (ws_task_hwm=%u words)", (unsigned) ws_hwm_connected);
+            ha_client_log_mem_snapshot("ws_connected", false);
+            ha_client_reset_ws_rx_assembly();
+            ha_client_flush_ws_rx_queue();
+            int64_t ws_connected_now_ms = ha_client_now_ms();
+            xSemaphoreTake(s_client.mutex, portMAX_DELAY);
+            s_client.authenticated = false;
+            s_client.pending_send_auth = false;
+            s_client.next_auth_retry_unix_ms = 0;
+            s_client.pending_send_pong = false;
+            s_client.pending_pong_id = 0;
+            s_client.sub_state_via_trigger = false;
+            s_client.trigger_sub_req_id = 0;
+            s_client.sub_state_via_entities = false;
+            s_client.entities_sub_req_id = 0;
+            s_client.entities_sub_target_count = 0;
+            s_client.entities_sub_sent_count = 0;
+            s_client.entities_sub_seen_count = 0;
+            s_client.entities_sub_all_sent_unix_ms = 0;
+            s_client.next_entities_subscribe_unix_ms = 0;
+            ha_client_clear_entities_sub_buffers();
+            s_client.ping_inflight = false;
+            s_client.ping_inflight_id = 0;
+            s_client.ping_sent_unix_ms = 0;
+            s_client.ping_timeout_strikes = 0;
+            s_client.weather_ws_req_inflight = false;
+            s_client.weather_ws_req_id = 0;
+            s_client.weather_ws_req_entity_id[0] = '\0';
+            s_client.energy_prefs_req_inflight = false;
+            s_client.energy_stats_req_inflight = false;
+            s_client.energy_prefs_req_id = 0;
+            s_client.energy_stats_req_id = 0;
+            s_client.last_ws_tls_stack_err = 0;
+            s_client.last_ws_tls_esp_err = ESP_OK;
+            s_client.last_ws_sock_errno = 0;
+            s_client.last_ws_error_unix_ms = 0;
+            s_client.last_rx_unix_ms = ws_connected_now_ms;
+            s_client.ws_last_connected_unix_ms = ws_connected_now_ms;
+            s_client.ws_error_streak = 0;
+            xSemaphoreGive(s_client.mutex);
+            break;
+        case HA_WS_EVENT_DISCONNECTED:
+            UBaseType_t ws_hwm_disconnected = uxTaskGetStackHighWaterMark(NULL);
+            ESP_LOGW(TAG_HA_CLIENT, "WebSocket disconnected (ws_task_hwm=%u words)", (unsigned) ws_hwm_disconnected);
+            ha_client_log_mem_snapshot("ws_disconnected", false);
+            ha_client_reset_ws_rx_assembly();
+            ha_client_flush_ws_rx_queue();
+            int64_t ws_disconnected_now_ms = ha_client_now_ms();
+            int64_t ws_session_age_ms = 0;
+            uint8_t ws_short_session_strikes = 0;
+            xSemaphoreTake(s_client.mutex, portMAX_DELAY);
+            if (s_client.ws_last_connected_unix_ms > 0 && ws_disconnected_now_ms > s_client.ws_last_connected_unix_ms) {
+                ws_session_age_ms = ws_disconnected_now_ms - s_client.ws_last_connected_unix_ms;
             }
-            if (s_client.ws_short_session_strikes >= HA_WS_SHORT_SESSION_STRIKES_TO_WIFI_RECOVER) {
-                s_client.pending_force_wifi_recover = true;
+            if (ws_session_age_ms > 0 && ws_session_age_ms < HA_WS_SHORT_SESSION_MS) {
+                if (s_client.ws_short_session_strikes < UINT8_MAX) {
+                    s_client.ws_short_session_strikes++;
+                }
+                if (s_client.ws_short_session_strikes >= HA_WS_SHORT_SESSION_STRIKES_TO_WIFI_RECOVER) {
+                    s_client.pending_force_wifi_recover = true;
+                }
+            } else if (ws_session_age_ms >= HA_WS_SHORT_SESSION_MS) {
+                s_client.ws_short_session_strikes = 0;
             }
-        } else if (ws_session_age_ms >= HA_WS_SHORT_SESSION_MS) {
-            s_client.ws_short_session_strikes = 0;
-        }
-        ws_short_session_strikes = s_client.ws_short_session_strikes;
-        s_client.authenticated = false;
-        s_client.pending_send_auth = false;
-        s_client.next_auth_retry_unix_ms = 0;
-        s_client.pending_send_pong = false;
-        s_client.pending_pong_id = 0;
-        s_client.sub_state_via_trigger = false;
-        s_client.trigger_sub_req_id = 0;
-        s_client.sub_state_via_entities = false;
-        s_client.entities_sub_req_id = 0;
-        s_client.entities_sub_target_count = 0;
-        s_client.entities_sub_sent_count = 0;
-        s_client.entities_sub_seen_count = 0;
-        s_client.entities_sub_all_sent_unix_ms = 0;
-        s_client.next_entities_subscribe_unix_ms = 0;
-        ha_client_clear_entities_sub_buffers();
-        s_client.ping_inflight = false;
-        s_client.ping_inflight_id = 0;
-        s_client.ping_sent_unix_ms = 0;
-        s_client.ping_timeout_strikes = 0;
-        s_client.weather_ws_req_inflight = false;
-        s_client.weather_ws_req_id = 0;
-        s_client.weather_ws_req_entity_id[0] = '\0';
-        s_client.energy_prefs_req_inflight = false;
-        s_client.energy_stats_req_inflight = false;
-        s_client.energy_prefs_req_id = 0;
-        s_client.energy_stats_req_id = 0;
-        if (s_client.light_discovery_phase != HA_LIGHT_DISCOVERY_PHASE_NONE) {
-            if (APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED &&
-                s_client.light_discovery_phase == HA_LIGHT_DISCOVERY_PHASE_TEMPLATE) {
-                s_client.light_discovery_requested = true;
-                s_client.light_discovery_inflight = false;
-                s_client.light_discovery_req_id = 0;
-                s_client.light_discovery_next_step_unix_ms =
-                    ws_disconnected_now_ms + HA_LIGHT_DISCOVERY_RETRY_DELAY_MS;
-            } else if (APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED) {
-                s_client.light_discovery_requested = true;
-                s_client.light_discovery_inflight = false;
-                s_client.light_discovery_req_id = 0;
+            ws_short_session_strikes = s_client.ws_short_session_strikes;
+            s_client.authenticated = false;
+            s_client.pending_send_auth = false;
+            s_client.next_auth_retry_unix_ms = 0;
+            s_client.pending_send_pong = false;
+            s_client.pending_pong_id = 0;
+            s_client.sub_state_via_trigger = false;
+            s_client.trigger_sub_req_id = 0;
+            s_client.sub_state_via_entities = false;
+            s_client.entities_sub_req_id = 0;
+            s_client.entities_sub_target_count = 0;
+            s_client.entities_sub_sent_count = 0;
+            s_client.entities_sub_seen_count = 0;
+            s_client.entities_sub_all_sent_unix_ms = 0;
+            s_client.next_entities_subscribe_unix_ms = 0;
+            ha_client_clear_entities_sub_buffers();
+            s_client.ping_inflight = false;
+            s_client.ping_inflight_id = 0;
+            s_client.ping_sent_unix_ms = 0;
+            s_client.ping_timeout_strikes = 0;
+            s_client.weather_ws_req_inflight = false;
+            s_client.weather_ws_req_id = 0;
+            s_client.weather_ws_req_entity_id[0] = '\0';
+            s_client.energy_prefs_req_inflight = false;
+            s_client.energy_stats_req_inflight = false;
+            s_client.energy_prefs_req_id = 0;
+            s_client.energy_stats_req_id = 0;
+            if (s_client.light_discovery_phase != HA_LIGHT_DISCOVERY_PHASE_NONE) {
+                if (APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED && s_client.light_discovery_phase == HA_LIGHT_DISCOVERY_PHASE_TEMPLATE) {
+                    s_client.light_discovery_requested = true;
+                    s_client.light_discovery_inflight = false;
+                    s_client.light_discovery_req_id = 0;
+                    s_client.light_discovery_next_step_unix_ms = ws_disconnected_now_ms + HA_LIGHT_DISCOVERY_RETRY_DELAY_MS;
+                } else if (APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED) {
+                    s_client.light_discovery_requested = true;
+                    s_client.light_discovery_inflight = false;
+                    s_client.light_discovery_req_id = 0;
+                } else {
+                    ha_client_light_discovery_abort_locked();
+                }
             } else {
-                ha_client_light_discovery_abort_locked();
+                s_client.light_discovery_inflight = false;
+                s_client.light_discovery_req_id = 0;
             }
-        } else {
-            s_client.light_discovery_inflight = false;
-            s_client.light_discovery_req_id = 0;
-        }
-        xSemaphoreGive(s_client.mutex);
-        ha_cover_fetcher_cancel_cameras();
-        ha_client_pending_response_expire_all(true);
-        if (ws_session_age_ms > 0 && ws_session_age_ms < HA_WS_SHORT_SESSION_MS) {
-            ESP_LOGW(TAG_HA_CLIENT,
-                "Short WS session detected (%" PRId64 " ms), strike=%u/%u",
-                ws_session_age_ms, (unsigned)ws_short_session_strikes,
-                (unsigned)HA_WS_SHORT_SESSION_STRIKES_TO_WIFI_RECOVER);
-        }
-        break;
-    case HA_WS_EVENT_TEXT:
-        xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-        s_client.last_rx_unix_ms = ha_client_now_ms();
-        xSemaphoreGive(s_client.mutex);
-        ha_client_handle_text_chunk(event);
-        break;
-    case HA_WS_EVENT_ERROR:
-        UBaseType_t ws_hwm_error = uxTaskGetStackHighWaterMark(NULL);
-        ESP_LOGE(TAG_HA_CLIENT,
-            "WebSocket error event (tls_esp=%s tls_stack=%d sock_errno=%d ws_task_hwm=%u words)",
-            esp_err_to_name(event->tls_esp_err),
-            event->tls_stack_err,
-            event->sock_errno,
-            (unsigned)ws_hwm_error);
-        int64_t ws_error_now_ms = ha_client_now_ms();
-        ha_client_auth_status(event->ws_handshake_status_code, false); /* 401/403 before any token was sent */
-        bool tls_bad_input = ha_client_is_tls_bad_input_data(event->tls_stack_err);
-        xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-        s_client.ws_error_streak++;
-        s_client.last_ws_tls_stack_err = event->tls_stack_err;
-        s_client.last_ws_tls_esp_err = event->tls_esp_err;
-        s_client.last_ws_sock_errno = event->sock_errno;
-        s_client.last_ws_error_unix_ms = ws_error_now_ms;
-        if (tls_bad_input) {
-            s_client.last_ws_bad_input_unix_ms = ws_error_now_ms;
-            int64_t block_until = ws_error_now_ms + HA_WS_GET_STATES_BAD_INPUT_COOLDOWN_MS;
-            if (s_client.ws_get_states_block_until_unix_ms < block_until) {
-                s_client.ws_get_states_block_until_unix_ms = block_until;
+            xSemaphoreGive(s_client.mutex);
+            ha_cover_fetcher_cancel_cameras();
+            ha_client_pending_response_expire_all(true);
+            if (ws_session_age_ms > 0 && ws_session_age_ms < HA_WS_SHORT_SESSION_MS) {
+                ESP_LOGW(TAG_HA_CLIENT, "Short WS session detected (%" PRId64 " ms), strike=%u/%u", ws_session_age_ms,
+                         (unsigned) ws_short_session_strikes, (unsigned) HA_WS_SHORT_SESSION_STRIKES_TO_WIFI_RECOVER);
             }
-            s_client.pending_get_states = false;
-            s_client.get_states_req_id = 0;
-        }
-        xSemaphoreGive(s_client.mutex);
-        ha_client_log_mem_snapshot("ws_error", true);
-        if (tls_bad_input) {
-            ESP_LOGW(TAG_HA_CLIENT,
-                "WS TLS BAD_INPUT_DATA (stack_err=%d) detected, pausing WS get_states for %" PRId64
-                " ms and suppressing Wi-Fi force-recover path",
-                event->tls_stack_err, HA_WS_GET_STATES_BAD_INPUT_COOLDOWN_MS);
-        }
-        break;
-    default:
-        break;
+            break;
+        case HA_WS_EVENT_TEXT:
+            xSemaphoreTake(s_client.mutex, portMAX_DELAY);
+            s_client.last_rx_unix_ms = ha_client_now_ms();
+            xSemaphoreGive(s_client.mutex);
+            ha_client_handle_text_chunk(event);
+            break;
+        case HA_WS_EVENT_ERROR:
+            UBaseType_t ws_hwm_error = uxTaskGetStackHighWaterMark(NULL);
+            ESP_LOGE(TAG_HA_CLIENT,
+                     "WebSocket error event (tls_esp=%s tls_stack=%d sock_errno=%d ws_task_hwm=%u words)",
+                     esp_err_to_name(event->tls_esp_err),
+                     event->tls_stack_err,
+                     event->sock_errno,
+                     (unsigned) ws_hwm_error);
+            int64_t ws_error_now_ms = ha_client_now_ms();
+            ha_client_auth_status(event->ws_handshake_status_code, false); /* 401/403 before any token was sent */
+            bool tls_bad_input = ha_client_is_tls_bad_input_data(event->tls_stack_err);
+            xSemaphoreTake(s_client.mutex, portMAX_DELAY);
+            s_client.ws_error_streak++;
+            s_client.last_ws_tls_stack_err = event->tls_stack_err;
+            s_client.last_ws_tls_esp_err = event->tls_esp_err;
+            s_client.last_ws_sock_errno = event->sock_errno;
+            s_client.last_ws_error_unix_ms = ws_error_now_ms;
+            if (tls_bad_input) {
+                s_client.last_ws_bad_input_unix_ms = ws_error_now_ms;
+                int64_t block_until = ws_error_now_ms + HA_WS_GET_STATES_BAD_INPUT_COOLDOWN_MS;
+                if (s_client.ws_get_states_block_until_unix_ms < block_until) {
+                    s_client.ws_get_states_block_until_unix_ms = block_until;
+                }
+                s_client.pending_get_states = false;
+                s_client.get_states_req_id = 0;
+            }
+            xSemaphoreGive(s_client.mutex);
+            ha_client_log_mem_snapshot("ws_error", true);
+            if (tls_bad_input) {
+                ESP_LOGW(TAG_HA_CLIENT,
+                         "WS TLS BAD_INPUT_DATA (stack_err=%d) detected, pausing WS get_states for %" PRId64
+                         " ms and suppressing Wi-Fi force-recover path",
+                         event->tls_stack_err, HA_WS_GET_STATES_BAD_INPUT_COOLDOWN_MS);
+            }
+            break;
+        default:
+            break;
     }
 }
 
-static void evcc_sessions_reply(bool success, cJSON *result, void *user)
-{
-    ha_evcc_sessions_result((uint32_t)(uintptr_t)user, success, result);
+static void evcc_sessions_reply(bool success, cJSON *result, void *user) {
+    ha_evcc_sessions_result((uint32_t) (uintptr_t) user, success, result);
 }
 
-static void ha_client_task(void *arg)
-{
-    (void)arg;
+static void ha_client_task(void *arg) {
+    (void) arg;
     /* Keep the initial websocket start attempt from being torn down immediately
        by the periodic restart logic while it is still handshaking. */
     int64_t last_ws_restart_ms = esp_timer_get_time() / 1000;
@@ -5548,7 +5309,9 @@ static void ha_client_task(void *arg)
             /* The existing TCP socket retains its old source address after route failover. */
             ESP_LOGI(TAG_HA_CLIENT, "Network interface/address changed; reconnecting Home Assistant");
             ha_ws_stop();
-            ha_client_reset_ws_rx_assembly(); ha_client_flush_ws_rx_queue(); ha_client_pending_response_expire_all(true);
+            ha_client_reset_ws_rx_assembly();
+            ha_client_flush_ws_rx_queue();
+            ha_client_pending_response_expire_all(true);
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
             s_client.authenticated = false;
             s_client.pending_send_auth = false;
@@ -5621,7 +5384,7 @@ static void ha_client_task(void *arg)
         light_discovery_inflight = s_client.light_discovery_inflight;
         light_discovery_phase = s_client.light_discovery_phase;
         safe_copy_cstr(light_discovery_domain, sizeof(light_discovery_domain),
-            ha_discovery_domain_or_default(s_client.light_discovery_domain));
+                       ha_discovery_domain_or_default(s_client.light_discovery_domain));
         light_discovery_next_step_unix_ms = s_client.light_discovery_next_step_unix_ms;
         light_discovery_last_wait_log_unix_ms = s_client.light_discovery_last_wait_log_unix_ms;
         light_discovery_started_unix_ms = s_client.light_discovery_started_unix_ms;
@@ -5647,21 +5410,20 @@ static void ha_client_task(void *arg)
 
         free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         if (s_client.ws_rx_queue != NULL) {
-            ws_q_used = (size_t)uxQueueMessagesWaiting(s_client.ws_rx_queue);
+            ws_q_used = (size_t) uxQueueMessagesWaiting(s_client.ws_rx_queue);
         }
         if (APP_HA_QUEUE_LENGTH > 0) {
-            size_t pct = (ws_q_used * 100U) / (size_t)APP_HA_QUEUE_LENGTH;
+            size_t pct = (ws_q_used * 100U) / (size_t) APP_HA_QUEUE_LENGTH;
             if (pct > 100U) {
                 pct = 100U;
             }
-            ws_q_fill_pct = (uint8_t)pct;
+            ws_q_fill_pct = (uint8_t) pct;
         }
         bg_budget_level = ha_client_eval_bg_budget_level(free_internal, ws_q_fill_pct, ws_error_streak);
         ha_client_update_bg_budget_state(bg_budget_level, free_internal, ws_q_fill_pct, ws_error_streak, now_ms);
 
         bool ws_bad_input_recent = false;
-        if (last_ws_bad_input_unix_ms > 0 &&
-            (now_ms - last_ws_bad_input_unix_ms) <= HA_WS_GET_STATES_BAD_INPUT_COOLDOWN_MS) {
+        if (last_ws_bad_input_unix_ms > 0 && (now_ms - last_ws_bad_input_unix_ms) <= HA_WS_GET_STATES_BAD_INPUT_COOLDOWN_MS) {
             ws_bad_input_recent = true;
         } else if (ha_client_is_tls_bad_input_data(last_ws_tls_stack_err)) {
             ws_bad_input_recent = true;
@@ -5671,8 +5433,7 @@ static void ha_client_task(void *arg)
             if (wifi_down_since_ms == 0) {
                 wifi_down_since_ms = now_ms;
             }
-            if (wifi_seen_connected_once &&
-                (now_ms - wifi_down_since_ms) >= HA_WIFI_DOWN_RECOVERY_MS &&
+            if (wifi_seen_connected_once && (now_ms - wifi_down_since_ms) >= HA_WIFI_DOWN_RECOVERY_MS &&
                 (now_ms - last_wifi_force_recover_ms) >= HA_WIFI_FORCE_RECOVER_COOLDOWN_MS) {
                 if (connected) {
                     ESP_LOGW(TAG_HA_CLIENT, "Wi-Fi link appears down while WS is still connected, stopping websocket");
@@ -5692,13 +5453,12 @@ static void ha_client_task(void *arg)
                 }
 
                 bool used_transport_recover = false;
-                esp_err_t recover_err =
-                    ha_client_force_recover_with_escalation(false, "wifi-link-down", &used_transport_recover);
+                esp_err_t recover_err = ha_client_force_recover_with_escalation(false, "wifi-link-down", &used_transport_recover);
                 if (recover_err == ESP_OK) {
                     ESP_LOGW(TAG_HA_CLIENT,
-                        "Forced %s recover after %" PRId64 " ms of link-down state",
-                        used_transport_recover ? "C6 transport" : "Wi-Fi",
-                        (now_ms - wifi_down_since_ms));
+                             "Forced %s recover after %" PRId64 " ms of link-down state",
+                             used_transport_recover ? "C6 transport" : "Wi-Fi",
+                             (now_ms - wifi_down_since_ms));
                 } else {
                     ESP_LOGW(TAG_HA_CLIENT, "Failed to force network recover: %s", esp_err_to_name(recover_err));
                 }
@@ -5712,8 +5472,7 @@ static void ha_client_task(void *arg)
         if (wifi_up && wifi_seen_connected_once && pending_force_wifi_recover &&
             (now_ms - last_wifi_force_recover_ms) >= HA_WIFI_FORCE_RECOVER_COOLDOWN_MS) {
             if (!HA_WS_ESCALATE_RECOVER_WHEN_WIFI_UP) {
-                ESP_LOGW(TAG_HA_CLIENT,
-                    "Suppressing Wi-Fi/C6 recover on short WS sessions while Wi-Fi link is up (likely HA downtime)");
+                ESP_LOGW(TAG_HA_CLIENT, "Suppressing Wi-Fi/C6 recover on short WS sessions while Wi-Fi link is up (likely HA downtime)");
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.pending_force_wifi_recover = false;
                 s_client.ws_short_session_strikes = 0;
@@ -5724,7 +5483,7 @@ static void ha_client_task(void *arg)
             }
             if (ws_bad_input_recent) {
                 ESP_LOGW(TAG_HA_CLIENT,
-                    "Suppressing Wi-Fi recover on short WS sessions because last WS error is TLS BAD_INPUT_DATA (-0x7100)");
+                         "Suppressing Wi-Fi recover on short WS sessions because last WS error is TLS BAD_INPUT_DATA (-0x7100)");
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.pending_force_wifi_recover = false;
                 s_client.ws_short_session_strikes = 0;
@@ -5733,28 +5492,27 @@ static void ha_client_task(void *arg)
                 vTaskDelay(HA_CLIENT_TASK_DELAY_TICKS);
                 continue;
             }
-            bool prefer_transport_recover =
-                ws_short_session_strikes >= HA_WS_SHORT_SESSION_STRIKES_TO_TRANSPORT_RECOVER;
+            bool prefer_transport_recover = ws_short_session_strikes >= HA_WS_SHORT_SESSION_STRIKES_TO_TRANSPORT_RECOVER;
             bool used_transport_recover = false;
-            esp_err_t recover_err = ha_client_force_recover_with_escalation(
-                prefer_transport_recover, "ws-short-session-strikes", &used_transport_recover);
+            esp_err_t recover_err =
+                ha_client_force_recover_with_escalation(prefer_transport_recover, "ws-short-session-strikes", &used_transport_recover);
             if (recover_err == ESP_OK) {
                 if (used_transport_recover) {
                     ESP_LOGW(TAG_HA_CLIENT,
-                        "Forced C6 transport recover due to repeated short WS sessions (strike=%u/%u)",
-                        (unsigned)ws_short_session_strikes,
-                        (unsigned)HA_WS_SHORT_SESSION_STRIKES_TO_TRANSPORT_RECOVER);
+                             "Forced C6 transport recover due to repeated short WS sessions (strike=%u/%u)",
+                             (unsigned) ws_short_session_strikes,
+                             (unsigned) HA_WS_SHORT_SESSION_STRIKES_TO_TRANSPORT_RECOVER);
                 } else {
                     ESP_LOGW(TAG_HA_CLIENT,
-                        "Forced Wi-Fi recover due to repeated short WS sessions (strike=%u/%u)",
-                        (unsigned)ws_short_session_strikes,
-                        (unsigned)HA_WS_SHORT_SESSION_STRIKES_TO_WIFI_RECOVER);
+                             "Forced Wi-Fi recover due to repeated short WS sessions (strike=%u/%u)",
+                             (unsigned) ws_short_session_strikes,
+                             (unsigned) HA_WS_SHORT_SESSION_STRIKES_TO_WIFI_RECOVER);
                 }
             } else {
                 ESP_LOGW(TAG_HA_CLIENT,
-                    "Failed forced %s recover on WS short-session strikes: %s",
-                    prefer_transport_recover ? "C6 transport" : "Wi-Fi",
-                    esp_err_to_name(recover_err));
+                         "Failed forced %s recover on WS short-session strikes: %s",
+                         prefer_transport_recover ? "C6 transport" : "Wi-Fi",
+                         esp_err_to_name(recover_err));
             }
             last_wifi_force_recover_ms = now_ms;
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -5763,12 +5521,11 @@ static void ha_client_task(void *arg)
             xSemaphoreGive(s_client.mutex);
         }
 
-        if (wifi_up && wifi_seen_connected_once && !connected &&
-            ws_error_streak >= HA_WS_ERROR_STREAK_WIFI_RECOVER_THRESHOLD &&
+        if (wifi_up && wifi_seen_connected_once && !connected && ws_error_streak >= HA_WS_ERROR_STREAK_WIFI_RECOVER_THRESHOLD &&
             (now_ms - last_wifi_force_recover_ms) >= HA_WIFI_FORCE_RECOVER_COOLDOWN_MS) {
             if (!HA_WS_ESCALATE_RECOVER_WHEN_WIFI_UP) {
                 ESP_LOGW(TAG_HA_CLIENT,
-                    "Suppressing Wi-Fi/C6 recover on WS connect error streak while Wi-Fi link is up (likely HA downtime)");
+                         "Suppressing Wi-Fi/C6 recover on WS connect error streak while Wi-Fi link is up (likely HA downtime)");
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.ws_error_streak = 0;
                 xSemaphoreGive(s_client.mutex);
@@ -5778,7 +5535,7 @@ static void ha_client_task(void *arg)
             }
             if (ws_bad_input_recent) {
                 ESP_LOGW(TAG_HA_CLIENT,
-                    "Suppressing Wi-Fi recover on WS connect error streak because last WS error is TLS BAD_INPUT_DATA (-0x7100)");
+                         "Suppressing Wi-Fi recover on WS connect error streak because last WS error is TLS BAD_INPUT_DATA (-0x7100)");
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.ws_error_streak = 0;
                 xSemaphoreGive(s_client.mutex);
@@ -5786,26 +5543,21 @@ static void ha_client_task(void *arg)
                 vTaskDelay(HA_CLIENT_TASK_DELAY_TICKS);
                 continue;
             }
-            bool prefer_transport_recover =
-                ws_error_streak >= HA_WS_ERROR_STREAK_TRANSPORT_RECOVER_THRESHOLD;
+            bool prefer_transport_recover = ws_error_streak >= HA_WS_ERROR_STREAK_TRANSPORT_RECOVER_THRESHOLD;
             bool used_transport_recover = false;
-            esp_err_t recover_err = ha_client_force_recover_with_escalation(
-                prefer_transport_recover, "ws-connect-error-streak", &used_transport_recover);
+            esp_err_t recover_err =
+                ha_client_force_recover_with_escalation(prefer_transport_recover, "ws-connect-error-streak", &used_transport_recover);
             if (recover_err == ESP_OK) {
                 if (used_transport_recover) {
-                    ESP_LOGW(TAG_HA_CLIENT,
-                        "Forced C6 transport recover due to WS connect error streak=%u",
-                        (unsigned)ws_error_streak);
+                    ESP_LOGW(TAG_HA_CLIENT, "Forced C6 transport recover due to WS connect error streak=%u", (unsigned) ws_error_streak);
                 } else {
-                    ESP_LOGW(TAG_HA_CLIENT,
-                        "Forced Wi-Fi recover due to WS connect error streak=%u",
-                        (unsigned)ws_error_streak);
+                    ESP_LOGW(TAG_HA_CLIENT, "Forced Wi-Fi recover due to WS connect error streak=%u", (unsigned) ws_error_streak);
                 }
             } else {
                 ESP_LOGW(TAG_HA_CLIENT,
-                    "Failed forced %s recover on WS connect errors: %s",
-                    prefer_transport_recover ? "C6 transport" : "Wi-Fi",
-                    esp_err_to_name(recover_err));
+                         "Failed forced %s recover on WS connect errors: %s",
+                         prefer_transport_recover ? "C6 transport" : "Wi-Fi",
+                         esp_err_to_name(recover_err));
             }
             last_wifi_force_recover_ms = now_ms;
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -5824,17 +5576,15 @@ static void ha_client_task(void *arg)
             ping_timeout_strikes = s_client.ping_timeout_strikes;
             xSemaphoreGive(s_client.mutex);
             if (ping_timeout_strikes < HA_PING_TIMEOUT_STRIKES_TO_RECONNECT) {
-                ESP_LOGW(TAG_HA_CLIENT,
-                    "HA pong timeout (id=%" PRIu32 ", age=%" PRId64 " ms), strike=%u/%u; keeping websocket alive",
-                    ping_inflight_id, (now_ms - ping_sent_unix_ms), (unsigned)ping_timeout_strikes,
-                    (unsigned)HA_PING_TIMEOUT_STRIKES_TO_RECONNECT);
+                ESP_LOGW(TAG_HA_CLIENT, "HA pong timeout (id=%" PRIu32 ", age=%" PRId64 " ms), strike=%u/%u; keeping websocket alive",
+                         ping_inflight_id, (now_ms - ping_sent_unix_ms), (unsigned) ping_timeout_strikes,
+                         (unsigned) HA_PING_TIMEOUT_STRIKES_TO_RECONNECT);
                 continue;
             }
 
-            ESP_LOGW(TAG_HA_CLIENT,
-                "HA pong timeout (id=%" PRIu32 ", age=%" PRId64 " ms), strike=%u/%u; forcing websocket reconnect",
-                ping_inflight_id, (now_ms - ping_sent_unix_ms), (unsigned)ping_timeout_strikes,
-                (unsigned)HA_PING_TIMEOUT_STRIKES_TO_RECONNECT);
+            ESP_LOGW(TAG_HA_CLIENT, "HA pong timeout (id=%" PRIu32 ", age=%" PRId64 " ms), strike=%u/%u; forcing websocket reconnect",
+                     ping_inflight_id, (now_ms - ping_sent_unix_ms), (unsigned) ping_timeout_strikes,
+                     (unsigned) HA_PING_TIMEOUT_STRIKES_TO_RECONNECT);
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
             s_client.ws_error_streak++;
             xSemaphoreGive(s_client.mutex);
@@ -5870,7 +5620,7 @@ static void ha_client_task(void *arg)
                 }
             }
         }
-        ws_restart_wait_ms += (int64_t)(esp_random() % (uint32_t)(HA_WS_RESTART_JITTER_MS + 1));
+        ws_restart_wait_ms += (int64_t) (esp_random() % (uint32_t) (HA_WS_RESTART_JITTER_MS + 1));
 
         if (!connected && wifi_up && !ha_auth_state_blocked() && (now_ms - last_ws_restart_ms) >= ws_restart_wait_ms) {
             if (ws_running && (now_ms - last_ws_restart_ms) < HA_WS_CONNECT_GRACE_MS) {
@@ -5886,8 +5636,8 @@ static void ha_client_task(void *arg)
             ha_client_log_mem_snapshot("ws_restart_attempt", false);
             esp_err_t ws_err = ha_ws_start(&ws_cfg);
             if (ws_err != ESP_OK) {
-                ESP_LOGW(TAG_HA_CLIENT, "WebSocket restart failed: %s (next retry in %" PRId64 " ms)",
-                    esp_err_to_name(ws_err), ws_restart_wait_ms);
+                ESP_LOGW(TAG_HA_CLIENT, "WebSocket restart failed: %s (next retry in %" PRId64 " ms)", esp_err_to_name(ws_err),
+                         ws_restart_wait_ms);
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.ws_error_streak++;
                 xSemaphoreGive(s_client.mutex);
@@ -5926,9 +5676,8 @@ static void ha_client_task(void *arg)
                 xSemaphoreGive(s_client.mutex);
             }
         }
-        if (connected && authenticated && layout_needs_ha_energy && !energy_prefs_req_inflight &&
-            !energy_stats_req_inflight && now_ms >= next_energy_sync_unix_ms &&
-            (!sub_state_via_entities || entities_sub_sent_count >= entities_sub_target_count)) {
+        if (connected && authenticated && layout_needs_ha_energy && !energy_prefs_req_inflight && !energy_stats_req_inflight &&
+            now_ms >= next_energy_sync_unix_ms && (!sub_state_via_entities || entities_sub_sent_count >= entities_sub_target_count)) {
             /* Central TLS gate: no other heavy WS request in flight + cooldown elapsed. */
             bool gate_ok = false;
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -5964,25 +5713,27 @@ static void ha_client_task(void *arg)
             }
         }
         if (connected && authenticated && ha_room_registry_is_due()) {
-            (void)ha_client_send_room_registry_requests();
+            (void) ha_client_send_room_registry_requests();
         }
         if (connected && authenticated && ha_evcc_sessions_is_due() && !ha_client_heavy_gate_is_busy()) {
             uint32_t token = ha_client_next_message_id();
             cJSON *request = ha_evcc_sessions_next_request(token);
             if (request) {
-                esp_err_t err = ha_client_send_command_with_response(request, evcc_sessions_reply, (void *)(uintptr_t)token);
-                if (err != ESP_OK) ha_evcc_sessions_send_failed(err == ESP_ERR_INVALID_STATE);
+                esp_err_t err = ha_client_send_command_with_response(request, evcc_sessions_reply, (void *) (uintptr_t) token);
+                if (err != ESP_OK)
+                    ha_evcc_sessions_send_failed(err == ESP_ERR_INVALID_STATE);
             }
         }
         if (connected && authenticated && ha_evcc_vehicle_names_is_due(now_ms) && !ha_client_heavy_gate_is_busy()) {
             uint32_t token = ha_client_next_message_id();
             cJSON *request = ha_evcc_vehicle_names_next_request(token, now_ms);
-            if (request && ha_client_send_command_with_response(request, ha_evcc_vehicle_names_reply, (void *)(uintptr_t)token) != ESP_OK)
+            if (request && ha_client_send_command_with_response(request, ha_evcc_vehicle_names_reply, (void *) (uintptr_t) token) != ESP_OK)
                 ha_evcc_vehicle_names_result(token, false, NULL);
         }
         if (connected && authenticated && ha_evcc_lookup_is_due(now_ms)) {
             cJSON *req = ha_evcc_lookup_next_request(ha_client_next_message_id(), now_ms);
-            if (req != NULL && ha_client_send_json(req) != ESP_OK) ha_evcc_lookup_send_failed();
+            if (req != NULL && ha_client_send_json(req) != ESP_OK)
+                ha_evcc_lookup_send_failed();
             cJSON_Delete(req);
         }
         if (connected && authenticated && ha_printer_lookup_is_due(now_ms)) {
@@ -6001,11 +5752,12 @@ static void ha_client_task(void *arg)
         if (connected && authenticated && s_registry_lookup_due) {
             /* new entities of a saved layout: their display precision and integration (a Stocks & ETFs quote) */
             s_registry_lookup_due = false;
-            char *ids = calloc((size_t)HA_LAYOUT_ENTITY_MAX, APP_MAX_ENTITY_ID_LEN);
+            char *ids = calloc((size_t) HA_LAYOUT_ENTITY_MAX, APP_MAX_ENTITY_ID_LEN);
             if (ids != NULL) {
                 bool need_weather_forecast = false;
-                const size_t count = ha_client_collect_layout_entity_ids(ids, (size_t)HA_LAYOUT_ENTITY_MAX, &need_weather_forecast);
-                if (!ha_display_precision_set_wanted(ids, count)) s_registry_lookup_due = true;
+                const size_t count = ha_client_collect_layout_entity_ids(ids, (size_t) HA_LAYOUT_ENTITY_MAX, &need_weather_forecast);
+                if (!ha_display_precision_set_wanted(ids, count))
+                    s_registry_lookup_due = true;
                 free(ids);
             } else {
                 s_registry_lookup_due = true; /* a temporary allocation failure must not lose the new layout's lookup */
@@ -6019,32 +5771,23 @@ static void ha_client_task(void *arg)
             cJSON_Delete(dp_req);
         }
         if (connected && authenticated && light_discovery_requested && !light_discovery_inflight) {
-            if (APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED &&
-                light_discovery_phase == HA_LIGHT_DISCOVERY_PHASE_TEMPLATE) {
+            if (APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED && light_discovery_phase == HA_LIGHT_DISCOVERY_PHASE_TEMPLATE) {
                 size_t largest_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
                 int64_t ws_age_ms = (ws_last_connected_unix_ms > 0) ? (now_ms - ws_last_connected_unix_ms) : 0;
                 int64_t discovery_wait_ms = now_ms - light_discovery_started_unix_ms;
                 size_t discovery_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-                ha_discovery_wait_t memory_wait = ha_discovery_memory_wait(discovery_wait_ms,
-                    discovery_internal, largest_internal,
-                    heap_caps_get_free_size(MALLOC_CAP_SPIRAM), heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), s_client.ws_url);
-                bool discovery_template_stable = !pending_subscribe &&
-                    !pending_get_states &&
-                    !ping_inflight &&
-                    !should_send_ping &&
-                    !should_run_priority_sync_step &&
-                    !should_run_initial_layout_sync_step &&
-                    !should_run_periodic_layout_sync_step &&
-                    ws_q_used == 0 &&
-                    ws_last_connected_unix_ms > 0 &&
-                    ws_age_ms >= HA_LIGHT_DISCOVERY_TEMPLATE_STABLE_DELAY_MS &&
-                    memory_wait == HA_DISCOVERY_WAIT_NONE &&
-                    now_ms >= light_discovery_next_step_unix_ms;
+                ha_discovery_wait_t memory_wait = ha_discovery_memory_wait(
+                    discovery_wait_ms, discovery_internal, largest_internal, heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                    heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), s_client.ws_url);
+                bool discovery_template_stable = !pending_subscribe && !pending_get_states && !ping_inflight && !should_send_ping &&
+                                                 !should_run_priority_sync_step && !should_run_initial_layout_sync_step &&
+                                                 !should_run_periodic_layout_sync_step && ws_q_used == 0 && ws_last_connected_unix_ms > 0 &&
+                                                 ws_age_ms >= HA_LIGHT_DISCOVERY_TEMPLATE_STABLE_DELAY_MS &&
+                                                 memory_wait == HA_DISCOVERY_WAIT_NONE && now_ms >= light_discovery_next_step_unix_ms;
                 if (discovery_template_stable) {
-                    (void)ha_client_light_discovery_template_step(light_discovery_template_offset,
-                        discovery_page_size, discovery_generation);
-                } else if ((now_ms - light_discovery_last_wait_log_unix_ms) >=
-                           HA_LIGHT_DISCOVERY_WAIT_LOG_INTERVAL_MS) {
+                    (void) ha_client_light_discovery_template_step(light_discovery_template_offset, discovery_page_size,
+                                                                   discovery_generation);
+                } else if ((now_ms - light_discovery_last_wait_log_unix_ms) >= HA_LIGHT_DISCOVERY_WAIT_LOG_INTERVAL_MS) {
                     const char *reason = "unknown";
                     if (pending_subscribe) {
                         reason = "subscriptions";
@@ -6057,8 +5800,7 @@ static void ha_client_task(void *arg)
                         reason = "sync";
                     } else if (ws_q_used != 0) {
                         reason = "ws_queue";
-                    } else if (ws_last_connected_unix_ms == 0 ||
-                               ws_age_ms < HA_LIGHT_DISCOVERY_TEMPLATE_STABLE_DELAY_MS) {
+                    } else if (ws_last_connected_unix_ms == 0 || ws_age_ms < HA_LIGHT_DISCOVERY_TEMPLATE_STABLE_DELAY_MS) {
                         reason = "ws_grace";
                     } else if (memory_wait != HA_DISCOVERY_WAIT_NONE) {
                         reason = ha_discovery_wait_name(memory_wait);
@@ -6066,38 +5808,34 @@ static void ha_client_task(void *arg)
                         reason = "page_delay";
                     }
                     ESP_LOGI(TAG_HA_CLIENT,
-                        "Entity discovery waiting: domain=%s reason=%s ws_age=%" PRId64 " ms wait=%" PRId64 " ms int_free=%u int_largest=%u ws_q=%u initial_done=%u",
-                        light_discovery_domain,
-                        reason,
-                        ws_age_ms,
-                        discovery_wait_ms,
-                        (unsigned)discovery_internal,
-                        (unsigned)largest_internal,
-                        (unsigned)ws_q_used,
-                        initial_layout_sync_done ? 1U : 0U);
+                             "Entity discovery waiting: domain=%s reason=%s ws_age=%" PRId64 " ms wait=%" PRId64
+                             " ms int_free=%u int_largest=%u ws_q=%u initial_done=%u",
+                             light_discovery_domain,
+                             reason,
+                             ws_age_ms,
+                             discovery_wait_ms,
+                             (unsigned) discovery_internal,
+                             (unsigned) largest_internal,
+                             (unsigned) ws_q_used,
+                             initial_layout_sync_done ? 1U : 0U);
                     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                     if (ha_discovery_matches(&s_client.discovery_guard, discovery_generation)) {
                         s_client.light_discovery_last_wait_log_unix_ms = now_ms;
-                        s_client.discovery_guard.reason = memory_wait != HA_DISCOVERY_WAIT_NONE ? memory_wait :
-                            (now_ms < light_discovery_next_step_unix_ms ? s_client.discovery_guard.reason : HA_DISCOVERY_WAIT_BUSY);
+                        s_client.discovery_guard.reason =
+                            memory_wait != HA_DISCOVERY_WAIT_NONE
+                                ? memory_wait
+                                : (now_ms < light_discovery_next_step_unix_ms ? s_client.discovery_guard.reason : HA_DISCOVERY_WAIT_BUSY);
                     }
                     xSemaphoreGive(s_client.mutex);
                 }
             } else if (APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED) {
                 size_t largest_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-                bool discovery_ws_stable = initial_layout_sync_done &&
-                    !pending_subscribe &&
-                    !pending_get_states &&
-                    !ping_inflight &&
-                    !should_send_ping &&
-                    !should_run_priority_sync_step &&
-                    !should_run_initial_layout_sync_step &&
-                    !should_run_periodic_layout_sync_step &&
-                    ws_q_used == 0 &&
-                    ws_last_connected_unix_ms > 0 &&
-                    (now_ms - ws_last_connected_unix_ms) >= HA_LIGHT_DISCOVERY_WS_STABLE_DELAY_MS &&
-                    free_internal >= HA_LIGHT_DISCOVERY_MIN_INTERNAL_FREE_BYTES &&
-                    largest_internal >= HA_LIGHT_DISCOVERY_MIN_INTERNAL_LARGEST_BYTES;
+                bool discovery_ws_stable = initial_layout_sync_done && !pending_subscribe && !pending_get_states && !ping_inflight &&
+                                           !should_send_ping && !should_run_priority_sync_step && !should_run_initial_layout_sync_step &&
+                                           !should_run_periodic_layout_sync_step && ws_q_used == 0 && ws_last_connected_unix_ms > 0 &&
+                                           (now_ms - ws_last_connected_unix_ms) >= HA_LIGHT_DISCOVERY_WS_STABLE_DELAY_MS &&
+                                           free_internal >= HA_LIGHT_DISCOVERY_MIN_INTERNAL_FREE_BYTES &&
+                                           largest_internal >= HA_LIGHT_DISCOVERY_MIN_INTERNAL_LARGEST_BYTES;
                 if (discovery_ws_stable) {
                     /* Central TLS gate: defer if another heavy WS request is in flight
                      * or the heavy-cooldown has not yet elapsed. */
@@ -6115,12 +5853,11 @@ static void ha_client_task(void *arg)
                     }
                 }
             } else {
-                (void)ha_client_light_discovery_refresh_from_model(light_discovery_domain, NULL, now_ms);
+                (void) ha_client_light_discovery_refresh_from_model(light_discovery_domain, NULL, now_ms);
             }
         }
         if (connected && authenticated && pending_subscribe) {
-            bool use_entities_subscribe_seq =
-                (!rest_enabled && ws_entities_subscribe_supported && entities_sub_target_count > 0);
+            bool use_entities_subscribe_seq = (!rest_enabled && ws_entities_subscribe_supported && entities_sub_target_count > 0);
             if (use_entities_subscribe_seq) {
                 if (now_ms >= next_entities_subscribe_unix_ms) {
                     if (entities_sub_sent_count >= entities_sub_target_count) {
@@ -6140,8 +5877,7 @@ static void ha_client_task(void *arg)
                         xSemaphoreGive(s_client.mutex);
 
                         uint32_t req_id = 0;
-                        if (entity_id[0] != '\0' &&
-                            ha_client_send_subscribe_single_entity(entity_id, &req_id) == ESP_OK) {
+                        if (entity_id[0] != '\0' && ha_client_send_subscribe_single_entity(entity_id, &req_id) == ESP_OK) {
                             uint16_t sent_after = 0;
                             uint16_t target_after = 0;
                             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -6158,16 +5894,15 @@ static void ha_client_task(void *arg)
                             s_client.sub_state_via_entities = true;
                             s_client.sub_state_via_trigger = false;
                             s_client.trigger_sub_req_id = 0;
-                            s_client.pending_subscribe =
-                                (s_client.entities_sub_sent_count < s_client.entities_sub_target_count);
+                            s_client.pending_subscribe = (s_client.entities_sub_sent_count < s_client.entities_sub_target_count);
                             s_client.next_entities_subscribe_unix_ms = now_ms + HA_WS_ENTITIES_SUBSCRIBE_STEP_DELAY_MS;
                             /* Arm the completion watchdog once the final step went out. */
                             if (s_client.entities_sub_sent_count >= s_client.entities_sub_target_count) {
                                 s_client.entities_sub_all_sent_unix_ms = now_ms;
                             }
                             xSemaphoreGive(s_client.mutex);
-                            ESP_LOGI(TAG_HA_CLIENT, "WS subscribe_entities step %u/%u: %s",
-                                (unsigned)sent_after, (unsigned)target_after, entity_id);
+                            ESP_LOGI(TAG_HA_CLIENT, "WS subscribe_entities step %u/%u: %s", (unsigned) sent_after, (unsigned) target_after,
+                                     entity_id);
                         } else {
                             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                             s_client.next_entities_subscribe_unix_ms = now_ms + HA_AUTH_RETRY_INTERVAL_MS;
@@ -6199,10 +5934,8 @@ static void ha_client_task(void *arg)
          * one of the subscribed entities doesn't exist in HA (renamed,
          * deleted, typo in the layout).  We log every missing entity so
          * the user can fix the layout. */
-        if (connected && authenticated && sub_state_via_entities &&
-            !initial_layout_sync_done && entities_sub_target_count > 0 &&
-            entities_sub_sent_count >= entities_sub_target_count &&
-            entities_sub_all_sent_unix_ms > 0 &&
+        if (connected && authenticated && sub_state_via_entities && !initial_layout_sync_done && entities_sub_target_count > 0 &&
+            entities_sub_sent_count >= entities_sub_target_count && entities_sub_all_sent_unix_ms > 0 &&
             (now_ms - entities_sub_all_sent_unix_ms) >= HA_WS_ENTITIES_SUBSCRIBE_COMPLETION_TIMEOUT_MS) {
             bool watchdog_fired = false;
             uint16_t seen_local = 0;
@@ -6213,25 +5946,19 @@ static void ha_client_task(void *arg)
              * panics inside snprintf.  Allocate from the heap (PSRAM is
              * preferred; fall back to any available pool) and gracefully
              * degrade to "no names logged" if even that fails. */
-            char (*missing)[APP_MAX_ENTITY_ID_LEN] = heap_caps_malloc(
-                (size_t)HA_MISSING_ENTITIES_REPORT_MAX * APP_MAX_ENTITY_ID_LEN,
-                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            char (*missing)[APP_MAX_ENTITY_ID_LEN] =
+                heap_caps_malloc((size_t) HA_MISSING_ENTITIES_REPORT_MAX * APP_MAX_ENTITY_ID_LEN, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
             if (missing == NULL) {
-                missing = heap_caps_malloc(
-                    (size_t)HA_MISSING_ENTITIES_REPORT_MAX * APP_MAX_ENTITY_ID_LEN,
-                    MALLOC_CAP_8BIT);
+                missing = heap_caps_malloc((size_t) HA_MISSING_ENTITIES_REPORT_MAX * APP_MAX_ENTITY_ID_LEN, MALLOC_CAP_8BIT);
             }
-            const uint16_t missing_cap = (missing != NULL)
-                ? (uint16_t)HA_MISSING_ENTITIES_REPORT_MAX : 0;
+            const uint16_t missing_cap = (missing != NULL) ? (uint16_t) HA_MISSING_ENTITIES_REPORT_MAX : 0;
             uint16_t missing_count = 0;
             uint16_t missing_total = 0;
             bool queue_weather_bootstrap = false;
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-            if (!s_client.initial_layout_sync_done &&
-                s_client.entities_sub_all_sent_unix_ms > 0 &&
+            if (!s_client.initial_layout_sync_done && s_client.entities_sub_all_sent_unix_ms > 0 &&
                 s_client.entities_sub_sent_count >= s_client.entities_sub_target_count &&
-                (now_ms - s_client.entities_sub_all_sent_unix_ms) >=
-                    HA_WS_ENTITIES_SUBSCRIBE_COMPLETION_TIMEOUT_MS) {
+                (now_ms - s_client.entities_sub_all_sent_unix_ms) >= HA_WS_ENTITIES_SUBSCRIBE_COMPLETION_TIMEOUT_MS) {
                 seen_local = s_client.entities_sub_seen_count;
                 target_local = s_client.entities_sub_target_count;
                 for (uint16_t ti = 0; ti < target_local && ti < HA_WS_ENTITIES_SUB_MAX; ti++) {
@@ -6242,8 +5969,7 @@ static void ha_client_task(void *arg)
                     bool found = false;
                     for (uint16_t si = 0; si < seen_local && si < HA_WS_ENTITIES_SUB_MAX; si++) {
                         const char *seen = ha_client_entities_sub_seen_at(si);
-                        if (seen != NULL &&
-                            strncmp(seen, target, APP_MAX_ENTITY_ID_LEN) == 0) {
+                        if (seen != NULL && strncmp(seen, target, APP_MAX_ENTITY_ID_LEN) == 0) {
                             found = true;
                             break;
                         }
@@ -6277,16 +6003,15 @@ static void ha_client_task(void *arg)
             xSemaphoreGive(s_client.mutex);
             if (watchdog_fired) {
                 ESP_LOGW(TAG_HA_CLIENT,
-                    "Initial sync watchdog: forcing done after %lld ms (seen=%u/%u, missing=%u). "
-                    "Heavy-gated requests were blocked; check the layout for renamed/deleted entities.",
-                    (long long)(now_ms - entities_sub_all_sent_unix_ms),
-                    (unsigned)seen_local, (unsigned)target_local, (unsigned)missing_total);
+                         "Initial sync watchdog: forcing done after %lld ms (seen=%u/%u, missing=%u). "
+                         "Heavy-gated requests were blocked; check the layout for renamed/deleted entities.",
+                         (long long) (now_ms - entities_sub_all_sent_unix_ms), (unsigned) seen_local, (unsigned) target_local,
+                         (unsigned) missing_total);
                 for (uint16_t i = 0; i < missing_count; i++) {
                     ESP_LOGW(TAG_HA_CLIENT, "  missing entity (not in HA): %s", missing[i]);
                 }
                 if (missing_total > missing_count) {
-                    ESP_LOGW(TAG_HA_CLIENT, "  (+%u more missing entities not listed)",
-                        (unsigned)(missing_total - missing_count));
+                    ESP_LOGW(TAG_HA_CLIENT, "  (+%u more missing entities not listed)", (unsigned) (missing_total - missing_count));
                 }
                 if (queue_weather_bootstrap) {
                     ha_client_queue_weather_priority_sync_from_layout(now_ms);
@@ -6299,12 +6024,10 @@ static void ha_client_task(void *arg)
             }
         }
         if (connected && authenticated && !rest_enabled && !sub_state_via_entities && APP_HA_FETCH_INITIAL_STATES &&
-            !initial_layout_sync_done && !pending_subscribe && !pending_get_states &&
-            now_ms >= ws_get_states_block_until_unix_ms) {
+            !initial_layout_sync_done && !pending_subscribe && !pending_get_states && now_ms >= ws_get_states_block_until_unix_ms) {
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
             if (!s_client.rest_enabled && !s_client.sub_state_via_entities && APP_HA_FETCH_INITIAL_STATES &&
-                !s_client.initial_layout_sync_done &&
-                !s_client.pending_subscribe && !s_client.pending_get_states &&
+                !s_client.initial_layout_sync_done && !s_client.pending_subscribe && !s_client.pending_get_states &&
                 now_ms >= s_client.ws_get_states_block_until_unix_ms) {
                 s_client.pending_get_states = true;
                 s_client.next_initial_layout_sync_unix_ms = now_ms + HA_WS_GET_STATES_POST_SUBSCRIBE_DELAY_MS;
@@ -6315,8 +6038,8 @@ static void ha_client_task(void *arg)
             xSemaphoreGive(s_client.mutex);
         }
         if (connected && authenticated && pending_get_states) {
-            bool session_ready = (ws_last_connected_unix_ms == 0) ||
-                ((now_ms - ws_last_connected_unix_ms) >= HA_WS_GET_STATES_MIN_SESSION_MS);
+            bool session_ready =
+                (ws_last_connected_unix_ms == 0) || ((now_ms - ws_last_connected_unix_ms) >= HA_WS_GET_STATES_MIN_SESSION_MS);
             if (session_ready && now_ms >= next_initial_layout_sync_unix_ms) {
                 if (ha_client_send_get_states() == ESP_OK) {
                     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -6378,16 +6101,14 @@ static void ha_client_task(void *arg)
                     xSemaphoreGive(s_client.mutex);
 
                     if (has_work) {
-                        esp_err_t sync_err =
-                            ha_client_fetch_state_http(entity_id, layout_needs_weather_forecast, false);
+                        esp_err_t sync_err = ha_client_fetch_state_http(entity_id, layout_needs_weather_forecast, false);
                         if (sync_err == ESP_OK) {
                             ha_client_publish_event(EV_HA_STATE_CHANGED, entity_id);
                         }
 
                         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-                        if (!(sync_err == ESP_OK || sync_err == ESP_ERR_INVALID_RESPONSE ||
-                                sync_err == ESP_ERR_NOT_FOUND || sync_err == ESP_ERR_TIMEOUT ||
-                                sync_err == ESP_ERR_NOT_SUPPORTED)) {
+                        if (!(sync_err == ESP_OK || sync_err == ESP_ERR_INVALID_RESPONSE || sync_err == ESP_ERR_NOT_FOUND ||
+                              sync_err == ESP_ERR_TIMEOUT || sync_err == ESP_ERR_NOT_SUPPORTED)) {
                             ha_client_priority_sync_queue_push_locked(entity_id);
                             s_client.next_priority_sync_unix_ms = now_ms + HA_PRIORITY_SYNC_RETRY_INTERVAL_MS;
                         } else {
@@ -6409,8 +6130,8 @@ static void ha_client_task(void *arg)
                 has_work = ha_client_priority_sync_queue_pop_locked(entity_id, sizeof(entity_id));
                 ws_req_inflight = s_client.weather_ws_req_inflight;
                 xSemaphoreGive(s_client.mutex);
-                ws_weather_stable = (ws_last_connected_unix_ms > 0) &&
-                    ((now_ms - ws_last_connected_unix_ms) >= HA_WS_WEATHER_PRIORITY_GRACE_MS);
+                ws_weather_stable =
+                    (ws_last_connected_unix_ms > 0) && ((now_ms - ws_last_connected_unix_ms) >= HA_WS_WEATHER_PRIORITY_GRACE_MS);
 
                 if (has_work) {
                     if (!ha_client_entity_is_weather(entity_id)) {
@@ -6454,8 +6175,7 @@ static void ha_client_task(void *arg)
                             if (ws_req_err == ESP_OK) {
                                 s_client.weather_ws_req_inflight = true;
                                 s_client.weather_ws_req_id = ws_req_id;
-                                safe_copy_cstr(
-                                    s_client.weather_ws_req_entity_id, sizeof(s_client.weather_ws_req_entity_id), entity_id);
+                                safe_copy_cstr(s_client.weather_ws_req_entity_id, sizeof(s_client.weather_ws_req_entity_id), entity_id);
                                 s_client.next_priority_sync_unix_ms = now_ms + ha_client_interval_priority_step_ms(bg_budget_level);
                             } else {
                                 ha_client_priority_sync_queue_push_locked(entity_id);
@@ -6490,8 +6210,7 @@ static void ha_client_task(void *arg)
                 uint32_t entity_count = 0;
                 uint32_t index = initial_layout_sync_index;
                 uint32_t imported = initial_layout_sync_imported;
-                esp_err_t sync_err =
-                    ha_client_sync_layout_entity_step(true, &index, &entity_count, &imported, &done, !rest_enabled);
+                esp_err_t sync_err = ha_client_sync_layout_entity_step(true, &index, &entity_count, &imported, &done, !rest_enabled);
 
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.initial_layout_sync_index = index;
@@ -6511,8 +6230,8 @@ static void ha_client_task(void *arg)
                 xSemaphoreGive(s_client.mutex);
 
                 if (done) {
-                    ESP_LOGI(TAG_HA_CLIENT, "Initial layout state sync: imported %u/%u entities", (unsigned)imported,
-                        (unsigned)entity_count);
+                    ESP_LOGI(TAG_HA_CLIENT, "Initial layout state sync: imported %u/%u entities", (unsigned) imported,
+                             (unsigned) entity_count);
                     ha_client_publish_event(EV_HA_CONNECTED, NULL);
                     if (!rest_enabled && layout_needs_weather_forecast) {
                         ha_client_queue_weather_priority_sync_from_layout(now_ms);
@@ -6538,8 +6257,7 @@ static void ha_client_task(void *arg)
                 bool done = false;
                 uint32_t entity_count = 0;
                 uint32_t cursor = periodic_layout_sync_cursor;
-                esp_err_t sync_err =
-                    ha_client_sync_layout_entity_step(false, &cursor, &entity_count, NULL, &done, false);
+                esp_err_t sync_err = ha_client_sync_layout_entity_step(false, &cursor, &entity_count, NULL, &done, false);
 
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.periodic_layout_sync_cursor = cursor;
@@ -6550,8 +6268,8 @@ static void ha_client_task(void *arg)
                     s_client.next_periodic_layout_sync_unix_ms = now_ms + HA_PERIODIC_LAYOUT_SYNC_RETRY_INTERVAL_MS;
                 }
                 xSemaphoreGive(s_client.mutex);
-                (void)entity_count;
-                (void)done;
+                (void) entity_count;
+                (void) done;
             }
         }
 
@@ -6559,8 +6277,7 @@ static void ha_client_task(void *arg)
     }
 }
 
-static void *cjson_psram_malloc(size_t sz)
-{
+static void *cjson_psram_malloc(size_t sz) {
     void *p = heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (p == NULL) {
         p = malloc(sz);
@@ -6568,15 +6285,12 @@ static void *cjson_psram_malloc(size_t sz)
     return p;
 }
 
-static void cjson_psram_free(void *ptr)
-{
+static void cjson_psram_free(void *ptr) {
     free(ptr);
 }
 
-esp_err_t ha_client_start(const ha_client_config_t *cfg)
-{
-    if (cfg == NULL || cfg->ws_url == NULL || cfg->access_token == NULL || cfg->ws_url[0] == '\0' ||
-        cfg->access_token[0] == '\0') {
+esp_err_t ha_client_start(const ha_client_config_t *cfg) {
+    if (cfg == NULL || cfg->ws_url == NULL || cfg->access_token == NULL || cfg->ws_url[0] == '\0' || cfg->access_token[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
     if (s_client.started) {
@@ -6586,7 +6300,7 @@ esp_err_t ha_client_start(const ha_client_config_t *cfg)
     /* Route all cJSON allocations to PSRAM to keep internal RAM free for TLS. */
     static bool s_cjson_hooks_set = false;
     if (!s_cjson_hooks_set) {
-        cJSON_Hooks hooks = { .malloc_fn = cjson_psram_malloc, .free_fn = cjson_psram_free };
+        cJSON_Hooks hooks = {.malloc_fn = cjson_psram_malloc, .free_fn = cjson_psram_free};
         cJSON_InitHooks(&hooks);
         s_cjson_hooks_set = true;
     }
@@ -6724,18 +6438,16 @@ esp_err_t ha_client_start(const ha_client_config_t *cfg)
     ESP_LOGI(TAG_HA_CLIENT, "HA REST fallback: %s", s_client.rest_enabled ? "enabled" : "disabled (WS-only)");
 
     int64_t effective_ping_ms = ha_client_ping_interval_ms_effective();
-    if (effective_ping_ms != (int64_t)APP_HA_PING_INTERVAL_MS) {
-        ESP_LOGW(TAG_HA_CLIENT, "Configured HA ping interval %d ms too low, clamped to %" PRId64 " ms",
-            APP_HA_PING_INTERVAL_MS, effective_ping_ms);
+    if (effective_ping_ms != (int64_t) APP_HA_PING_INTERVAL_MS) {
+        ESP_LOGW(TAG_HA_CLIENT, "Configured HA ping interval %d ms too low, clamped to %" PRId64 " ms", APP_HA_PING_INTERVAL_MS,
+                 effective_ping_ms);
     }
 
     BaseType_t created = pdFAIL;
 #if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
-    created = xTaskCreatePinnedToCore(
-        ha_client_task, "ha_client", APP_HA_TASK_STACK, NULL, APP_HA_TASK_PRIO, &s_client.task_handle, 0);
+    created = xTaskCreatePinnedToCore(ha_client_task, "ha_client", APP_HA_TASK_STACK, NULL, APP_HA_TASK_PRIO, &s_client.task_handle, 0);
 #else
-    created = xTaskCreate(
-        ha_client_task, "ha_client", APP_HA_TASK_STACK, NULL, APP_HA_TASK_PRIO, &s_client.task_handle);
+    created = xTaskCreate(ha_client_task, "ha_client", APP_HA_TASK_STACK, NULL, APP_HA_TASK_PRIO, &s_client.task_handle);
 #endif
     if (created != pdPASS) {
         if (s_ws_rx_buf != NULL) {
@@ -6767,8 +6479,7 @@ esp_err_t ha_client_start(const ha_client_config_t *cfg)
     return ESP_OK;
 }
 
-void ha_client_stop(void)
-{
+void ha_client_stop(void) {
     if (!s_client.started) {
         return;
     }
@@ -6892,8 +6603,7 @@ void ha_client_stop(void)
     ha_client_free_entities_sub_buffers();
 }
 
-esp_err_t ha_client_notify_layout_updated(void)
-{
+esp_err_t ha_client_notify_layout_updated(void) {
     if (s_client.mutex == NULL) {
         return ESP_OK;
     }
@@ -6918,8 +6628,7 @@ esp_err_t ha_client_notify_layout_updated(void)
     rest_enabled = s_client.rest_enabled;
     ws_entities_stream = (!rest_enabled && HA_USE_WS_ENTITIES_SUBSCRIPTION && s_client.ws_entities_subscribe_supported);
     if (has_snapshot) {
-        entity_set_changed =
-            (s_client.layout_entity_signature != new_signature) || (s_client.layout_entity_count != new_count);
+        entity_set_changed = (s_client.layout_entity_signature != new_signature) || (s_client.layout_entity_count != new_count);
         forecast_capability_changed = (s_client.layout_needs_weather_forecast != new_need_weather_forecast);
         energy_capability_changed = (s_client.layout_needs_ha_energy != new_need_ha_energy);
         s_client.layout_entity_signature = new_signature;
@@ -6956,7 +6665,7 @@ esp_err_t ha_client_notify_layout_updated(void)
             s_client.next_periodic_layout_sync_unix_ms = now_ms + ha_client_interval_periodic_step_ms(s_client.bg_budget_level);
             scheduled_resync = APP_HA_FETCH_INITIAL_STATES;
         } else if (ws_entities_stream) {
-            size_t max_entities = (size_t)HA_LAYOUT_ENTITY_MAX;
+            size_t max_entities = (size_t) HA_LAYOUT_ENTITY_MAX;
             char *entity_ids = calloc(max_entities, APP_MAX_ENTITY_ID_LEN);
             size_t entity_count = 0;
             if (entity_ids != NULL) {
@@ -6964,8 +6673,7 @@ esp_err_t ha_client_notify_layout_updated(void)
                 entity_count = ha_client_collect_layout_entity_ids(entity_ids, max_entities, &need_weather_forecast);
                 s_client.layout_needs_weather_forecast = need_weather_forecast;
             }
-            uint16_t target_count =
-                (entity_count > HA_WS_ENTITIES_SUB_MAX) ? HA_WS_ENTITIES_SUB_MAX : (uint16_t)entity_count;
+            uint16_t target_count = (entity_count > HA_WS_ENTITIES_SUB_MAX) ? HA_WS_ENTITIES_SUB_MAX : (uint16_t) entity_count;
             /* Subscribe the entities the previous layout did not have first: they have no state yet and show
              * "unavailable" until their step runs, one step per HA_WS_ENTITIES_SUBSCRIBE_STEP_DELAY_MS, while the
              * known ones keep their last state in the model. Saving a layout with one new tile used to leave
@@ -6974,7 +6682,7 @@ esp_err_t ha_client_notify_layout_updated(void)
             if (known != NULL) {
                 const uint16_t old_count = s_client.entities_sub_target_count;
                 for (uint16_t i = 0; i < target_count; i++) {
-                    const char *id = entity_ids + ((size_t)i * APP_MAX_ENTITY_ID_LEN);
+                    const char *id = entity_ids + ((size_t) i * APP_MAX_ENTITY_ID_LEN);
                     for (uint16_t j = 0; j < old_count && !known[i]; j++) {
                         const char *old_id = ha_client_entities_sub_target_at(j);
                         known[i] = (old_id != NULL && strncmp(id, old_id, APP_MAX_ENTITY_ID_LEN) == 0);
@@ -6990,7 +6698,7 @@ esp_err_t ha_client_notify_layout_updated(void)
                     }
                     char *target = ha_client_entities_sub_target_at(slot++);
                     if (target != NULL) {
-                        safe_copy_cstr(target, APP_MAX_ENTITY_ID_LEN, entity_ids + ((size_t)i * APP_MAX_ENTITY_ID_LEN));
+                        safe_copy_cstr(target, APP_MAX_ENTITY_ID_LEN, entity_ids + ((size_t) i * APP_MAX_ENTITY_ID_LEN));
                     }
                 }
             }
@@ -7038,8 +6746,7 @@ esp_err_t ha_client_notify_layout_updated(void)
         s_client.priority_sync_head = 0;
         s_client.priority_sync_tail = 0;
         s_client.priority_sync_count = 0;
-        s_client.next_priority_sync_unix_ms =
-            rest_enabled ? now_ms : (now_ms + HA_WS_WEATHER_PRIORITY_GRACE_MS);
+        s_client.next_priority_sync_unix_ms = rest_enabled ? now_ms : (now_ms + HA_WS_WEATHER_PRIORITY_GRACE_MS);
         memset(s_client.service_traces, 0, sizeof(s_client.service_traces));
 
         if (APP_HA_SUBSCRIBE_STATE_CHANGED) {
@@ -7069,8 +6776,7 @@ esp_err_t ha_client_notify_layout_updated(void)
             if (rest_enabled) {
                 ESP_LOGI(TAG_HA_CLIENT, "Layout updated: scheduled immediate HA resubscribe/resync");
             } else {
-                ESP_LOGI(TAG_HA_CLIENT,
-                    "Layout updated: scheduled immediate HA resubscribe/WS state sync (WS-only runtime)");
+                ESP_LOGI(TAG_HA_CLIENT, "Layout updated: scheduled immediate HA resubscribe/WS state sync (WS-only runtime)");
             }
         } else if (forecast_capability_changed) {
             ESP_LOGI(TAG_HA_CLIENT, "Layout updated: weather forecast capability changed, keeping current subscriptions");
@@ -7083,8 +6789,7 @@ esp_err_t ha_client_notify_layout_updated(void)
     return ESP_OK;
 }
 
-esp_err_t ha_client_request_energy_refresh(void)
-{
+esp_err_t ha_client_request_energy_refresh(void) {
     if (s_client.mutex == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -7094,8 +6799,8 @@ esp_err_t ha_client_request_energy_refresh(void)
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     if (s_client.started && s_client.authenticated) {
         s_client.layout_needs_ha_energy = true;
-        if (!s_client.pending_energy_prefs && !s_client.pending_energy_stats &&
-            !s_client.energy_prefs_req_inflight && !s_client.energy_stats_req_inflight &&
+        if (!s_client.pending_energy_prefs && !s_client.pending_energy_stats && !s_client.energy_prefs_req_inflight &&
+            !s_client.energy_stats_req_inflight &&
             (s_client.next_energy_sync_unix_ms == 0 || s_client.next_energy_sync_unix_ms <= now_ms)) {
             s_client.pending_energy_prefs = true;
             s_client.next_energy_sync_unix_ms = now_ms;
@@ -7108,8 +6813,7 @@ esp_err_t ha_client_request_energy_refresh(void)
     return scheduled ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
-bool ha_client_is_connected(void)
-{
+bool ha_client_is_connected(void) {
     bool authenticated = false;
     if (s_client.mutex != NULL) {
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -7119,33 +6823,30 @@ bool ha_client_is_connected(void)
     return ha_ws_is_connected() && authenticated;
 }
 
-static bool ha_client_reconnect_available_locked(void)
-{
-    return s_client.task_handle != NULL && s_client.ws_url[0] != '\0' &&
-        (!s_client.authenticated || ha_auth_state_blocked()) &&
-        ha_auth_state_retry_available(ha_client_now_ms());
+static bool ha_client_reconnect_available_locked(void) {
+    return s_client.task_handle != NULL && s_client.ws_url[0] != '\0' && (!s_client.authenticated || ha_auth_state_blocked()) &&
+           ha_auth_state_retry_available(ha_client_now_ms());
 }
 
-bool ha_client_reconnect_available(void)
-{
-    if (s_client.mutex == NULL || !net_mgr_is_connected()) return false;
+bool ha_client_reconnect_available(void) {
+    if (s_client.mutex == NULL || !net_mgr_is_connected())
+        return false;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     bool available = ha_client_reconnect_available_locked();
     xSemaphoreGive(s_client.mutex);
     return available;
 }
 
-bool ha_client_request_reconnect(void)
-{
-    if (s_client.mutex == NULL || !net_mgr_is_connected()) return false;
+bool ha_client_request_reconnect(void) {
+    if (s_client.mutex == NULL || !net_mgr_is_connected())
+        return false;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     bool requested = ha_client_reconnect_available_locked() && ha_auth_state_request_retry(ha_client_now_ms());
     xSemaphoreGive(s_client.mutex);
     return requested;
 }
 
-bool ha_client_is_initial_sync_done(void)
-{
+bool ha_client_is_initial_sync_done(void) {
     if (!APP_HA_FETCH_INITIAL_STATES) {
         return true;
     }
@@ -7159,20 +6860,21 @@ bool ha_client_is_initial_sync_done(void)
     return done;
 }
 
-bool ha_client_try_ui_status(bool *connected, bool *initial_sync_done)
-{
-    if (!connected || !initial_sync_done) return false;
+bool ha_client_try_ui_status(bool *connected, bool *initial_sync_done) {
+    if (!connected || !initial_sync_done)
+        return false;
     SemaphoreHandle_t mutex = s_client.mutex;
-    if (mutex && xSemaphoreTake(mutex, 0) != pdTRUE) return false;
+    if (mutex && xSemaphoreTake(mutex, 0) != pdTRUE)
+        return false;
     bool authenticated = mutex && s_client.authenticated;
     *initial_sync_done = !APP_HA_FETCH_INITIAL_STATES || (mutex && s_client.initial_layout_sync_done);
-    if (mutex) xSemaphoreGive(mutex);
+    if (mutex)
+        xSemaphoreGive(mutex);
     *connected = ha_ws_is_connected() && authenticated;
     return true;
 }
 
-void ha_client_get_diagnostics(ha_client_diagnostics_t *out)
-{
+void ha_client_get_diagnostics(ha_client_diagnostics_t *out) {
     if (out == NULL) {
         return;
     }
@@ -7194,9 +6896,9 @@ void ha_client_get_diagnostics(ha_client_diagnostics_t *out)
     xSemaphoreGive(s_client.mutex);
 }
 
-bool ha_client_get_http_context(ha_client_http_ctx_t *out)
-{
-    if (out == NULL) return false;
+bool ha_client_get_http_context(ha_client_http_ctx_t *out) {
+    if (out == NULL)
+        return false;
     memset(out, 0, sizeof(*out));
 
     char ws_url[APP_HA_WS_URL_MAX_LEN] = {0};
@@ -7205,17 +6907,17 @@ bool ha_client_get_http_context(ha_client_http_ctx_t *out)
     safe_copy_cstr(out->bearer_token, sizeof(out->bearer_token), s_client.access_token);
     xSemaphoreGive(s_client.mutex);
 
-    if (ws_url[0] == '\0' || ha_auth_state_blocked()) return false; /* auxiliary fetches carry the token too */
+    if (ws_url[0] == '\0' || ha_auth_state_blocked())
+        return false; /* auxiliary fetches carry the token too */
 
-    if (!ha_client_build_http_request_context(ws_url, out->base_url, sizeof(out->base_url), out->host_header,
-            sizeof(out->host_header), out->cert_common_name, sizeof(out->cert_common_name))) {
+    if (!ha_client_build_http_request_context(ws_url, out->base_url, sizeof(out->base_url), out->host_header, sizeof(out->host_header),
+                                              out->cert_common_name, sizeof(out->cert_common_name))) {
         return false;
     }
     return out->base_url[0] != '\0';
 }
 
-void ha_client_set_aux_http_pressure(bool active, int64_t hold_ms)
-{
+void ha_client_set_aux_http_pressure(bool active, int64_t hold_ms) {
     if (s_client.mutex == NULL) {
         return;
     }
@@ -7236,18 +6938,15 @@ void ha_client_set_aux_http_pressure(bool active, int64_t hold_ms)
     xSemaphoreGive(s_client.mutex);
 }
 
-bool ha_client_heavy_gate_is_busy(void)
-{
+bool ha_client_heavy_gate_is_busy(void) {
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     int64_t now_ms = esp_timer_get_time() / 1000;
-    bool busy = ha_client_heavy_in_flight_locked() ||
-                (now_ms < s_client.heavy_ws_gate_next_allowed_unix_ms);
+    bool busy = ha_client_heavy_in_flight_locked() || (now_ms < s_client.heavy_ws_gate_next_allowed_unix_ms);
     xSemaphoreGive(s_client.mutex);
     return busy;
 }
 
-esp_err_t ha_client_cancel_domain_entities(const char *domain, const char *search, uint32_t generation)
-{
+esp_err_t ha_client_cancel_domain_entities(const char *domain, const char *search, uint32_t generation) {
     const char *checked_domain = ha_discovery_domain_or_default(domain);
     char checked_search[APP_HA_DISCOVERY_SEARCH_MAX_LEN] = {0};
     ha_client_discovery_normalize_search(search, checked_search, sizeof(checked_search));
@@ -7257,22 +6956,19 @@ esp_err_t ha_client_cancel_domain_entities(const char *domain, const char *searc
     }
 
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    bool same_domain =
-        strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
-        strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
+    bool same_domain = strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
+                       strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
     bool pending = s_client.light_discovery_requested || s_client.light_discovery_inflight;
-    if (same_domain && ha_discovery_accept_poll(&s_client.discovery_guard, generation) &&
-        (pending || s_client.discovery_guard.failed)) {
-        ESP_LOGI(TAG_HA_CLIENT, "Entity discovery cancelled: domain=%s search=\"%s\"",
-            s_client.light_discovery_domain, s_client.light_discovery_search);
+    if (same_domain && ha_discovery_accept_poll(&s_client.discovery_guard, generation) && (pending || s_client.discovery_guard.failed)) {
+        ESP_LOGI(TAG_HA_CLIENT, "Entity discovery cancelled: domain=%s search=\"%s\"", s_client.light_discovery_domain,
+                 s_client.light_discovery_search);
         ha_client_light_discovery_abort_locked();
     }
     xSemaphoreGive(s_client.mutex);
     return ESP_OK;
 }
 
-esp_err_t ha_client_get_room_areas_json(bool refresh, char **out_json)
-{
+esp_err_t ha_client_get_room_areas_json(bool refresh, char **out_json) {
     if (out_json == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -7302,9 +6998,7 @@ esp_err_t ha_client_get_room_areas_json(bool refresh, char **out_json)
     return ESP_OK;
 }
 
-esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *search, bool refresh,
-    uint32_t generation, char **out_json)
-{
+esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *search, bool refresh, uint32_t generation, char **out_json) {
     if (out_json == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -7348,9 +7042,8 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
     bool has_cache_before = false;
     bool pending_before = false;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    bool same_domain_before =
-        strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
-        strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
+    bool same_domain_before = strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
+                              strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
     has_cache_before = same_domain_before && ha_client_light_discovery_has_ready_cache_locked();
     pending_before = same_domain_before && (s_client.light_discovery_requested || s_client.light_discovery_inflight);
     xSemaphoreGive(s_client.mutex);
@@ -7360,13 +7053,12 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
     if (APP_HA_LIGHT_DISCOVERY_TEMPLATE_ENABLED || APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED) {
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
         ha_client_discovery_expire_locked(now_ms);
-        bool same_domain =
-            strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
-            strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
+        bool same_domain = strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
+                           strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0;
         /* Old browser polls are reads of their generation, not new searches. */
         if (!ha_discovery_accept_poll(&s_client.discovery_guard, generation) || (generation && !same_domain)) {
-            ESP_LOGI(TAG_HA_CLIENT, "Entity discovery poll replaced: generation=%lu current=%lu",
-                (unsigned long)generation, (unsigned long)s_client.discovery_guard.generation);
+            ESP_LOGI(TAG_HA_CLIENT, "Entity discovery poll replaced: generation=%lu current=%lu", (unsigned long) generation,
+                     (unsigned long) s_client.discovery_guard.generation);
             cJSON_AddStringToObject(root, "status", "error");
             cJSON_AddStringToObject(root, "wait_reason", "replaced");
             cJSON_AddBoolToObject(root, "connected", connected);
@@ -7385,28 +7077,26 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
         }
         has_cache = same_domain && ha_client_light_discovery_has_ready_cache_locked();
         pending = same_domain && pending_any;
-        if (connected && !pending_any && (refresh || (!has_cache &&
-            (!same_domain || !s_client.discovery_guard.failed)))) {
+        if (connected && !pending_any && (refresh || (!has_cache && (!same_domain || !s_client.discovery_guard.failed)))) {
             if (ha_client_light_discovery_start_locked(checked_domain, checked_search, now_ms)) {
                 pending = true;
             }
         }
     } else {
         if (connected && (refresh || !has_cache_before || pending_before)) {
-            (void)ha_client_light_discovery_refresh_from_model(checked_domain, checked_search, now_ms);
+            (void) ha_client_light_discovery_refresh_from_model(checked_domain, checked_search, now_ms);
         }
 
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-        has_cache = strncmp(s_client.light_discovery_domain, checked_domain,
-                        sizeof(s_client.light_discovery_domain)) == 0 &&
-            strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0 &&
-            ha_client_light_discovery_has_ready_cache_locked();
+        has_cache = strncmp(s_client.light_discovery_domain, checked_domain, sizeof(s_client.light_discovery_domain)) == 0 &&
+                    strncmp(s_client.light_discovery_search, checked_search, sizeof(s_client.light_discovery_search)) == 0 &&
+                    ha_client_light_discovery_has_ready_cache_locked();
         pending = false;
     }
 
     const char *status = "empty";
-    bool same_query = strcmp(s_client.light_discovery_domain, checked_domain) == 0 &&
-        strcmp(s_client.light_discovery_search, checked_search) == 0;
+    bool same_query =
+        strcmp(s_client.light_discovery_domain, checked_domain) == 0 && strcmp(s_client.light_discovery_search, checked_search) == 0;
     if (same_query && s_client.discovery_guard.failed) {
         status = s_client.discovery_guard.timed_out ? "timeout" : "error";
     } else if (has_cache && pending) {
@@ -7429,18 +7119,20 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
     cJSON_AddStringToObject(root, "search", checked_search);
     cJSON_AddStringToObject(root, "phase", ha_client_light_discovery_phase_name(s_client.light_discovery_phase));
     cJSON_AddBoolToObject(root, "truncated", has_cache ? s_client.light_discovery_truncated : false);
-    cJSON_AddNumberToObject(root, "count", has_cache ? (double)s_client.light_discovery_count : 0.0);
+    cJSON_AddNumberToObject(root, "count", has_cache ? (double) s_client.light_discovery_count : 0.0);
     cJSON_AddNumberToObject(root, "loaded",
-        pending ? (double)s_client.light_discovery_pending_count : (has_cache ? (double)s_client.light_discovery_count : 0.0));
+                            pending ? (double) s_client.light_discovery_pending_count
+                                    : (has_cache ? (double) s_client.light_discovery_count : 0.0));
     cJSON_AddNumberToObject(root, "total",
-        pending ? (double)s_client.light_discovery_template_total :
-            (has_cache ? (double)s_client.light_discovery_template_total : 0.0));
-    cJSON_AddNumberToObject(root, "limit", (double)APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
-    cJSON_AddNumberToObject(root, "page_size", (double)s_client.discovery_page_size);
-    cJSON_AddNumberToObject(root, "updated_ms", has_cache ? (double)s_client.light_discovery_updated_unix_ms : 0.0);
-    cJSON_AddNumberToObject(root, "age_ms",
+                            pending ? (double) s_client.light_discovery_template_total
+                                    : (has_cache ? (double) s_client.light_discovery_template_total : 0.0));
+    cJSON_AddNumberToObject(root, "limit", (double) APP_HA_LIGHT_DISCOVERY_MAX_ITEMS);
+    cJSON_AddNumberToObject(root, "page_size", (double) s_client.discovery_page_size);
+    cJSON_AddNumberToObject(root, "updated_ms", has_cache ? (double) s_client.light_discovery_updated_unix_ms : 0.0);
+    cJSON_AddNumberToObject(
+        root, "age_ms",
         (has_cache && s_client.light_discovery_updated_unix_ms > 0 && now_ms >= s_client.light_discovery_updated_unix_ms)
-            ? (double)(now_ms - s_client.light_discovery_updated_unix_ms)
+            ? (double) (now_ms - s_client.light_discovery_updated_unix_ms)
             : 0.0);
 
     if (has_cache) {
@@ -7483,8 +7175,7 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
     return ESP_OK;
 }
 
-esp_err_t ha_client_call_service(const char *domain, const char *service, const char *json_service_data)
-{
+esp_err_t ha_client_call_service(const char *domain, const char *service, const char *json_service_data) {
     if (domain == NULL || service == NULL || domain[0] == '\0' || service[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
@@ -7534,18 +7225,17 @@ esp_err_t ha_client_call_service(const char *domain, const char *service, const 
             }
         }
         ESP_LOGI(TAG_HA_CLIENT,
-            "svc payload %s.%s entity=%s transition=%s brightness=%s brightness_pct=%s",
-            domain,
-            service,
-            (trace_entity_id[0] != '\0') ? trace_entity_id : "?",
-            transition_text,
-            brightness_text,
-            brightness_pct_text);
+                 "svc payload %s.%s entity=%s transition=%s brightness=%s brightness_pct=%s",
+                 domain,
+                 service,
+                 (trace_entity_id[0] != '\0') ? trace_entity_id : "?",
+                 transition_text,
+                 brightness_text,
+                 brightness_pct_text);
     }
 #endif
 
-    const char *expected_state =
-        ha_client_expected_state_from_service(service, trace_entity_id, current_entity_state);
+    const char *expected_state = ha_client_expected_state_from_service(service, trace_entity_id, current_entity_state);
     ha_client_trace_service_queued(req_id, domain, service, trace_entity_id, expected_state);
     /* A transport failure can be ambiguous. Never duplicate button, scene or
      * script effects by automatically resending a service request. */
@@ -7555,8 +7245,7 @@ esp_err_t ha_client_call_service(const char *domain, const char *service, const 
     return err;
 }
 
-esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_response_cb_t cb, void *user)
-{
+esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_response_cb_t cb, void *user) {
     if (command == NULL || cb == NULL || !ha_client_is_connected()) {
         esp_err_t why = (command == NULL || cb == NULL) ? ESP_ERR_INVALID_ARG : ESP_ERR_INVALID_STATE;
         cJSON_Delete(command); /* NULL-safe: the function owns the tree on every path */
@@ -7573,7 +7262,7 @@ esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_respons
     }
     ha_client_mark_ws_priority_boost(now_ms);
     uint32_t req_id = ha_client_next_message_id();
-    cJSON_AddNumberToObject(command, "id", (double)req_id);
+    cJSON_AddNumberToObject(command, "id", (double) req_id);
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     bool registered = ha_client_pending_response_register_locked(req_id, cb, user, ha_client_now_ms());
     if (registered) {
@@ -7607,14 +7296,12 @@ esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_respons
     return err;
 }
 
-esp_err_t ha_client_call_service_with_response(
-    const char *domain,
-    const char *service,
-    const char *target_entity_id,
-    const char *json_service_data,
-    ha_client_response_cb_t cb,
-    void *user)
-{
+esp_err_t ha_client_call_service_with_response(const char *domain,
+                                               const char *service,
+                                               const char *target_entity_id,
+                                               const char *json_service_data,
+                                               ha_client_response_cb_t cb,
+                                               void *user) {
     if (domain == NULL || service == NULL || domain[0] == '\0' || service[0] == '\0' || cb == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -7646,8 +7333,7 @@ esp_err_t ha_client_call_service_with_response(
     return ha_client_send_command_with_response(root, cb, user);
 }
 
-void ha_client_cancel_pending_responses_for_user(void *user)
-{
+void ha_client_cancel_pending_responses_for_user(void *user) {
     if (user == NULL || s_client.mutex == NULL) {
         return;
     }

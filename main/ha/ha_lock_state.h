@@ -3,11 +3,15 @@
  *
  * A lock entity's state and what a tap on the lock tile does, without LVGL. Pure C, host tested.
  */
+/** @file
+ * @brief Map lock states to display labels and valid control actions independently of LVGL.
+ */
 #pragma once
 
 #include <stdbool.h>
 
-typedef enum {
+typedef enum
+{
     HA_LOCK_UNKNOWN = 0, /* unknown, unavailable or an unrecognised state */
     HA_LOCK_LOCKED,
     HA_LOCK_UNLOCKED,

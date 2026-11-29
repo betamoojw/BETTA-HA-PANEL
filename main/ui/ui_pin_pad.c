@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Collect a numeric PIN on the top layer and keep the code within the dialog lifetime.
+ */
 #include "ui/ui_transition.h"
 #include "ui/ui_pin_pad.h"
 
@@ -15,22 +18,23 @@
 #include "ui/ui_memory.h"
 #include "ui/ui_popup.h"
 
-#define PAD_HEAD_H 60
-#define PAD_DISPLAY_H 52
-#define PAD_GAP 10
-#define PAD_CARD_PAD 14
-#define PAD_ROW_H_MAX 64
-#define PAD_ROOMY_HEAD_H 76
+#define PAD_HEAD_H          60
+#define PAD_DISPLAY_H       52
+#define PAD_GAP             10
+#define PAD_CARD_PAD        14
+#define PAD_ROW_H_MAX       64
+#define PAD_ROOMY_HEAD_H    76
 #define PAD_ROOMY_DISPLAY_H 64
-#define PAD_ROOMY_GAP 14
-#define PAD_ROOMY_CARD_PAD 22
+#define PAD_ROOMY_GAP       14
+#define PAD_ROOMY_CARD_PAD  22
 #define PAD_ROOMY_ROW_H_MAX 88
-#define PAD_ROOMY_CARD_W 440
+#define PAD_ROOMY_CARD_W    440
 
 #define KEY_BACK 10
-#define KEY_OK 11
+#define KEY_OK   11
 
-typedef struct {
+typedef struct
+{
     ui_pin_pad_cfg_t cfg;
     lv_obj_t *overlay;
     lv_obj_t *dots;
@@ -42,7 +46,8 @@ static void pad_show_code(pad_t *pad)
 {
     char dots[UI_PIN_PAD_MAX_LEN * 4 + 1];
     size_t n = 0;
-    for (size_t i = 0; i < pad->len && n + 4 < sizeof(dots); i++) {
+    for (size_t i = 0; i < pad->len && n + 4 < sizeof(dots); i++)
+    {
         dots[n++] = '*';
         dots[n++] = ' ';
     }
@@ -52,11 +57,13 @@ static void pad_show_code(pad_t *pad)
 
 static void pad_deleted_cb(lv_event_t *event)
 {
-    pad_t *pad = (pad_t *)lv_event_get_user_data(event);
-    if (pad == NULL) {
+    pad_t *pad = (pad_t *) lv_event_get_user_data(event);
+    if (pad == NULL)
+    {
         return;
     }
-    if (pad->cfg.closed != NULL) {
+    if (pad->cfg.closed != NULL)
+    {
         pad->cfg.closed(pad->cfg.user);
     }
     memset(pad->code, 0, sizeof(pad->code)); /* the code does not outlive the popup */
@@ -65,36 +72,45 @@ static void pad_deleted_cb(lv_event_t *event)
 
 static void pad_close_cb(lv_event_t *event)
 {
-    pad_t *pad = (pad_t *)lv_event_get_user_data(event);
+    pad_t *pad = (pad_t *) lv_event_get_user_data(event);
     ui_transition_close_async(pad->overlay);
 }
 
 static void pad_backdrop_cb(lv_event_t *event)
 {
-    pad_t *pad = (pad_t *)lv_event_get_user_data(event);
-    if (lv_event_get_target(event) == lv_event_get_current_target(event)) {
+    pad_t *pad = (pad_t *) lv_event_get_user_data(event);
+    if (lv_event_get_target(event) == lv_event_get_current_target(event))
+    {
         ui_transition_close_async(pad->overlay);
     }
 }
 
 static void pad_key_cb(lv_event_t *event)
 {
-    pad_t *pad = (pad_t *)lv_event_get_user_data(event);
-    const int key = (int)(uintptr_t)lv_obj_get_user_data(lv_event_get_target(event));
-    if (key == KEY_OK) {
-        if (pad->len == 0) {
+    pad_t *pad = (pad_t *) lv_event_get_user_data(event);
+    const int key = (int) (uintptr_t) lv_obj_get_user_data(lv_event_get_target(event));
+    if (key == KEY_OK)
+    {
+        if (pad->len == 0)
+        {
             return;
         }
-        if (pad->cfg.submit != NULL) {
+        if (pad->cfg.submit != NULL)
+        {
             pad->cfg.submit(pad->cfg.user, pad->code);
         }
         ui_transition_close_async(pad->overlay);
-    } else if (key == KEY_BACK) {
-        if (pad->len > 0) {
+    }
+    else if (key == KEY_BACK)
+    {
+        if (pad->len > 0)
+        {
             pad->code[--pad->len] = '\0';
         }
-    } else if (pad->len < UI_PIN_PAD_MAX_LEN) {
-        pad->code[pad->len++] = (char)('0' + key);
+    }
+    else if (pad->len < UI_PIN_PAD_MAX_LEN)
+    {
+        pad->code[pad->len++] = (char) ('0' + key);
         pad->code[pad->len] = '\0';
     }
     pad_show_code(pad);
@@ -107,11 +123,13 @@ static lv_color_t pad_pressed(lv_color_t color)
 
 lv_obj_t *ui_pin_pad_open(const ui_pin_pad_cfg_t *cfg)
 {
-    if (cfg == NULL) {
+    if (cfg == NULL)
+    {
         return NULL;
     }
     pad_t *pad = ui_calloc_prefer_psram(1, sizeof(*pad));
-    if (pad == NULL) {
+    if (pad == NULL)
+    {
         return NULL;
     }
     pad->cfg = *cfg;
@@ -187,25 +205,31 @@ lv_obj_t *ui_pin_pad_open(const ui_pin_pad_cfg_t *cfg)
     const lv_coord_t grid_top = head_h + display_h + gap - 6;
     /* 1 2 3 / 4 5 6 / 7 8 9 / backspace 0 OK */
     static const int keys[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, KEY_BACK, 0, KEY_OK};
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < 12; i++)
+    {
         const int key = keys[i];
         const bool ok = key == KEY_OK;
         const lv_color_t bg = ui_style_control_color(UI_CONTROL_ACTION, true);
         lv_obj_t *btn = lv_btn_create(card);
         lv_obj_set_size(btn, key_w, row_h);
         lv_obj_set_pos(btn, (i % 3) * (key_w + gap), grid_top + (i / 3) * (row_h + gap));
-        lv_obj_set_user_data(btn, (void *)(uintptr_t)key);
+        lv_obj_set_user_data(btn, (void *) (uintptr_t) key);
         lv_obj_add_event_cb(btn, pad_key_cb, LV_EVENT_CLICKED, pad);
         lv_obj_set_style_radius(btn, ui_style_radius(18), LV_PART_MAIN);
         ui_style_button(btn, bg, lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER), pad_pressed(bg));
         lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
         lv_obj_t *label = lv_label_create(btn);
         char text[16];
-        if (key == KEY_BACK) {
+        if (key == KEY_BACK)
+        {
             snprintf(text, sizeof(text), "<");
-        } else if (ok) {
+        }
+        else if (ok)
+        {
             snprintf(text, sizeof(text), "%s", ui_i18n_get("alarm.ok", "OK"));
-        } else {
+        }
+        else
+        {
             snprintf(text, sizeof(text), "%d", key);
         }
         lv_label_set_text(label, text);
@@ -219,7 +243,8 @@ lv_obj_t *ui_pin_pad_open(const ui_pin_pad_cfg_t *cfg)
 
 void ui_pin_pad_close(lv_obj_t *pad)
 {
-    if (pad != NULL) {
+    if (pad != NULL)
+    {
         lv_obj_delete(pad);
     }
 }

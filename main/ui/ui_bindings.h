@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Translate panel actions into Home Assistant service requests rather than synthetic entity state.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -9,7 +12,8 @@
 
 #include "esp_err.h"
 
-typedef enum {
+typedef enum
+{
     UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE = 0,
     UI_BINDINGS_MEDIA_ACTION_STOP,
     UI_BINDINGS_MEDIA_ACTION_NEXT,

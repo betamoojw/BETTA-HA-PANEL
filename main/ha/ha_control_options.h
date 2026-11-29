@@ -1,14 +1,19 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Keep complete bounded control options and build service data for the selected value.
+ */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include "cJSON.h"
 
 #define HA_CONTROL_MAX_OPTIONS 24
-#define HA_CONTROL_OPTION_LEN 96
-typedef struct {
+#define HA_CONTROL_OPTION_LEN  96
+
+typedef struct
+{
     char values[HA_CONTROL_MAX_OPTIONS][HA_CONTROL_OPTION_LEN];
     char current[HA_CONTROL_OPTION_LEN];
     size_t count;

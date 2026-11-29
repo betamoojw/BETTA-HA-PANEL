@@ -12,10 +12,14 @@
 
 #include <stdint.h>
 
-#define UI_WD_BOOT_GRACE_S  120
-#define UI_WD_STALL_S       90
+/** @brief Uptime in seconds before the heartbeat policy evaluates stalls. */
+#define UI_WD_BOOT_GRACE_S 120
+/** @brief Age in seconds at which a recorded heartbeat is considered stale. */
+#define UI_WD_STALL_S 90
+/** @brief Seconds of healthy UI activity required to clear the restart count. */
 #define UI_WD_CLEAR_AFTER_S 600
-#define UI_WD_MAX_RESTARTS  3
+/** @brief Consecutive recovery limit shared with the PPA timeout hook. */
+#define UI_WD_MAX_RESTARTS 3
 
 /** @brief Uptime-based state for detecting a sustained healthy period. */
 typedef struct
@@ -26,9 +30,9 @@ typedef struct
 /** @brief Latest heartbeat ages and retained recovery count. */
 typedef struct
 {
-    int64_t lvgl_age_s;    /**< Seconds since the LVGL timer last ran, or -1 before the first beat. */
-    int64_t runtime_age_s; /**< Seconds since the UI runtime last ran, or -1 before the first beat. */
-    uint32_t restarts_in_a_row;
+    int64_t lvgl_age_s;         /**< Seconds since the LVGL timer last ran, or -1 before the first beat. */
+    int64_t runtime_age_s;      /**< Seconds since the UI runtime last ran, or -1 before the first beat. */
+    uint32_t restarts_in_a_row; /**< UI recovery count retained across warm resets. */
 } ui_wd_input_t;
 
 /** @brief Outcome of one heartbeat evaluation. */

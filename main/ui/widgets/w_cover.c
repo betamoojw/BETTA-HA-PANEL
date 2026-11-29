@@ -4,6 +4,9 @@
  * Cover tile (blinds, shutters, shades): name and state on the left, up / stop /
  * down buttons on the right, and a thin bar with the current position.
  */
+/** @file
+ * @brief Combine cover position feedback with direction and stop controls.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdbool.h>
@@ -24,7 +27,8 @@
 
 #define W_COVER_FEAT_STOP 8U
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     knx_control_binding_t *knx;
     lv_obj_t *card;
@@ -43,36 +47,43 @@ typedef struct {
 
 static void cover_call(w_cover_ctx_t *ctx, const char *service)
 {
-    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable) {
+    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable)
+    {
         return;
     }
-    if (ctx->knx) {
-        const knx_widget_action_t action = !strcmp(service, "open_cover") ? KNX_COVER_OPEN
-            : !strcmp(service, "close_cover") ? KNX_COVER_CLOSE : KNX_COVER_STOP;
+    if (ctx->knx)
+    {
+        const knx_widget_action_t action = !strcmp(service, "open_cover")    ? KNX_COVER_OPEN
+                                           : !strcmp(service, "close_cover") ? KNX_COVER_CLOSE
+                                                                             : KNX_COVER_STOP;
         const bool writable = action == KNX_COVER_STOP ? knx_control_can_write(ctx->knx, KNX_STOP_COMMAND)
-            : knx_control_can_write(ctx->knx, KNX_MOVE_COMMAND) || knx_control_can_write(ctx->knx, KNX_POSITION_COMMAND);
-        if (!writable) return;
-        (void)knx_widget_control_roles(ctx->knx, action, 0);
+                                                       : knx_control_can_write(ctx->knx, KNX_MOVE_COMMAND) ||
+                                                             knx_control_can_write(ctx->knx, KNX_POSITION_COMMAND);
+        if (!writable)
+        {
+            return;
+        }
+        (void) knx_widget_control_roles(ctx->knx, action, 0);
         return;
     }
     char payload[APP_MAX_ENTITY_ID_LEN + 24];
     snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\"}", ctx->entity_id);
-    (void)ha_client_call_service("cover", service, payload);
+    (void) ha_client_call_service("cover", service, payload);
 }
 
 static void cover_up_cb(lv_event_t *e)
 {
-    cover_call((w_cover_ctx_t *)lv_event_get_user_data(e), "open_cover");
+    cover_call((w_cover_ctx_t *) lv_event_get_user_data(e), "open_cover");
 }
 
 static void cover_stop_cb(lv_event_t *e)
 {
-    cover_call((w_cover_ctx_t *)lv_event_get_user_data(e), "stop_cover");
+    cover_call((w_cover_ctx_t *) lv_event_get_user_data(e), "stop_cover");
 }
 
 static void cover_down_cb(lv_event_t *e)
 {
-    cover_call((w_cover_ctx_t *)lv_event_get_user_data(e), "close_cover");
+    cover_call((w_cover_ctx_t *) lv_event_get_user_data(e), "close_cover");
 }
 
 static lv_obj_t *cover_make_button(lv_obj_t *parent, const char *symbol, lv_event_cb_t cb, w_cover_ctx_t *ctx)
@@ -92,19 +103,24 @@ static lv_obj_t *cover_make_button(lv_obj_t *parent, const char *symbol, lv_even
 
 static const char *cover_state_text(const w_cover_ctx_t *ctx)
 {
-    if (ctx->unavailable) {
+    if (ctx->unavailable)
+    {
         return ui_i18n_get("common.unavailable", "unavailable");
     }
-    if (strcmp(ctx->state_raw, "open") == 0) {
+    if (strcmp(ctx->state_raw, "open") == 0)
+    {
         return ui_i18n_get("cover.open", "Open");
     }
-    if (strcmp(ctx->state_raw, "closed") == 0) {
+    if (strcmp(ctx->state_raw, "closed") == 0)
+    {
         return ui_i18n_get("cover.closed", "Closed");
     }
-    if (strcmp(ctx->state_raw, "opening") == 0) {
+    if (strcmp(ctx->state_raw, "opening") == 0)
+    {
         return ui_i18n_get("cover.opening", "Opening");
     }
-    if (strcmp(ctx->state_raw, "closing") == 0) {
+    if (strcmp(ctx->state_raw, "closing") == 0)
+    {
         return ui_i18n_get("cover.closing", "Closing");
     }
     return ui_i18n_get("common.unknown", "unknown");
@@ -126,13 +142,16 @@ static void cover_layout(w_cover_ctx_t *ctx)
      * documented minimum width (240 px) that squeezed "Cover" itself down to "Co...". Cap it
      * by width too on a narrow tile. */
     lv_coord_t btn = h - 24;
-    if (btn > 44) {
+    if (btn > 44)
+    {
         btn = 44;
     }
-    if (w < 300 && btn > 40) {
+    if (w < 300 && btn > 40)
+    {
         btn = 40;
     }
-    if (btn < 32) {
+    if (btn < 32)
+    {
         btn = 32;
     }
     const lv_coord_t gap = 10;
@@ -145,8 +164,10 @@ static void cover_layout(w_cover_ctx_t *ctx)
     const lv_coord_t y = (h - btn) / 2;
 
     lv_obj_t *btns[3] = {ctx->btn_up, ctx->btn_stop, ctx->btn_down};
-    for (int i = 0; i < 3; i++) {
-        if (i == 1 && !show_stop) {
+    for (int i = 0; i < 3; i++)
+    {
+        if (i == 1 && !show_stop)
+        {
             lv_obj_set_hidden(btns[i], true);
             continue;
         }
@@ -174,11 +195,12 @@ static void cover_layout(w_cover_ctx_t *ctx)
 
 static void cover_render(w_cover_ctx_t *ctx)
 {
-    ui_style_card_set_active(ctx->card, !ctx->unavailable && (strcmp(ctx->state_raw, "open") == 0 ||
-                                                               strcmp(ctx->state_raw, "opening") == 0));
+    ui_style_card_set_active(ctx->card,
+                             !ctx->unavailable && (strcmp(ctx->state_raw, "open") == 0 || strcmp(ctx->state_raw, "opening") == 0));
     cover_layout(ctx); /* sets the state label's width, which the text choice below needs */
     char text[48];
-    if (!ctx->unavailable && ctx->position >= 0) {
+    if (!ctx->unavailable && ctx->position >= 0)
+    {
         snprintf(text, sizeof(text), "%s  %d %%", cover_state_text(ctx), ctx->position);
         /* At the minimum width (240 px) the three buttons leave about 64 px of text, and
          * "Offen  34 %" came out as "Offen ..." -- the position, the one number worth reading from
@@ -186,18 +208,21 @@ static void cover_render(w_cover_ctx_t *ctx)
          * up/down button still tell whether the cover is open or moving. */
         lv_point_t size;
         lv_text_get_size(&size, text, ui_font_role(UI_TEXT_META), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (size.x > lv_obj_get_width(ctx->state)) {
+        if (size.x > lv_obj_get_width(ctx->state))
+        {
             snprintf(text, sizeof(text), "%d %%", ctx->position);
         }
-    } else {
+    }
+    else
+    {
         snprintf(text, sizeof(text), "%s", cover_state_text(ctx));
     }
     lv_label_set_text(ctx->state, text);
     lv_bar_set_value(ctx->bar, ctx->position >= 0 ? ctx->position : 0, LV_ANIM_OFF);
     lv_obj_set_style_opa(ctx->bar, ctx->position >= 0 && !ctx->unavailable ? LV_OPA_COVER : LV_OPA_30, LV_PART_MAIN);
     lv_obj_set_style_opa(ctx->bar, ctx->position >= 0 && !ctx->unavailable ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
-    const bool move = !ctx->unavailable && (!ctx->knx ||
-        knx_control_can_write(ctx->knx, KNX_MOVE_COMMAND) || knx_control_can_write(ctx->knx, KNX_POSITION_COMMAND));
+    const bool move = !ctx->unavailable && (!ctx->knx || knx_control_can_write(ctx->knx, KNX_MOVE_COMMAND) ||
+                                            knx_control_can_write(ctx->knx, KNX_POSITION_COMMAND));
     const bool stop = !ctx->unavailable && (!ctx->knx || knx_control_can_write(ctx->knx, KNX_STOP_COMMAND));
     cover_style_button(ctx->btn_up, strcmp(ctx->state_raw, "opening") == 0, move);
     cover_style_button(ctx->btn_stop, false, stop);
@@ -209,22 +234,27 @@ static void cover_render(w_cover_ctx_t *ctx)
 
 static void cover_event_cb(lv_event_t *event)
 {
-    w_cover_ctx_t *ctx = (w_cover_ctx_t *)lv_event_get_user_data(event);
+    w_cover_ctx_t *ctx = (w_cover_ctx_t *) lv_event_get_user_data(event);
     lv_event_code_t code = lv_event_get_code(event);
-    if (code == LV_EVENT_DELETE) {
+    if (code == LV_EVENT_DELETE)
+    {
         free(ctx);
-    } else if (code == LV_EVENT_SIZE_CHANGED && ctx != NULL) {
+    }
+    else if (code == LV_EVENT_SIZE_CHANGED && ctx != NULL)
+    {
         cover_layout(ctx);
     }
 }
 
 esp_err_t w_cover_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
     w_cover_ctx_t *ctx = ui_knx_control_context(sizeof(*ctx), def, out_instance);
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
     snprintf(ctx->entity_id, sizeof(ctx->entity_id), "%s", def->entity_id);
@@ -265,7 +295,8 @@ esp_err_t w_cover_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget
     lv_bar_set_range(ctx->bar, 0, 100);
     ui_style_inset_track(ctx->bar, lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 26));
     lv_obj_set_style_bg_color(ctx->bar, ui_style_accent(lv_color_hex(APP_UI_COLOR_STATE_ON)), LV_PART_INDICATOR);
-    if (ui_style_is_flat()) {
+    if (ui_style_is_flat())
+    {
         lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(APP_UI_COLOR_CARD_BORDER), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(ctx->bar, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(ctx->bar, LV_OPA_COVER, LV_PART_INDICATOR);
@@ -283,27 +314,35 @@ esp_err_t w_cover_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget
 
 void w_cover_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) {
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
         return;
     }
-    w_cover_ctx_t *ctx = (w_cover_ctx_t *)instance->ctx;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    w_cover_ctx_t *ctx = (w_cover_ctx_t *) instance->ctx;
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
         return;
     }
     ctx->unavailable = strcmp(state->state, "unavailable") == 0 || (!ctx->knx && strcmp(state->state, "unknown") == 0);
-    if (ctx->knx) ctx->features = 0;
+    if (ctx->knx)
+    {
+        ctx->features = 0;
+    }
     strlcpy(ctx->state_raw, state->state, sizeof(ctx->state_raw));
     ctx->position = -1;
     cJSON *attrs = state->attributes_json[0] != '\0' ? cJSON_Parse(state->attributes_json) : NULL;
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         cJSON *pos = cJSON_GetObjectItemCaseSensitive(attrs, "current_position");
-        if (cJSON_IsNumber(pos)) {
-            int p = (int)(pos->valuedouble + 0.5);
+        if (cJSON_IsNumber(pos))
+        {
+            int p = (int) (pos->valuedouble + 0.5);
             ctx->position = p < 0 ? 0 : (p > 100 ? 100 : p);
         }
         cJSON *feat = cJSON_GetObjectItemCaseSensitive(attrs, "supported_features");
-        if (cJSON_IsNumber(feat)) {
-            ctx->features = (uint32_t)feat->valuedouble;
+        if (cJSON_IsNumber(feat))
+        {
+            ctx->features = (uint32_t) feat->valuedouble;
             ctx->features_known = true;
         }
         cJSON_Delete(attrs);
@@ -313,10 +352,11 @@ void w_cover_apply_state(ui_widget_instance_t *instance, const ha_state_t *state
 
 void w_cover_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_cover_ctx_t *ctx = (w_cover_ctx_t *)instance->ctx;
+    w_cover_ctx_t *ctx = (w_cover_ctx_t *) instance->ctx;
     ctx->unavailable = true;
     cover_render(ctx);
 }

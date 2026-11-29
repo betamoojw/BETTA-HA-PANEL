@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Present heating status and adjust the target using the widget's temperature step.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <math.h>
@@ -24,7 +27,8 @@
 
 #define HEATING_TARGET_FONT ui_font_role(UI_TEXT_META)
 
-typedef struct {
+typedef struct
+{
     char climate_entity_id[APP_MAX_ENTITY_ID_LEN];
     char sensor_entity_id[APP_MAX_ENTITY_ID_LEN];
     bool is_on;
@@ -47,7 +51,8 @@ typedef struct {
     lv_obj_t *max_label;
 } w_heating_tile_ctx_t;
 
-typedef struct {
+typedef struct
+{
     float target_temp;
     float current_temp;
     bool has_current_temp;
@@ -57,23 +62,25 @@ typedef struct {
 #define HEATING_ARC_SIZE_MIN 140
 #define HEATING_ARC_SIZE_MAX 340
 
-
 static bool heating_parse_float_relaxed(const char *text, float *out_value)
 {
-    if (text == NULL || out_value == NULL || text[0] == '\0') {
+    if (text == NULL || out_value == NULL || text[0] == '\0')
+    {
         return false;
     }
 
     char buf[32] = {0};
     size_t n = strnlen(text, sizeof(buf) - 1U);
-    for (size_t i = 0; i < n; i++) {
+    for (size_t i = 0; i < n; i++)
+    {
         buf[i] = (text[i] == ',') ? '.' : text[i];
     }
     buf[n] = '\0';
 
     char *end = NULL;
     float parsed = strtof(buf, &end);
-    if (end == buf) {
+    if (end == buf)
+    {
         return false;
     }
     *out_value = parsed;
@@ -82,10 +89,12 @@ static bool heating_parse_float_relaxed(const char *text, float *out_value)
 
 static float clamp_temp(float value)
 {
-    if (value < 5.0f) {
+    if (value < 5.0f)
+    {
         return 5.0f;
     }
-    if (value > 30.0f) {
+    if (value > 30.0f)
+    {
         return 30.0f;
     }
     return value;
@@ -94,27 +103,31 @@ static float clamp_temp(float value)
 /* Snap to nearest 0.5 degree step. */
 static float snap_half_deg(float value)
 {
-    return (float)((int)(value * 2.0f + (value >= 0 ? 0.5f : -0.5f))) * 0.5f;
+    return (float) ((int) (value * 2.0f + (value >= 0 ? 0.5f : -0.5f))) * 0.5f;
 }
 
 static void heating_copy_text(char *dst, size_t dst_size, const char *src)
 {
-    if (dst == NULL || dst_size == 0) {
+    if (dst == NULL || dst_size == 0)
+    {
         return;
     }
-    if (src == NULL) {
+    if (src == NULL)
+    {
         dst[0] = '\0';
         return;
     }
-    snprintf(dst, dst_size, "%.*s", (int)(dst_size - 1U), src);
+    snprintf(dst, dst_size, "%.*s", (int) (dst_size - 1U), src);
 }
 
 static bool heating_state_is_on(const char *state)
 {
-    if (state == NULL || state[0] == '\0') {
+    if (state == NULL || state[0] == '\0')
+    {
         return false;
     }
-    if (strcmp(state, "off") == 0 || strcmp(state, "unavailable") == 0 || strcmp(state, "unknown") == 0) {
+    if (strcmp(state, "off") == 0 || strcmp(state, "unavailable") == 0 || strcmp(state, "unknown") == 0)
+    {
         return false;
     }
     return true;
@@ -122,7 +135,8 @@ static bool heating_state_is_on(const char *state)
 
 static void heating_extract_climate_values(const ha_state_t *state, heating_values_t *out)
 {
-    if (state == NULL || out == NULL) {
+    if (state == NULL || out == NULL)
+    {
         return;
     }
 
@@ -133,30 +147,36 @@ static void heating_extract_climate_values(const ha_state_t *state, heating_valu
     bool has_target_temp = false;
 
     cJSON *attrs = cJSON_Parse(state->attributes_json);
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         cJSON *temperature = cJSON_GetObjectItemCaseSensitive(attrs, "temperature");
-        if (cJSON_IsNumber(temperature)) {
-            out->target_temp = (float)temperature->valuedouble;
+        if (cJSON_IsNumber(temperature))
+        {
+            out->target_temp = (float) temperature->valuedouble;
             has_target_temp = true;
         }
 
         cJSON *current_temperature = cJSON_GetObjectItemCaseSensitive(attrs, "current_temperature");
-        if (cJSON_IsNumber(current_temperature)) {
-            out->current_temp = (float)current_temperature->valuedouble;
+        if (cJSON_IsNumber(current_temperature))
+        {
+            out->current_temp = (float) current_temperature->valuedouble;
             out->has_current_temp = true;
         }
 
         cJSON *hvac_action = cJSON_GetObjectItemCaseSensitive(attrs, "hvac_action");
-        if (cJSON_IsString(hvac_action) && hvac_action->valuestring != NULL && hvac_action->valuestring[0] != '\0') {
+        if (cJSON_IsString(hvac_action) && hvac_action->valuestring != NULL && hvac_action->valuestring[0] != '\0')
+        {
             heating_copy_text(out->status_text, sizeof(out->status_text), hvac_action->valuestring);
         }
         cJSON_Delete(attrs);
     }
 
-    if (!has_target_temp) {
+    if (!has_target_temp)
+    {
         char *end = NULL;
         float parsed = strtof(state->state, &end);
-        if (end != state->state) {
+        if (end != state->state)
+        {
             out->target_temp = parsed;
         }
     }
@@ -164,28 +184,33 @@ static void heating_extract_climate_values(const ha_state_t *state, heating_valu
     out->target_temp = clamp_temp(out->target_temp);
     out->current_temp = clamp_temp(out->current_temp);
 
-    if (out->status_text[0] == '\0' && state->state[0] != '\0') {
+    if (out->status_text[0] == '\0' && state->state[0] != '\0')
+    {
         heating_copy_text(out->status_text, sizeof(out->status_text), state->state);
     }
 }
 
 static bool heating_extract_sensor_temp(const ha_state_t *state, float *out_temp)
 {
-    if (state == NULL || out_temp == NULL) {
+    if (state == NULL || out_temp == NULL)
+    {
         return false;
     }
 
     float parsed = 0.0f;
-    if (heating_parse_float_relaxed(state->state, &parsed)) {
+    if (heating_parse_float_relaxed(state->state, &parsed))
+    {
         *out_temp = clamp_temp(parsed);
         return true;
     }
 
     cJSON *attrs = cJSON_Parse(state->attributes_json);
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         cJSON *value = cJSON_GetObjectItemCaseSensitive(attrs, "temperature");
-        if (cJSON_IsNumber(value)) {
-            *out_temp = clamp_temp((float)value->valuedouble);
+        if (cJSON_IsNumber(value))
+        {
+            *out_temp = clamp_temp((float) value->valuedouble);
             cJSON_Delete(attrs);
             return true;
         }
@@ -197,21 +222,24 @@ static bool heating_extract_sensor_temp(const ha_state_t *state, float *out_temp
 
 static void heating_set_target_label(lv_obj_t *label, float value)
 {
-    if (label == NULL) {
+    if (label == NULL)
+    {
         return;
     }
     char text[20] = {0};
-    snprintf(text, sizeof(text), ui_i18n_get("heating.target_format", "Target %.1f°C"), (double)clamp_temp(value));
+    snprintf(text, sizeof(text), ui_i18n_get("heating.target_format", "Target %.1f°C"), (double) clamp_temp(value));
     lv_label_set_text(label, text);
 }
 
 static void heating_set_actual_label(lv_obj_t *label, bool has_current_temp, float current_temp, const char *status_text)
 {
-    if (label == NULL) {
+    if (label == NULL)
+    {
         return;
     }
 
-    if (has_current_temp) {
+    if (has_current_temp)
+    {
         char text[20] = {0};
         ui_format_temp_c(text, sizeof(text), true, clamp_temp(current_temp));
         lv_label_set_text(label, text);
@@ -219,39 +247,53 @@ static void heating_set_actual_label(lv_obj_t *label, bool has_current_temp, flo
     }
     /* No reading: the placeholder, not the raw Home Assistant state ("unavailable", untranslated
      * and far too wide for the large font); the status line below already shows it translated. */
-    (void)status_text;
+    (void) status_text;
     lv_label_set_text(label, "--.-°C"); /* matches ui_format_temp_c()'s own unavailable text */
 }
 
 static void heating_set_status_label(lv_obj_t *label, bool is_on, const char *status_text)
 {
-    if (label == NULL) {
+    if (label == NULL)
+    {
         return;
     }
 
-    if (status_text != NULL && status_text[0] != '\0') {
+    if (status_text != NULL && status_text[0] != '\0')
+    {
         char text[40] = {0};
         size_t out = 0;
-        for (size_t i = 0; status_text[i] != '\0' && out + 1 < sizeof(text); i++) {
+        for (size_t i = 0; status_text[i] != '\0' && out + 1 < sizeof(text); i++)
+        {
             char c = status_text[i];
-            if (c == '_') {
+            if (c == '_')
+            {
                 c = ' ';
             }
-            if (c >= 'A' && c <= 'Z') {
-                c = (char)(c + ('a' - 'A'));
+            if (c >= 'A' && c <= 'Z')
+            {
+                c = (char) (c + ('a' - 'A'));
             }
             text[out++] = c;
         }
         text[out] = '\0';
-        if (strcmp(text, "on") == 0) {
+        if (strcmp(text, "on") == 0)
+        {
             lv_label_set_text(label, ui_i18n_get("common.on", "ON"));
-        } else if (strcmp(text, "off") == 0) {
+        }
+        else if (strcmp(text, "off") == 0)
+        {
             lv_label_set_text(label, ui_i18n_get("common.off", "OFF"));
-        } else if (strcmp(text, "unavailable") == 0) {
+        }
+        else if (strcmp(text, "unavailable") == 0)
+        {
             lv_label_set_text(label, ui_i18n_get("common.unavailable", "unavailable"));
-        } else if (strcmp(text, "heating") == 0) {
+        }
+        else if (strcmp(text, "heating") == 0)
+        {
             lv_label_set_text(label, ui_i18n_get("heating.active", "heating active"));
-        } else {
+        }
+        else
+        {
             /* Any other Home Assistant hvac_action ("cooling", "drying", "idle", "fan", ...) or, when
              * hvac_action is absent, the hvac_mode used as a fallback status ("cool", "heat", "auto",
              * "dry", "fan_only") -- shares the climate tile's own "climate.mode.<value>" keys
@@ -261,10 +303,12 @@ static void heating_set_status_label(lv_obj_t *label, bool is_on, const char *st
              * needs the original underscore form ("fan_only", not "fan only"). */
             char key_value[40] = {0};
             size_t kn = 0;
-            for (size_t i = 0; status_text[i] != '\0' && kn + 1 < sizeof(key_value); i++) {
+            for (size_t i = 0; status_text[i] != '\0' && kn + 1 < sizeof(key_value); i++)
+            {
                 char c = status_text[i];
-                if (c >= 'A' && c <= 'Z') {
-                    c = (char)(c + ('a' - 'A'));
+                if (c >= 'A' && c <= 'Z')
+                {
+                    c = (char) (c + ('a' - 'A'));
                 }
                 key_value[kn++] = c;
             }
@@ -277,8 +321,7 @@ static void heating_set_status_label(lv_obj_t *label, bool is_on, const char *st
         return;
     }
 
-    lv_label_set_text(
-        label, is_on ? ui_i18n_get("heating.active", "heating active") : ui_i18n_get("common.off", "OFF"));
+    lv_label_set_text(label, is_on ? ui_i18n_get("heating.active", "heating active") : ui_i18n_get("common.off", "OFF"));
 }
 
 /* Places a label with its center at (cx, top + its own height / 2), in the card's content coordinates. */
@@ -299,19 +342,19 @@ static void heating_place_stack(w_heating_tile_ctx_t *ctx, int cx, int cy, bool 
     heating_place_centered(ctx->target_label, cx, y);
     y += h_target + gap;
     heating_place_centered(ctx->actual_label, cx, y);
-    if (with_status) {
+    if (with_status)
+    {
         y += h_actual + gap;
         heating_place_centered(ctx->status_label, cx, y);
     }
 }
 
 /* Next to one end of the semi arc, pushed out towards the opening so it never sits on the ring. */
-static void heating_place_end_label(lv_obj_t *label, int cx, int cy, int radius, int angle_deg, int dir_x, int dir_y,
-                                    int clearance)
+static void heating_place_end_label(lv_obj_t *label, int cx, int cy, int radius, int angle_deg, int dir_x, int dir_y, int clearance)
 {
-    const float rad = (float)angle_deg * 3.14159265f / 180.0f;
-    const int ex = cx + (int)((float)radius * cosf(rad));
-    const int ey = cy + (int)((float)radius * sinf(rad));
+    const float rad = (float) angle_deg * 3.14159265f / 180.0f;
+    const int ex = cx + (int) ((float) radius * cosf(rad));
+    const int ey = cy + (int) ((float) radius * sinf(rad));
     const int w = lv_obj_get_width(label);
     const int h = lv_obj_get_height(label);
     const int lx = ex + dir_x * (clearance + w / 2);
@@ -320,7 +363,8 @@ static void heating_place_end_label(lv_obj_t *label, int cx, int cy, int radius,
     lv_obj_t *parent = lv_obj_get_parent(label);
     int x = lx - w / 2;
     int y = ly - h / 2;
-    if (parent != NULL) {
+    if (parent != NULL)
+    {
         const int max_x = lv_obj_get_content_width(parent) - w;
         const int max_y = lv_obj_get_content_height(parent) - h;
         x = x > max_x ? max_x : x;
@@ -331,8 +375,9 @@ static void heating_place_end_label(lv_obj_t *label, int cx, int cy, int radius,
 
 static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
 {
-    if (card == NULL || ctx == NULL || ctx->arc == NULL || ctx->target_label == NULL ||
-        ctx->actual_label == NULL || ctx->status_label == NULL) {
+    if (card == NULL || ctx == NULL || ctx->arc == NULL || ctx->target_label == NULL || ctx->actual_label == NULL ||
+        ctx->status_label == NULL)
+    {
         return;
     }
 
@@ -343,10 +388,12 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
     lv_obj_update_layout(card);
     const int cw = lv_obj_get_content_width(card);
     const int ch = lv_obj_get_content_height(card);
-    const int title_reserve = ui_widget_name_enabled(ctx->title_label) ? lv_obj_get_y(ctx->title_label) + lv_obj_get_height(ctx->title_label) + 6 : 0;
+    const int title_reserve =
+        ui_widget_name_enabled(ctx->title_label) ? lv_obj_get_y(ctx->title_label) + lv_obj_get_height(ctx->title_label) + 6 : 0;
     const int arc_w = lv_obj_get_style_arc_width(ctx->arc, LV_PART_MAIN);
 
-    if (ctx->arc_semi) {
+    if (ctx->arc_semi)
+    {
         /* Semi arc: +/- buttons on the open side, the ring on the other, and the target/actual/
          * status block in between -- never on top of the buttons or the ring. */
         const char *op = ctx->arc_opening;
@@ -358,15 +405,15 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
         const int gap = 8;
         const int avail_h = ch - title_reserve;
         int arc_size = cw < avail_h ? cw : avail_h;
-        if (arc_size > HEATING_ARC_SIZE_MAX) {
+        if (arc_size > HEATING_ARC_SIZE_MAX)
+        {
             arc_size = HEATING_ARC_SIZE_MAX;
         }
         /* The ring sits against the edge opposite its opening, which leaves the text between it and
          * the buttons as much room as the tile has. */
         const bool open_bottom = !sideways && !open_top;
         const int cx = open_left ? cw - arc_size / 2 : (open_right ? arc_size / 2 : cw / 2);
-        const int cy = open_bottom ? title_reserve + arc_size / 2
-                                   : (open_top ? ch - arc_size / 2 : title_reserve + avail_h / 2);
+        const int cy = open_bottom ? title_reserve + arc_size / 2 : (open_top ? ch - arc_size / 2 : title_reserve + avail_h / 2);
         lv_obj_set_size(ctx->arc, arc_size, arc_size);
         lv_obj_align(ctx->arc, LV_ALIGN_TOP_LEFT, cx - arc_size / 2, cy - arc_size / 2);
         /* Keep text clear of the ring and of the knob riding on it (about the ring's width). */
@@ -376,9 +423,11 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
         int text_cy = cy;
         int text_w = 2 * r_inner;
         int text_h = 2 * r_inner;
-        if (sideways) {
+        if (sideways)
+        {
             const int bx = open_left ? 0 : cw - btn;
-            if (ctx->minus_btn != NULL && ctx->plus_btn != NULL) {
+            if (ctx->minus_btn != NULL && ctx->plus_btn != NULL)
+            {
                 lv_obj_align(ctx->plus_btn, LV_ALIGN_TOP_LEFT, bx, cy - gap / 2 - btn);
                 lv_obj_align(ctx->minus_btn, LV_ALIGN_TOP_LEFT, bx, cy + gap / 2);
             }
@@ -388,9 +437,12 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
             text_cx = (lo + hi) / 2;
             text_w = hi - lo;
             text_h = 2 * r_inner;
-        } else {
+        }
+        else
+        {
             const int by = open_top ? title_reserve : ch - btn;
-            if (ctx->minus_btn != NULL && ctx->plus_btn != NULL) {
+            if (ctx->minus_btn != NULL && ctx->plus_btn != NULL)
+            {
                 lv_obj_align(ctx->minus_btn, LV_ALIGN_TOP_LEFT, cx - gap / 2 - btn, by);
                 lv_obj_align(ctx->plus_btn, LV_ALIGN_TOP_LEFT, cx + gap / 2, by);
             }
@@ -404,7 +456,8 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
          * one, when they do not fit between the buttons and the ring. */
         lv_obj_set_style_text_font(ctx->actual_label, HEATING_ACTUAL_FONT, LV_PART_MAIN);
         lv_obj_update_layout(ctx->actual_label);
-        if (lv_obj_get_width(ctx->actual_label) > text_w) {
+        if (lv_obj_get_width(ctx->actual_label) > text_w)
+        {
             lv_obj_set_style_text_font(ctx->actual_label, ui_font_role(UI_TEXT_VALUE), LV_PART_MAIN);
             lv_obj_update_layout(ctx->actual_label);
         }
@@ -421,9 +474,10 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
         bool with_status = lv_obj_get_width(ctx->status_label) <= text_w;
         const int stack_h = lv_obj_get_height(ctx->target_label) + 2 + lv_obj_get_height(ctx->actual_label) +
                             (with_status ? 2 + lv_obj_get_height(ctx->status_label) : 0);
-        if (lv_obj_get_width(ctx->target_label) > text_w || stack_h > text_h) {
+        if (lv_obj_get_width(ctx->target_label) > text_w || stack_h > text_h)
+        {
             char compact[16];
-            snprintf(compact, sizeof(compact), "%.1f°C", (double)clamp_temp(ctx->target_temp));
+            snprintf(compact, sizeof(compact), "%.1f°C", (double) clamp_temp(ctx->target_temp));
             lv_label_set_text(ctx->target_label, compact);
             lv_obj_update_layout(ctx->target_label);
             with_status = false;
@@ -432,16 +486,17 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
         heating_place_stack(ctx, text_cx, text_cy, with_status);
 
         /* Min / max next to the ring's two ends, moved out towards the opening. */
-        if (ctx->min_label != NULL && ctx->max_label != NULL) {
-            const int start = (int)lv_arc_get_bg_angle_start(ctx->arc);
-            const int stop = (int)lv_arc_get_bg_angle_end(ctx->arc);
+        if (ctx->min_label != NULL && ctx->max_label != NULL)
+        {
+            const int start = (int) lv_arc_get_bg_angle_start(ctx->arc);
+            const int stop = (int) lv_arc_get_bg_angle_end(ctx->arc);
             const int dir_x = open_left ? -1 : (open_right ? 1 : 0);
             const int dir_y = open_top ? -1 : (sideways ? 0 : 1);
             const int r_mid = arc_size / 2 - arc_w / 2;
             /* With the opening on top or bottom the +/- buttons span the middle of the opening and a label
              * centred on the ring's end can reach under them (20 px digits): move each to its own side. */
-            const int min_dx = sideways ? dir_x : (cosf((float)start * 3.14159265f / 180.0f) >= 0.0f ? 1 : -1);
-            const int max_dx = sideways ? dir_x : (cosf((float)stop * 3.14159265f / 180.0f) >= 0.0f ? 1 : -1);
+            const int min_dx = sideways ? dir_x : (cosf((float) start * 3.14159265f / 180.0f) >= 0.0f ? 1 : -1);
+            const int max_dx = sideways ? dir_x : (cosf((float) stop * 3.14159265f / 180.0f) >= 0.0f ? 1 : -1);
             heating_place_end_label(ctx->min_label, cx, cy, r_mid, start, min_dx, dir_y, arc_w / 2 + 4);
             heating_place_end_label(ctx->max_label, cx, cy, r_mid, stop, max_dx, dir_y, arc_w / 2 + 4);
         }
@@ -455,11 +510,13 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
     const int status_h = lv_obj_get_height(ctx->status_label);
     const int area_top = title_reserve;
     const int area_bottom = ch - status_h - 4;
-    int radius = (int)((float)(area_bottom - area_top - arc_w / 2) / 1.342f);
-    if (radius * 2 > cw) {
+    int radius = (int) ((float) (area_bottom - area_top - arc_w / 2) / 1.342f);
+    if (radius * 2 > cw)
+    {
         radius = cw / 2;
     }
-    if (radius * 2 > HEATING_ARC_SIZE_MAX) {
+    if (radius * 2 > HEATING_ARC_SIZE_MAX)
+    {
         radius = HEATING_ARC_SIZE_MAX / 2;
     }
     /* The arc object's square must still end inside the card (its padding may take the unused
@@ -467,10 +524,12 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
     const int card_bottom = ch + lv_obj_get_style_pad_bottom(card, LV_PART_MAIN) - 1;
     int used = 0;
     int cy = 0;
-    for (;;) {
-        used = radius + (int)((float)radius * 0.342f) + arc_w / 2;
+    for (;;)
+    {
+        used = radius + (int) ((float) radius * 0.342f) + arc_w / 2;
         cy = area_top + (area_bottom - area_top - used) / 2 + radius;
-        if (cy + radius <= card_bottom || radius <= HEATING_ARC_SIZE_MIN / 4) {
+        if (cy + radius <= card_bottom || radius <= HEATING_ARC_SIZE_MIN / 4)
+        {
             break;
         }
         radius--;
@@ -484,13 +543,15 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
     lv_obj_set_style_text_font(ctx->actual_label, HEATING_ACTUAL_FONT, LV_PART_MAIN);
     lv_obj_update_layout(ctx->actual_label);
     int stack_h = lv_obj_get_height(ctx->target_label) + 2 + lv_obj_get_height(ctx->actual_label);
-    if (cy - radius + arc_w + stack_h > status_top - 2) {
+    if (cy - radius + arc_w + stack_h > status_top - 2)
+    {
         lv_obj_set_style_text_font(ctx->actual_label, ui_font_role(UI_TEXT_VALUE), LV_PART_MAIN);
         lv_obj_update_layout(ctx->actual_label);
         stack_h = lv_obj_get_height(ctx->target_label) + 2 + lv_obj_get_height(ctx->actual_label);
     }
     int stack_cy = cy + radius / 6;
-    if (stack_cy + stack_h / 2 > status_top - 2) {
+    if (stack_cy + stack_h / 2 > status_top - 2)
+    {
         stack_cy = status_top - 2 - stack_h / 2;
     }
     heating_place_stack(ctx, cx, stack_cy, false);
@@ -499,7 +560,8 @@ static void heating_apply_layout(lv_obj_t *card, w_heating_tile_ctx_t *ctx)
 
 static void heating_apply_visual(lv_obj_t *card, w_heating_tile_ctx_t *ctx, bool allow_status_fallback)
 {
-    if (card == NULL || ctx == NULL) {
+    if (card == NULL || ctx == NULL)
+    {
         return;
     }
     lv_obj_t *icon = ctx->icon_label;
@@ -508,7 +570,8 @@ static void heating_apply_visual(lv_obj_t *card, w_heating_tile_ctx_t *ctx, bool
     lv_obj_t *target_label = ctx->target_label;
     lv_obj_t *actual_label = ctx->actual_label;
     lv_obj_t *status_label = ctx->status_label;
-    if (icon == NULL || title == NULL || arc == NULL || target_label == NULL || actual_label == NULL || status_label == NULL) {
+    if (icon == NULL || title == NULL || arc == NULL || target_label == NULL || actual_label == NULL || status_label == NULL)
+    {
         return;
     }
 
@@ -518,42 +581,48 @@ static void heating_apply_visual(lv_obj_t *card, w_heating_tile_ctx_t *ctx, bool
     float current_temp = ctx->current_temp;
     const char *status_text = ctx->status_text;
 
-    lv_obj_set_style_bg_color(
-        card, is_on ? lv_color_hex(APP_UI_COLOR_CARD_BG_ON) : lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(card, is_on ? lv_color_hex(APP_UI_COLOR_CARD_BG_ON) : lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
     ui_style_card_set_active(card, is_on);
-    lv_obj_set_style_text_color(
-        icon, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_ICON_ON) : lv_color_hex(APP_UI_COLOR_CARD_ICON_OFF), LV_PART_MAIN);
+    lv_obj_set_style_text_color(icon, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_ICON_ON) : lv_color_hex(APP_UI_COLOR_CARD_ICON_OFF),
+                                LV_PART_MAIN);
     lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_set_style_text_color(target_label, lv_color_hex(APP_UI_COLOR_TEXT_SOFT), LV_PART_MAIN);
     lv_obj_set_style_text_color(actual_label, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_set_style_text_color(status_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
 
-    lv_obj_set_style_arc_color(
-        arc, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_TRACK_ON) : lv_color_hex(APP_UI_COLOR_HEAT_TRACK_OFF), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(arc, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_TRACK_ON) : lv_color_hex(APP_UI_COLOR_HEAT_TRACK_OFF),
+                               LV_PART_MAIN);
     lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_arc_width(arc, (lv_obj_get_width(card) >= 300) ? 16 : 15, LV_PART_MAIN);
     lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN);
 
-    lv_obj_set_style_arc_color(
-        arc, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_IND_ON) : lv_color_hex(APP_UI_COLOR_HEAT_IND_OFF), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(arc, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_IND_ON) : lv_color_hex(APP_UI_COLOR_HEAT_IND_OFF),
+                               LV_PART_INDICATOR);
     lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
     lv_obj_set_style_arc_width(arc, (lv_obj_get_width(card) >= 300) ? 16 : 15, LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
 
-    lv_obj_set_style_bg_color(
-        arc, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_KNOB_ON) : lv_color_hex(APP_UI_COLOR_HEAT_KNOB_OFF), LV_PART_KNOB);
+    lv_obj_set_style_bg_color(arc, is_on ? lv_color_hex(APP_UI_COLOR_HEAT_KNOB_ON) : lv_color_hex(APP_UI_COLOR_HEAT_KNOB_OFF),
+                              LV_PART_KNOB);
     lv_obj_set_style_bg_opa(arc, LV_OPA_COVER, LV_PART_KNOB);
 
     lv_obj_set_state(ctx->arc, LV_STATE_DISABLED, ctx->unavailable);
-    if (ctx->arc_semi) {
+    if (ctx->arc_semi)
+    {
         ui_style_action_button(ctx->minus_btn, lv_obj_get_child(ctx->minus_btn, 0), UI_CONTROL_ACTION, !ctx->unavailable);
         ui_style_action_button(ctx->plus_btn, lv_obj_get_child(ctx->plus_btn, 0), UI_CONTROL_ACTION, !ctx->unavailable);
-        if (ctx->min_label != NULL) lv_obj_set_style_text_color(ctx->min_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
-        if (ctx->max_label != NULL) lv_obj_set_style_text_color(ctx->max_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
+        if (ctx->min_label != NULL)
+        {
+            lv_obj_set_style_text_color(ctx->min_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
+        }
+        if (ctx->max_label != NULL)
+        {
+            lv_obj_set_style_text_color(ctx->max_label, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
+        }
     }
 
-    int arc_value = (int)(clamp_temp(target_temp) * 2.0f + 0.5f);
+    int arc_value = (int) (clamp_temp(target_temp) * 2.0f + 0.5f);
     lv_arc_set_value(arc, arc_value);
     heating_set_target_label(target_label, target_temp);
     heating_set_actual_label(actual_label, has_current_temp, current_temp, allow_status_fallback ? status_text : "");
@@ -563,23 +632,29 @@ static void heating_apply_visual(lv_obj_t *card, w_heating_tile_ctx_t *ctx, bool
 
 static void heating_apply_from_ctx(lv_obj_t *card, const w_heating_tile_ctx_t *ctx)
 {
-    if (ctx == NULL || card == NULL) {
+    if (ctx == NULL || card == NULL)
+    {
         return;
     }
     bool allow_status_fallback = (ctx->sensor_entity_id[0] == '\0');
-    heating_apply_visual(card, (w_heating_tile_ctx_t *)ctx, allow_status_fallback);
+    heating_apply_visual(card, (w_heating_tile_ctx_t *) ctx, allow_status_fallback);
 }
 
 static void w_heating_tile_card_event_cb(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
-    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL) {
+    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL)
+    {
         return;
     }
 
-    if (code == LV_EVENT_CLICKED) {
-        if (ctx->unavailable) return;
+    if (code == LV_EVENT_CLICKED)
+    {
+        if (ctx->unavailable)
+        {
+            return;
+        }
         lv_obj_t *card = lv_event_get_target(event);
         bool prev_is_on = ctx->is_on;
         char prev_status[sizeof(ctx->status_text)] = {0};
@@ -587,16 +662,21 @@ static void w_heating_tile_card_event_cb(lv_event_t *event)
         bool next_is_on = !ctx->is_on;
 
         esp_err_t err = ui_bindings_toggle_entity(ctx->climate_entity_id);
-        if (err == ESP_OK) {
+        if (err == ESP_OK)
+        {
             ctx->is_on = next_is_on;
             heating_copy_text(ctx->status_text, sizeof(ctx->status_text), ctx->is_on ? "on" : "off");
             heating_apply_from_ctx(card, ctx);
-        } else {
+        }
+        else
+        {
             ctx->is_on = prev_is_on;
             heating_copy_text(ctx->status_text, sizeof(ctx->status_text), prev_status);
             heating_apply_from_ctx(card, ctx);
         }
-    } else if (code == LV_EVENT_DELETE) {
+    }
+    else if (code == LV_EVENT_DELETE)
+    {
         free(ctx);
     }
 }
@@ -604,20 +684,26 @@ static void w_heating_tile_card_event_cb(lv_event_t *event)
 static void w_heating_tile_arc_event_cb(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
-    if (code != LV_EVENT_VALUE_CHANGED && code != LV_EVENT_RELEASED) {
+    if (code != LV_EVENT_VALUE_CHANGED && code != LV_EVENT_RELEASED)
+    {
         return;
     }
 
     lv_obj_t *arc = lv_event_get_target(event);
-    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->unavailable) return;
+    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL || ctx->unavailable)
+    {
+        return;
+    }
     int value = (arc != NULL) ? lv_arc_get_value(arc) : 40;
-    float target_c = (float)value * 0.5f;
+    float target_c = (float) value * 0.5f;
 
     heating_set_target_label((ctx != NULL) ? ctx->target_label : NULL, target_c);
 
-    if (code == LV_EVENT_RELEASED) {
-        if (ctx != NULL) {
+    if (code == LV_EVENT_RELEASED)
+    {
+        if (ctx != NULL)
+        {
             ctx->target_temp = target_c;
             ui_bindings_set_climate_target_c(ctx->climate_entity_id, target_c);
         }
@@ -626,21 +712,27 @@ static void w_heating_tile_arc_event_cb(lv_event_t *event)
 
 static void w_heating_tile_step_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
-    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL) {
+    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL)
+    {
         return;
     }
-    if (ctx->unavailable) return;
+    if (ctx->unavailable)
+    {
+        return;
+    }
     lv_obj_t *btn = lv_event_get_target(event);
     int delta = (btn == ctx->plus_btn) ? 1 : -1;
-    float next = snap_half_deg(clamp_temp(ctx->target_temp) + (float)delta * 0.5f);
+    float next = snap_half_deg(clamp_temp(ctx->target_temp) + (float) delta * 0.5f);
     next = clamp_temp(next);
     ctx->target_temp = next;
-    if (ctx->arc != NULL) {
-        lv_arc_set_value(ctx->arc, (int)(next * 2.0f + 0.5f));
+    if (ctx->arc != NULL)
+    {
+        lv_arc_set_value(ctx->arc, (int) (next * 2.0f + 0.5f));
     }
     heating_set_target_label(ctx->target_label, next);
     ui_bindings_set_climate_target_c(ctx->climate_entity_id, next);
@@ -648,7 +740,8 @@ static void w_heating_tile_step_event_cb(lv_event_t *event)
 
 esp_err_t w_heating_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -702,7 +795,8 @@ esp_err_t w_heating_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
     lv_obj_align(status_label, LV_ALIGN_BOTTOM_MID, 0, -12);
 
     w_heating_tile_ctx_t *ctx = ui_calloc_prefer_psram(1, sizeof(w_heating_tile_ctx_t));
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         lv_obj_del(card);
         return ESP_ERR_NO_MEM;
     }
@@ -724,18 +818,26 @@ esp_err_t w_heating_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
     const char *opening = (def->arc_opening[0] != '\0') ? def->arc_opening : "left";
     snprintf(ctx->arc_opening, sizeof(ctx->arc_opening), "%s", opening);
 
-    if (ctx->arc_semi) {
+    if (ctx->arc_semi)
+    {
         uint16_t bg_start = 270, bg_end = 90;
-        if (strcmp(ctx->arc_opening, "bottom") == 0) {
+        if (strcmp(ctx->arc_opening, "bottom") == 0)
+        {
             bg_start = 180;
             bg_end = 360;
-        } else if (strcmp(ctx->arc_opening, "top") == 0) {
+        }
+        else if (strcmp(ctx->arc_opening, "top") == 0)
+        {
             bg_start = 0;
             bg_end = 180;
-        } else if (strcmp(ctx->arc_opening, "right") == 0) {
+        }
+        else if (strcmp(ctx->arc_opening, "right") == 0)
+        {
             bg_start = 90;
             bg_end = 270;
-        } else { /* left (default) */
+        }
+        else
+        { /* left (default) */
             bg_start = 270;
             bg_end = 90;
         }
@@ -787,35 +889,43 @@ esp_err_t w_heating_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui
 
 void w_heating_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->obj == NULL || state == NULL) {
+    if (instance == NULL || instance->obj == NULL || state == NULL)
+    {
         return;
     }
 
-    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *)instance->ctx;
-    if (ctx == NULL) {
+    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *) instance->ctx;
+    if (ctx == NULL)
+    {
         return;
     }
 
-    if (strncmp(state->entity_id, ctx->climate_entity_id, APP_MAX_ENTITY_ID_LEN) == 0) {
+    if (strncmp(state->entity_id, ctx->climate_entity_id, APP_MAX_ENTITY_ID_LEN) == 0)
+    {
         heating_values_t values = {0};
         heating_extract_climate_values(state, &values);
         ctx->unavailable = state->state[0] == '\0' || strcmp(state->state, "unavailable") == 0 || strcmp(state->state, "unknown") == 0;
         ctx->is_on = heating_state_is_on(state->state);
         ctx->target_temp = values.target_temp;
         heating_copy_text(ctx->status_text, sizeof(ctx->status_text), values.status_text);
-        if (ctx->sensor_entity_id[0] == '\0') {
+        if (ctx->sensor_entity_id[0] == '\0')
+        {
             ctx->has_current_temp = values.has_current_temp;
             ctx->current_temp = values.current_temp;
         }
-    } else if (ctx->sensor_entity_id[0] != '\0' &&
-               strncmp(state->entity_id, ctx->sensor_entity_id, APP_MAX_ENTITY_ID_LEN) == 0) {
+    }
+    else if (ctx->sensor_entity_id[0] != '\0' && strncmp(state->entity_id, ctx->sensor_entity_id, APP_MAX_ENTITY_ID_LEN) == 0)
+    {
         float sensor_temp = 0.0f;
         bool ok = heating_extract_sensor_temp(state, &sensor_temp);
         ctx->has_current_temp = ok;
-        if (ok) {
+        if (ok)
+        {
             ctx->current_temp = sensor_temp;
         }
-    } else {
+    }
+    else
+    {
         return;
     }
 
@@ -824,12 +934,14 @@ void w_heating_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t
 
 void w_heating_tile_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->obj == NULL) {
+    if (instance == NULL || instance->obj == NULL)
+    {
         return;
     }
 
-    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *)instance->ctx;
-    if (ctx != NULL) {
+    w_heating_tile_ctx_t *ctx = (w_heating_tile_ctx_t *) instance->ctx;
+    if (ctx != NULL)
+    {
         ctx->is_on = false;
         ctx->unavailable = true;
         ctx->has_current_temp = false;

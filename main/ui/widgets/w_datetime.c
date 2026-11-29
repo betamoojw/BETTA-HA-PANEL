@@ -4,6 +4,9 @@
  * Date/time tile. The popup edits local calendar fields and sends one HA service call on Save;
  * the tile itself changes only after a state update from Home Assistant.
  */
+/** @file
+ * @brief Edit local date or time in a popup and send one service call on Save.
+ */
 #include "ui/ui_transition.h"
 #include "ui/ui_widget_factory.h"
 
@@ -24,7 +27,8 @@
 
 static const char *TAG = "w_datetime";
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     char title[APP_MAX_NAME_LEN];
     ha_datetime_value_t value;
@@ -52,9 +56,15 @@ static void datetime_layout(w_datetime_ctx_t *ctx)
     const int title_h = ui_widget_name_height(ctx->title_label, ui_font_role(UI_TEXT_META));
     const int value_h = lv_font_get_line_height(font);
     int text_w = w - 24;
-    if (text_w < 40) text_w = 40;
+    if (text_w < 40)
+    {
+        text_w = 40;
+    }
     int y = (h - title_h - value_h - ui_widget_name_gap(ctx->title_label, 6)) / 2;
-    if (y < 4) y = 4;
+    if (y < 4)
+    {
+        y = 4;
+    }
     lv_obj_set_size(ctx->title_label, text_w, title_h);
     lv_obj_set_pos(ctx->title_label, 12, y);
     lv_obj_set_style_text_font(ctx->value_label, font, LV_PART_MAIN);
@@ -65,17 +75,18 @@ static void datetime_layout(w_datetime_ctx_t *ctx)
 static void datetime_render(w_datetime_ctx_t *ctx)
 {
     char text[48] = "--";
-    if (!ctx->unavailable) {
-        (void)ha_datetime_format(&ctx->value, text, sizeof(text));
+    if (!ctx->unavailable)
+    {
+        (void) ha_datetime_format(&ctx->value, text, sizeof(text));
     }
     lv_label_set_text(ctx->value_label, ctx->unavailable ? ui_i18n_get("common.unavailable", "unavailable") : text);
-    lv_obj_set_style_text_color(ctx->value_label,
-        lv_color_hex(ctx->unavailable ? APP_UI_COLOR_TEXT_MUTED : APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->value_label, lv_color_hex(ctx->unavailable ? APP_UI_COLOR_TEXT_MUTED : APP_UI_COLOR_TEXT_PRIMARY),
+                                LV_PART_MAIN);
 }
 
 static void popup_deleted(lv_event_t *event)
 {
-    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *)lv_event_get_user_data(event);
+    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *) lv_event_get_user_data(event);
     ctx->popup = NULL;
     ctx->year_roller = NULL;
     ctx->month_roller = NULL;
@@ -88,22 +99,28 @@ static void popup_deleted(lv_event_t *event)
 
 static void popup_close(lv_event_t *event)
 {
-    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *)lv_event_get_user_data(event);
-    if (ctx->popup != NULL) ui_transition_close_async(ctx->popup);
+    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *) lv_event_get_user_data(event);
+    if (ctx->popup != NULL)
+    {
+        ui_transition_close_async(ctx->popup);
+    }
 }
 
 static void popup_backdrop(lv_event_t *event)
 {
-    if (lv_event_get_target(event) == lv_event_get_current_target(event)) popup_close(event);
+    if (lv_event_get_target(event) == lv_event_get_current_target(event))
+    {
+        popup_close(event);
+    }
 }
 
 /* Large enough to read and to scroll with a finger on the 4-inch panel (roller digits 38 px, three rows). */
-#define DT_ROLLER_H 190
-#define DT_ROLLER_W 128
-#define DT_YEAR_W 180
-#define DT_ROLLER_GAP 12
-#define DT_BUTTON_W 160
-#define DT_BUTTON_H 60
+#define DT_ROLLER_H     190
+#define DT_ROLLER_W     128
+#define DT_YEAR_W       180
+#define DT_ROLLER_GAP   12
+#define DT_BUTTON_W     160
+#define DT_BUTTON_H     60
 #define DT_FONT_CAPTION ui_font_role(UI_TEXT_LABEL)
 
 static lv_obj_t *roller(lv_obj_t *parent, int x, int y, int width, const char *options, int selected)
@@ -114,51 +131,64 @@ static lv_obj_t *roller(lv_obj_t *parent, int x, int y, int width, const char *o
     lv_obj_set_size(obj, width, DT_ROLLER_H);
     lv_obj_set_pos(obj, x, y);
     const char *sample = strcspn(options, "\n") > 2 ? "8888" : "88";
-    lv_obj_set_style_text_font(obj, ui_text_fit(sample, ui_font_role(UI_TEXT_KEY),
-        width - 16, DT_ROLLER_H / 3), LV_PART_MAIN);
+    lv_obj_set_style_text_font(obj, ui_text_fit(sample, ui_font_role(UI_TEXT_KEY), width - 16, DT_ROLLER_H / 3), LV_PART_MAIN);
     lv_obj_set_style_text_color(obj, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_set_style_bg_color(obj, lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(obj, ui_style_radius(10), LV_PART_MAIN);
     lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
-    lv_roller_set_selected(obj, (uint32_t)selected, LV_ANIM_OFF);
+    lv_roller_set_selected(obj, (uint32_t) selected, LV_ANIM_OFF);
     return obj;
 }
 
 static void numeric_options(char *out, size_t len, int first, int last, bool pad)
 {
     size_t used = 0;
-    for (int n = first; n <= last && used < len; n++) {
+    for (int n = first; n <= last && used < len; n++)
+    {
         int wrote = snprintf(out + used, len - used, pad ? "%s%02d" : "%s%d", n == first ? "" : "\n", n);
-        if (wrote < 0 || (size_t)wrote >= len - used) break;
-        used += (size_t)wrote;
+        if (wrote < 0 || (size_t) wrote >= len - used)
+        {
+            break;
+        }
+        used += (size_t) wrote;
     }
 }
 
 static void popup_save(lv_event_t *event)
 {
-    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->unavailable || !ha_client_is_connected()) return;
-    ha_datetime_value_t edited = ctx->value;
-    if (edited.has_date) {
-        edited.year = ctx->first_year + (int)lv_roller_get_selected(ctx->year_roller);
-        edited.month = 1 + (int)lv_roller_get_selected(ctx->month_roller);
-        edited.day = 1 + (int)lv_roller_get_selected(ctx->day_roller);
+    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL || ctx->unavailable || !ha_client_is_connected())
+    {
+        return;
     }
-    if (edited.has_time) {
-        edited.hour = (int)lv_roller_get_selected(ctx->hour_roller);
-        edited.minute = (int)lv_roller_get_selected(ctx->minute_roller);
-        if (ctx->second_roller != NULL) edited.second = (int)lv_roller_get_selected(ctx->second_roller);
+    ha_datetime_value_t edited = ctx->value;
+    if (edited.has_date)
+    {
+        edited.year = ctx->first_year + (int) lv_roller_get_selected(ctx->year_roller);
+        edited.month = 1 + (int) lv_roller_get_selected(ctx->month_roller);
+        edited.day = 1 + (int) lv_roller_get_selected(ctx->day_roller);
+    }
+    if (edited.has_time)
+    {
+        edited.hour = (int) lv_roller_get_selected(ctx->hour_roller);
+        edited.minute = (int) lv_roller_get_selected(ctx->minute_roller);
+        if (ctx->second_roller != NULL)
+        {
+            edited.second = (int) lv_roller_get_selected(ctx->second_roller);
+        }
     }
     char payload[APP_MAX_ENTITY_ID_LEN + 128];
     const char *domain = NULL;
     const char *service = NULL;
-    if (!ha_datetime_service_payload(ctx->entity_id, &edited, &domain, &service, payload, sizeof(payload))) {
+    if (!ha_datetime_service_payload(ctx->entity_id, &edited, &domain, &service, payload, sizeof(payload)))
+    {
         lv_label_set_text(ctx->error_label, ui_i18n_get("datetime.invalid", "Invalid date or time"));
         return;
     }
     esp_err_t err = ha_client_call_service(domain, service, payload);
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         ESP_LOGW(TAG, "%s.%s failed for %s: %s", domain, service, ctx->entity_id, esp_err_to_name(err));
         lv_label_set_text(ctx->error_label, ui_i18n_get("datetime.failed", "Could not save"));
         return;
@@ -173,12 +203,18 @@ static void popup_open(w_datetime_ctx_t *ctx)
     int screen_w = lv_obj_get_width(screen) > 0 ? lv_obj_get_width(screen) : 720;
     int screen_h = lv_obj_get_height(screen) > 0 ? lv_obj_get_height(screen) : 720;
     int card_w = screen_w - 48;
-    if (card_w > 500) card_w = 500;
+    if (card_w > 500)
+    {
+        card_w = 500;
+    }
     /* padding + title row, then per field group a label and a roller, then the button row */
     const int groups = (ctx->value.has_date ? 1 : 0) + (ctx->value.has_time ? 1 : 0);
     const int caption_h = lv_font_get_line_height(DT_FONT_CAPTION) + 6;
     int card_h = 28 + 48 + groups * (caption_h + DT_ROLLER_H + 10) + DT_BUTTON_H + caption_h + 16;
-    if (card_h > screen_h - 48) card_h = screen_h - 48;
+    if (card_h > screen_h - 48)
+    {
+        card_h = screen_h - 48;
+    }
 
     lv_obj_t *overlay = lv_obj_create(lv_layer_top());
     ctx->popup = overlay;
@@ -227,7 +263,8 @@ static void popup_open(w_datetime_ctx_t *ctx)
     const int time_w = inner_w < 460 ? (inner_w - 2 * DT_ROLLER_GAP) / 3 : DT_ROLLER_W;
     char options[800];
     int y = 0;
-    if (ctx->value.has_date) {
+    if (ctx->value.has_date)
+    {
         lv_obj_t *label = lv_label_create(body);
         lv_label_set_text(label, ui_i18n_get("datetime.date", "Date"));
         lv_obj_set_style_text_font(label, DT_FONT_CAPTION, LV_PART_MAIN);
@@ -239,21 +276,29 @@ static void popup_open(w_datetime_ctx_t *ctx)
         numeric_options(options, sizeof(options), 1, 12, true);
         ctx->month_roller = roller(body, 0, y, date_w, options, ctx->value.month - 1);
         ctx->first_year = ctx->value.year - 60;
-        if (ctx->first_year < 1970) ctx->first_year = 1970;
+        if (ctx->first_year < 1970)
+        {
+            ctx->first_year = 1970;
+        }
         int last_year = ctx->first_year + 120;
-        if (last_year > 9999) last_year = 9999;
+        if (last_year > 9999)
+        {
+            last_year = 9999;
+        }
         numeric_options(options, sizeof(options), ctx->first_year, last_year, false);
         ctx->year_roller = roller(body, 0, y, year_w, options, ctx->value.year - ctx->first_year);
         const char *pattern = panel_date_pattern();
         int x = 0;
-        for (int field = 0; field < 5; field += 2) {
+        for (int field = 0; field < 5; field += 2)
+        {
             char part = pattern[field];
             lv_obj_set_x(part == 'Y' ? ctx->year_roller : part == 'M' ? ctx->month_roller : ctx->day_roller, x);
             x += (part == 'Y' ? year_w : date_w) + DT_ROLLER_GAP;
         }
         y += DT_ROLLER_H + 10;
     }
-    if (ctx->value.has_time) {
+    if (ctx->value.has_time)
+    {
         lv_obj_t *label = lv_label_create(body);
         lv_label_set_text(label, ui_i18n_get("datetime.time", "Time"));
         lv_obj_set_style_text_font(label, DT_FONT_CAPTION, LV_PART_MAIN);
@@ -264,7 +309,8 @@ static void popup_open(w_datetime_ctx_t *ctx)
         ctx->hour_roller = roller(body, 0, y, time_w, options, ctx->value.hour);
         numeric_options(options, sizeof(options), 0, 59, true);
         ctx->minute_roller = roller(body, time_w + DT_ROLLER_GAP, y, time_w, options, ctx->value.minute);
-        if (ctx->value.second != 0) {
+        if (ctx->value.second != 0)
+        {
             ctx->second_roller = roller(body, 2 * (time_w + DT_ROLLER_GAP), y, time_w, options, ctx->value.second);
         }
     }
@@ -281,8 +327,9 @@ static void popup_open(w_datetime_ctx_t *ctx)
     lv_obj_add_event_cb(save, popup_save, LV_EVENT_CLICKED, ctx);
     lv_obj_t *save_label = lv_label_create(save);
     lv_label_set_text(save_label, ui_i18n_get("datetime.save", "Save"));
-    lv_obj_set_style_text_font(save_label, ui_text_fit(lv_label_get_text(save_label),
-        ui_font_role(UI_TEXT_VALUE), DT_BUTTON_W - 24, DT_BUTTON_H - 12), LV_PART_MAIN);
+    lv_obj_set_style_text_font(save_label,
+                               ui_text_fit(lv_label_get_text(save_label), ui_font_role(UI_TEXT_VALUE), DT_BUTTON_W - 24, DT_BUTTON_H - 12),
+                               LV_PART_MAIN);
     lv_obj_center(save_label);
     ui_style_action_button(save, save_label, UI_CONTROL_ACTION, true);
     lv_obj_t *cancel = lv_btn_create(card);
@@ -292,8 +339,9 @@ static void popup_open(w_datetime_ctx_t *ctx)
     lv_obj_add_event_cb(cancel, popup_close, LV_EVENT_CLICKED, ctx);
     lv_obj_t *cancel_label = lv_label_create(cancel);
     lv_label_set_text(cancel_label, ui_i18n_get("datetime.cancel", "Cancel"));
-    lv_obj_set_style_text_font(cancel_label, ui_text_fit(lv_label_get_text(cancel_label),
-        ui_font_role(UI_TEXT_VALUE), DT_BUTTON_W - 24, DT_BUTTON_H - 12), LV_PART_MAIN);
+    lv_obj_set_style_text_font(
+        cancel_label, ui_text_fit(lv_label_get_text(cancel_label), ui_font_role(UI_TEXT_VALUE), DT_BUTTON_W - 24, DT_BUTTON_H - 12),
+        LV_PART_MAIN);
     lv_obj_center(cancel_label);
     ui_transition_fade_in(overlay);
     ui_style_action_button(cancel, cancel_label, UI_CONTROL_ACTION, true);
@@ -301,25 +349,41 @@ static void popup_open(w_datetime_ctx_t *ctx)
 
 static void card_clicked(lv_event_t *event)
 {
-    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *)lv_event_get_user_data(event);
-    if (!ctx->unavailable && ctx->popup == NULL) popup_open(ctx);
+    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *) lv_event_get_user_data(event);
+    if (!ctx->unavailable && ctx->popup == NULL)
+    {
+        popup_open(ctx);
+    }
 }
 
 static void card_event(lv_event_t *event)
 {
-    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *)lv_event_get_user_data(event);
-    if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED) datetime_layout(ctx);
-    else if (lv_event_get_code(event) == LV_EVENT_DELETE) {
-        if (ctx->popup != NULL) lv_obj_delete(ctx->popup);
+    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *) lv_event_get_user_data(event);
+    if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED)
+    {
+        datetime_layout(ctx);
+    }
+    else if (lv_event_get_code(event) == LV_EVENT_DELETE)
+    {
+        if (ctx->popup != NULL)
+        {
+            lv_obj_delete(ctx->popup);
+        }
         free(ctx);
     }
 }
 
 esp_err_t w_datetime_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) return ESP_ERR_INVALID_ARG;
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
     w_datetime_ctx_t *ctx = ui_calloc_prefer_psram(1, sizeof(*ctx));
-    if (ctx == NULL) return ESP_ERR_NO_MEM;
+    if (ctx == NULL)
+    {
+        return ESP_ERR_NO_MEM;
+    }
     strlcpy(ctx->entity_id, def->entity_id, sizeof(ctx->entity_id));
     strlcpy(ctx->title, def->title[0] ? def->title : def->entity_id, sizeof(ctx->title));
     ctx->unavailable = true;
@@ -355,21 +419,39 @@ esp_err_t w_datetime_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_wid
 
 void w_datetime_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) return;
-    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *)instance->ctx;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) return;
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
+        return;
+    }
+    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *) instance->ctx;
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
+        return;
+    }
     ha_datetime_value_t parsed;
     ctx->unavailable = !ha_datetime_parse(ctx->entity_id, state->state, state->attributes_json, &parsed);
-    if (!ctx->unavailable) ctx->value = parsed;
-    else if (ctx->popup != NULL) lv_obj_delete(ctx->popup);
+    if (!ctx->unavailable)
+    {
+        ctx->value = parsed;
+    }
+    else if (ctx->popup != NULL)
+    {
+        lv_obj_delete(ctx->popup);
+    }
     datetime_render(ctx);
 }
 
 void w_datetime_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) return;
-    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *)instance->ctx;
+    if (instance == NULL || instance->ctx == NULL)
+    {
+        return;
+    }
+    w_datetime_ctx_t *ctx = (w_datetime_ctx_t *) instance->ctx;
     ctx->unavailable = true;
-    if (ctx->popup != NULL) lv_obj_delete(ctx->popup);
+    if (ctx->popup != NULL)
+    {
+        lv_obj_delete(ctx->popup);
+    }
     datetime_render(ctx);
 }

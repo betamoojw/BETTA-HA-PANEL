@@ -10,10 +10,14 @@
 
 /* esp_image_header_t, packed: magic 0, segment_count 1, spi_mode 2, spi_speed_size 3, entry_addr 4..7, wp_pin 8,
  * spi_pin_drv 9..11, chip_id 12..13, min_chip_rev 14, min_chip_rev_full 15..16, max_chip_rev_full 17..18. */
-#define IMAGE_MAGIC     0xE9
+/** @brief Required ESP application image signature in the first byte. */
+#define IMAGE_MAGIC 0xE9
+/** @brief Offset of the full 16-bit minimum revision, not the legacy one-byte field. */
 #define OFFSET_MIN_FULL 15
+/** @brief Offset of the full 16-bit maximum revision; the field is little-endian. */
 #define OFFSET_MAX_FULL 17
-#define HEADER_MIN_LEN  19
+/** @brief Prefix length through the last revision byte, not the size of the full image header. */
+#define HEADER_MIN_LEN 19
 
 bool ota_image_revs_parse(const uint8_t *head, size_t len, ota_image_revs_t *out)
 {

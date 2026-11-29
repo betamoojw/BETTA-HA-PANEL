@@ -9,6 +9,9 @@
  * Assistant's, so the tile shows whether the door really unlocked or jammed. Toggle handling after
  * kruzio's w_lock.c; the transitional states, jammed and open are ours.
  */
+/** @file
+ * @brief Show lock state and offer the applicable lock and unlock actions.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdio.h>
@@ -31,7 +34,8 @@ static const char *TAG = "w_lock";
 
 #define LOCK_OPEN_BUTTON_MIN_W 260
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     char title[APP_MAX_NAME_LEN];
     ha_lock_state_t state;
@@ -55,35 +59,40 @@ typedef struct {
 
 static void lock_call(w_lock_ctx_t *ctx, const char *service)
 {
-    if (ctx == NULL || ctx->unavailable || !ha_client_is_connected()) return;
+    if (ctx == NULL || ctx->unavailable || !ha_client_is_connected())
+    {
+        return;
+    }
     char payload[APP_MAX_ENTITY_ID_LEN + 24];
     snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\"}", ctx->entity_id);
     esp_err_t err = ha_client_call_service("lock", service, payload);
-    if (err != ESP_OK) {
+    if (err != ESP_OK)
+    {
         ESP_LOGW(TAG, "lock.%s failed (%s): %s", service, ctx->entity_id, esp_err_to_name(err));
     }
 }
 
 static void lock_confirm_label(void *user, size_t index, char *out, size_t out_len)
 {
-    (void)index;
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)user;
-    snprintf(out, out_len, "%s", strcmp(ctx->pending_service, "open") == 0 ? ui_i18n_get("lock.open", "Open")
-                                                                            : ui_i18n_get("lock.unlock", "Unlock"));
+    (void) index;
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) user;
+    snprintf(out, out_len, "%s",
+             strcmp(ctx->pending_service, "open") == 0 ? ui_i18n_get("lock.open", "Open") : ui_i18n_get("lock.unlock", "Unlock"));
 }
 
 static void lock_confirm_chosen(void *user, size_t index)
 {
-    (void)index;
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)user;
-    if (ctx->pending_service != NULL) {
+    (void) index;
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) user;
+    if (ctx->pending_service != NULL)
+    {
         lock_call(ctx, ctx->pending_service);
     }
 }
 
 static void lock_confirm_closed(void *user)
 {
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)user;
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) user;
     ctx->picker = NULL;
     ctx->pending_service = NULL;
 }
@@ -91,10 +100,12 @@ static void lock_confirm_closed(void *user)
 /* Locking never asks; unlocking and opening ask first when lock_confirm is set (a front door). */
 static void lock_request(w_lock_ctx_t *ctx, const char *service)
 {
-    if (service == NULL || ctx->unavailable || ctx->picker != NULL) {
+    if (service == NULL || ctx->unavailable || ctx->picker != NULL)
+    {
         return;
     }
-    if (!ctx->confirm || strcmp(service, "lock") == 0) {
+    if (!ctx->confirm || strcmp(service, "lock") == 0)
+    {
         lock_call(ctx, service);
         return;
     }
@@ -112,7 +123,8 @@ static void lock_request(w_lock_ctx_t *ctx, const char *service)
         .user = ctx,
     };
     ctx->picker = ui_option_picker_open(&cfg);
-    if (ctx->picker == NULL) {
+    if (ctx->picker == NULL)
+    {
         ctx->pending_service = NULL;
     }
 }
@@ -125,7 +137,8 @@ static void lock_layout(w_lock_ctx_t *ctx)
     const lv_coord_t pad = 14;
     /* A tile at least 100 px tall gets a bigger circle and bigger text: easier to hit and to read on the 4-inch panel. */
     const bool roomy = h >= 100;
-    const lv_font_t *title_font = roomy ? (w >= 240 ? ui_font_role(UI_TEXT_VALUE) : ui_font_role(UI_TEXT_LABEL)) : ui_font_role(UI_TEXT_META);
+    const lv_font_t *title_font =
+        roomy ? (w >= 240 ? ui_font_role(UI_TEXT_VALUE) : ui_font_role(UI_TEXT_LABEL)) : ui_font_role(UI_TEXT_META);
     const lv_font_t *state_font = roomy ? ui_font_role(UI_TEXT_LABEL) : ui_font_role(UI_TEXT_META);
     lv_obj_set_style_text_font(ctx->title_label, title_font, LV_PART_MAIN);
     lv_obj_set_style_text_font(ctx->state_label, state_font, LV_PART_MAIN);
@@ -139,7 +152,8 @@ static void lock_layout(w_lock_ctx_t *ctx)
     const bool open_btn = ctx->supports_open && w >= LOCK_OPEN_BUTTON_MIN_W;
     lv_obj_set_hidden(ctx->open_btn, !open_btn);
     lv_coord_t right = w - pad;
-    if (open_btn) {
+    if (open_btn)
+    {
         /* as wide as the word needs (larger text, longer translations), at most a third of the tile, the word fitted
          * to that on one line */
         const lv_font_t *font = ui_font_role(UI_TEXT_META);
@@ -159,7 +173,10 @@ static void lock_layout(w_lock_ctx_t *ctx)
     }
     const lv_coord_t text_x = pad + side + 14;
     lv_coord_t text_w = right - text_x;
-    if (text_w < 40) text_w = 40;
+    if (text_w < 40)
+    {
+        text_w = 40;
+    }
     const lv_coord_t title_h = ui_widget_name_height(ctx->title_label, title_font);
     const lv_coord_t state_h = lv_font_get_line_height(state_font);
     const lv_coord_t top = (h - (title_h + ui_widget_name_gap(ctx->title_label, 2) + state_h)) / 2;
@@ -171,69 +188,84 @@ static void lock_layout(w_lock_ctx_t *ctx)
 
 static void lock_render(w_lock_ctx_t *ctx)
 {
-    if (ctx->unavailable && ctx->picker != NULL) ui_option_picker_close(ctx->picker);
+    if (ctx->unavailable && ctx->picker != NULL)
+    {
+        ui_option_picker_close(ctx->picker);
+    }
     const ha_lock_state_t state = ctx->unavailable ? HA_LOCK_UNKNOWN : ctx->state;
     const bool unsecured = ha_lock_state_unsecured(state);
     const bool jammed = state == HA_LOCK_JAMMED;
-    lv_label_set_text(ctx->glyph, jammed ? APP_SYMBOL_LOCK_ALERT
+    lv_label_set_text(ctx->glyph, jammed                                                ? APP_SYMBOL_LOCK_ALERT
                                   : (state == HA_LOCK_OPEN || state == HA_LOCK_OPENING) ? APP_SYMBOL_DOOR_OPEN
-                                  : unsecured ? APP_SYMBOL_LOCK_OPEN : APP_SYMBOL_LOCK);
-    const lv_color_t circle_bg = jammed && !ctx->unavailable ? lv_color_hex(APP_UI_COLOR_ERROR)
-        : ui_style_control_color(unsecured ? UI_CONTROL_ACTIVE : UI_CONTROL_ACTION, !ctx->unavailable);
+                                  : unsecured                                           ? APP_SYMBOL_LOCK_OPEN
+                                                                                        : APP_SYMBOL_LOCK);
+    const lv_color_t circle_bg = jammed && !ctx->unavailable
+                                     ? lv_color_hex(APP_UI_COLOR_ERROR)
+                                     : ui_style_control_color(unsecured ? UI_CONTROL_ACTIVE : UI_CONTROL_ACTION, !ctx->unavailable);
     ui_style_action_button(ctx->circle, ctx->glyph, unsecured ? UI_CONTROL_ACTIVE : UI_CONTROL_ACTION, !ctx->unavailable);
-    if (jammed && !ctx->unavailable) {
+    if (jammed && !ctx->unavailable)
+    {
         ui_style_button_auto(ctx->circle, circle_bg, lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER));
         lv_obj_set_style_text_color(ctx->glyph, ui_style_button_icon_color(circle_bg), LV_PART_MAIN);
     }
 
     lv_label_set_text(ctx->state_label, ctx->unavailable ? ui_i18n_get("common.unavailable", "unavailable")
                                                          : ui_i18n_get(ha_lock_state_key(state), ctx->raw_state));
-    lv_obj_set_style_text_color(ctx->state_label, lv_color_hex(jammed ? APP_UI_COLOR_ERROR
-                                                               : APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->state_label, lv_color_hex(jammed ? APP_UI_COLOR_ERROR : APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
     ui_style_action_button(ctx->open_btn, ctx->open_label, UI_CONTROL_ACTION, !ctx->unavailable && ctx->supports_open);
     ui_style_card_set_active(ctx->card, unsecured && !ctx->unavailable);
 }
 
 static void lock_clicked_cb(lv_event_t *event)
 {
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)lv_event_get_user_data(event);
-    if (ctx->suppress_click) { ctx->suppress_click = false; return; }
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) lv_event_get_user_data(event);
+    if (ctx->suppress_click)
+    {
+        ctx->suppress_click = false;
+        return;
+    }
     lock_request(ctx, ha_lock_tap_service(ctx->state));
 }
 
 static void lock_long_pressed_cb(lv_event_t *event)
 {
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)lv_event_get_user_data(event);
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) lv_event_get_user_data(event);
     ctx->suppress_click = true;
     ui_history_popup_open(ctx->entity_id, ctx->title, lv_label_get_text(ctx->state_label), false, "lock");
 }
 
 static void lock_open_clicked_cb(lv_event_t *event)
 {
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)lv_event_get_user_data(event);
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) lv_event_get_user_data(event);
     lock_request(ctx, "open");
 }
 
 static void lock_event_cb(lv_event_t *event)
 {
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)lv_event_get_user_data(event);
-    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
-        if (ctx->picker != NULL) {
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) lv_event_get_user_data(event);
+    if (lv_event_get_code(event) == LV_EVENT_DELETE)
+    {
+        if (ctx->picker != NULL)
+        {
             ui_option_picker_close(ctx->picker);
         }
         free(ctx);
-    } else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED) {
+    }
+    else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED)
+    {
         lock_layout(ctx);
     }
 }
 
 esp_err_t w_lock_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
     w_lock_ctx_t *ctx = ui_calloc_prefer_psram(1, sizeof(*ctx));
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
     strlcpy(ctx->entity_id, def->entity_id, sizeof(ctx->entity_id));
@@ -278,14 +310,12 @@ esp_err_t w_lock_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_
 
     ctx->open_btn = lv_btn_create(card);
     lv_obj_set_style_radius(ctx->open_btn, ui_style_radius(12), LV_PART_MAIN);
-    ui_style_button_auto(ctx->open_btn, lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE),
-                         lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER));
+    ui_style_button_auto(ctx->open_btn, lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE), lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER));
     lv_obj_set_ext_click_area(ctx->open_btn, 8);
     ctx->open_label = lv_label_create(ctx->open_btn);
     lv_label_set_text(ctx->open_label, ui_i18n_get("lock.open", "Open"));
     lv_obj_set_style_text_font(ctx->open_label, ui_font_role(UI_TEXT_META), LV_PART_MAIN);
-    lv_obj_set_style_text_color(ctx->open_label, ui_style_button_icon_color(lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE)),
-                                LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->open_label, ui_style_button_icon_color(lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE)), LV_PART_MAIN);
     lv_obj_set_style_text_align(ctx->open_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_label_set_long_mode(ctx->open_label, LV_LABEL_LONG_DOT);
     lv_obj_set_hidden(ctx->open_btn, true);
@@ -293,7 +323,10 @@ esp_err_t w_lock_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_
     lv_obj_add_event_cb(card, lock_event_cb, LV_EVENT_DELETE, ctx);
     lv_obj_add_event_cb(card, lock_event_cb, LV_EVENT_SIZE_CHANGED, ctx);
     lv_obj_add_event_cb(card, lock_clicked_cb, LV_EVENT_CLICKED, ctx);
-    if (ctx->history_popup) lv_obj_add_event_cb(card, lock_long_pressed_cb, LV_EVENT_LONG_PRESSED, ctx);
+    if (ctx->history_popup)
+    {
+        lv_obj_add_event_cb(card, lock_long_pressed_cb, LV_EVENT_LONG_PRESSED, ctx);
+    }
     lv_obj_add_event_cb(ctx->open_btn, lock_open_clicked_cb, LV_EVENT_CLICKED, ctx);
     lock_layout(ctx);
     lock_render(ctx);
@@ -302,18 +335,21 @@ esp_err_t w_lock_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_
 
 void w_lock_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) {
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
         return;
     }
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)instance->ctx;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) instance->ctx;
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
         return;
     }
     ctx->state = ha_lock_state_parse(state->state);
     strlcpy(ctx->raw_state, state->state, sizeof(ctx->raw_state));
     ctx->unavailable = state->state[0] == '\0' || strcmp(state->state, "unavailable") == 0 || strcmp(state->state, "unknown") == 0;
     const bool supports_open = ha_lock_supports_open(state->attributes_json);
-    if (supports_open != ctx->supports_open) {
+    if (supports_open != ctx->supports_open)
+    {
         ctx->supports_open = supports_open;
         lock_layout(ctx);
     }
@@ -322,10 +358,11 @@ void w_lock_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 
 void w_lock_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_lock_ctx_t *ctx = (w_lock_ctx_t *)instance->ctx;
+    w_lock_ctx_t *ctx = (w_lock_ctx_t *) instance->ctx;
     ctx->unavailable = true;
     lock_render(ctx);
 }

@@ -7,6 +7,9 @@
  * refused above HA_QUOTE_HISTORY_MAX_BYTES, whatever Content-Length says. One request waits at a time: a newer one
  * replaces it (ui/quote_history_feed.c asks again for a lost answer).
  */
+/** @file
+ * @brief Retrieve daily closes from the Easy Stock history endpoint for the requested symbol.
+ */
 #pragma once
 
 #include <stdint.h>
@@ -14,15 +17,19 @@
 #include "esp_err.h"
 #include "ha/ha_quote_series.h"
 
-typedef struct {
-    esp_err_t status;                    /* ESP_OK: Home Assistant answered 200; ESP_ERR_NOT_FOUND: 404 (no such symbol or
-                                            integration); ESP_ERR_INVALID_SIZE: oversized; anything else: no answer */
-    ha_quote_history_outcome_t outcome;  /* with ESP_OK */
+typedef struct
+{
+    esp_err_t status;                   /* ESP_OK: Home Assistant answered 200; ESP_ERR_NOT_FOUND: 404 (no such symbol or
+                                           integration); ESP_ERR_INVALID_SIZE: oversized; anything else: no answer */
+    ha_quote_history_outcome_t outcome; /* with ESP_OK */
     ha_quote_daily_t daily;
 } ha_easy_stock_history_t;
 
-/* Completion runs on the LVGL task; the callback owns the result and frees it with ha_easy_stock_free(). */
+/** @brief Receive an owned result on the LVGL task and release it with ha_easy_stock_free(). */
 typedef void (*ha_easy_stock_cb_t)(uint32_t generation, ha_easy_stock_history_t *history);
 
+/** @brief Queue a daily history request, replacing one that is still waiting.
+ * @note A displaced request has no completion. The generation identifies stale results.
+ */
 esp_err_t ha_easy_stock_request(const char *symbol, uint32_t generation, ha_easy_stock_cb_t callback);
 void ha_easy_stock_free(ha_easy_stock_history_t *history);

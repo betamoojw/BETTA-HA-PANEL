@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/** @return The first preferred tick step at or above the positive target spacing. */
 static float nice_step(float raw)
 {
     const float magnitude = powf(10.0f, floorf(log10f(raw)));

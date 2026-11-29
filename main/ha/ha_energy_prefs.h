@@ -7,6 +7,9 @@
  * Battery power sensors (stat_rate, power_config) and stat_soc/capacity are not needed: the energy
  * counters stat_energy_from/to stay required for a battery.
  */
+/** @file
+ * @brief Extract statistic IDs and live power bindings from current and legacy Energy preferences.
+ */
 #pragma once
 
 #include <stddef.h>
@@ -15,10 +18,11 @@
 
 #define HA_ENERGY_STAT_REF_MAX 16U
 /* Equal to APP_MAX_ENTITY_ID_LEN and APP_MAX_UNIT_LEN, which ha_client.c asserts; app_config.h needs sdkconfig.h. */
-#define HA_ENERGY_STAT_ID_LEN 96
+#define HA_ENERGY_STAT_ID_LEN   96
 #define HA_ENERGY_STAT_UNIT_LEN 24
 
-typedef enum {
+typedef enum
+{
     HA_ENERGY_STAT_GRID_FROM = 0,
     HA_ENERGY_STAT_GRID_TO,
     HA_ENERGY_STAT_SOLAR,
@@ -28,7 +32,8 @@ typedef enum {
     HA_ENERGY_STAT_WATER,
 } ha_energy_stat_kind_t;
 
-typedef struct {
+typedef struct
+{
     char id[HA_ENERGY_STAT_ID_LEN];
     char unit[HA_ENERGY_STAT_UNIT_LEN];
     ha_energy_stat_kind_t kind;

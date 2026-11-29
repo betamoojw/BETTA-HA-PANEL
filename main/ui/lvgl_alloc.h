@@ -5,17 +5,21 @@
  * ui/lvgl_alloc.c, which counts live bytes per pool (internal RAM versus PSRAM) and can prefer PSRAM
  * (CONFIG_APP_LVGL_ALLOC_PSRAM_FIRST). Without it the counters stay zero and `active` is false.
  */
+/** @file
+ * @brief Allocate LVGL blocks across PSRAM and internal RAM and report live usage by pool.
+ */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct {
-    bool active;               /* the counting hooks are compiled in */
-    bool psram_first;          /* policy: PSRAM first, internal as fallback */
-    size_t internal_bytes;     /* live bytes of LVGL allocations in internal RAM */
-    size_t psram_bytes;        /* ... in PSRAM */
+typedef struct
+{
+    bool active;           /* the counting hooks are compiled in */
+    bool psram_first;      /* policy: PSRAM first, internal as fallback */
+    size_t internal_bytes; /* live bytes of LVGL allocations in internal RAM */
+    size_t psram_bytes;    /* ... in PSRAM */
     size_t internal_peak;
     size_t psram_peak;
     uint32_t live_allocations;

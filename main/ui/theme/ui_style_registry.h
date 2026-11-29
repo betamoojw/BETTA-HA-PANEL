@@ -13,20 +13,26 @@
  * The editor (components/webui/www/js/config.js UI_STYLES) and the tools (tools/ui_styles.py)
  * repeat these lists; tools/check_web.py compares them.
  */
+/** @file
+ * @brief Define stable appearance IDs and fallback behavior independently of LVGL.
+ */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 
 /* Values are internal only; settings store the string ID. */
-typedef enum {
+typedef enum
+{
     UI_STYLE_FLAT = 0,
     UI_STYLE_GLOW = 1,
     UI_STYLE_GLASS = 2,
     UI_STYLE_MATTE = 3,
 } ui_style_kind_t;
 
+/** @brief Appearance for newly initialized settings. */
 #define UI_STYLE_DEFAULT UI_STYLE_GLOW
+/** @brief Appearance used when a stored style ID is unrecognized. */
 #define UI_STYLE_FALLBACK UI_STYLE_FLAT
 
 /* True for a supported ID; `out` (optional) receives it, or UI_STYLE_FALLBACK for an unknown or

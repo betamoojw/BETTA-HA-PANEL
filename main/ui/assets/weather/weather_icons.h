@@ -5,6 +5,9 @@
  * embedded as small PNGs and drawn through LVGL's PNG decoder. Two sizes: a
  * small one for forecast columns and a large one for the current condition.
  */
+/** @file
+ * @brief Stable weather icon IDs and access to PNG descriptors or the disabled-backend fallback.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -12,13 +15,14 @@
 #include "lvgl.h"
 
 #ifndef APP_HAVE_WEATHER_PNG_ICONS
-#define APP_HAVE_WEATHER_PNG_ICONS 0
+#  define APP_HAVE_WEATHER_PNG_ICONS 0
 #endif
 
 #define WEATHER_ICON_SMALL_PX 64
 #define WEATHER_ICON_LARGE_PX 112
 
-typedef enum {
+typedef enum
+{
     WEATHER_ICON_NONE = -1,
     WEATHER_ICON_CLEAR_DAY,
     WEATHER_ICON_CLEAR_NIGHT,
@@ -39,25 +43,27 @@ typedef enum {
 } weather_icon_id_t;
 
 #if APP_HAVE_WEATHER_PNG_ICONS
-/* Icon for a normalized Home Assistant condition key ("partlycloudy",
- * "clear-night", ...); `night` selects the night variant where one exists.
- * Returns WEATHER_ICON_NONE for an unknown condition. */
+/** @brief Resolve a normalized Home Assistant condition, selecting the night variant where available.
+ * @return WEATHER_ICON_NONE for an unknown condition.
+ */
 weather_icon_id_t weather_icon_from_condition(const char *normalized_key, bool night);
 
-/* Image descriptor for an icon, or NULL. The data lives in flash. */
+/** @return Borrowed PNG descriptor for the requested size, or NULL when the icon is unavailable. */
 const lv_image_dsc_t *weather_icon_image(weather_icon_id_t id, bool large);
 #else
+/** @return WEATHER_ICON_NONE when colored PNG support is not built in. */
 static inline weather_icon_id_t weather_icon_from_condition(const char *normalized_key, bool night)
 {
-    (void)normalized_key;
-    (void)night;
+    (void) normalized_key;
+    (void) night;
     return WEATHER_ICON_NONE;
 }
 
+/** @return NULL when colored PNG support is not built in; callers may render a font icon. */
 static inline const lv_image_dsc_t *weather_icon_image(weather_icon_id_t id, bool large)
 {
-    (void)id;
-    (void)large;
+    (void) id;
+    (void) large;
     return NULL;
 }
 #endif

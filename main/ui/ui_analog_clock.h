@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723
  */
+/** @file
+ * @brief Draw a parent-owned analog dial without allocating new objects on each time update.
+ */
 #pragma once
 #include "lvgl.h"
 #include <time.h>

@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
+/** @file
+ * @brief Resolve translated evcc vehicle labels while retaining the original option IDs for commands.
+ */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

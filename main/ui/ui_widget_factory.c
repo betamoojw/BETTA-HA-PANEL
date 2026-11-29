@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Dispatch configured widget creation, state delivery, unavailable handling, and visibility changes.
+ */
 #include "ui/text_font.h"
 #include "ui/theme/ui_style.h"
 #include "ui/ui_widget_factory.h"
@@ -142,7 +145,8 @@ void w_vacuum_set_visible(ui_widget_instance_t *instance, bool visible);
 
 static esp_err_t ui_widget_factory_create_inner(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -153,18 +157,21 @@ static esp_err_t ui_widget_factory_create_inner(const ui_widget_def_t *def, lv_o
     snprintf(out_instance->entity_id, sizeof(out_instance->entity_id), "%s", def->entity_id);
     snprintf(out_instance->secondary_entity_id, sizeof(out_instance->secondary_entity_id), "%s", def->secondary_entity_id);
     snprintf(out_instance->tertiary_entity_id, sizeof(out_instance->tertiary_entity_id), "%s", def->tertiary_entity_id);
-    for (int i = 0; i < UI_WIDGET_EXTRA_ENTITIES; i++) {
+    for (int i = 0; i < UI_WIDGET_EXTRA_ENTITIES; i++)
+    {
         snprintf(out_instance->extra_entity_id[i], sizeof(out_instance->extra_entity_id[i]), "%s", def->extra_entity_id[i]);
     }
     snprintf(out_instance->forecast_today_entity_id, sizeof(out_instance->forecast_today_entity_id), "%s", def->forecast_today_entity_id);
-    snprintf(out_instance->forecast_tomorrow_entity_id, sizeof(out_instance->forecast_tomorrow_entity_id), "%s", def->forecast_tomorrow_entity_id);
+    snprintf(out_instance->forecast_tomorrow_entity_id, sizeof(out_instance->forecast_tomorrow_entity_id), "%s",
+             def->forecast_tomorrow_entity_id);
     snprintf(out_instance->forecast_day_3_entity_id, sizeof(out_instance->forecast_day_3_entity_id), "%s", def->forecast_day_3_entity_id);
     snprintf(out_instance->forecast_day_4_entity_id, sizeof(out_instance->forecast_day_4_entity_id), "%s", def->forecast_day_4_entity_id);
     snprintf(out_instance->forecast_day_5_entity_id, sizeof(out_instance->forecast_day_5_entity_id), "%s", def->forecast_day_5_entity_id);
     snprintf(out_instance->forecast_day_6_entity_id, sizeof(out_instance->forecast_day_6_entity_id), "%s", def->forecast_day_6_entity_id);
     snprintf(out_instance->forecast_day_7_entity_id, sizeof(out_instance->forecast_day_7_entity_id), "%s", def->forecast_day_7_entity_id);
     out_instance->solar_forecast_bar_max_kwh = def->solar_forecast_bar_max_kwh;
-    snprintf(out_instance->solar_forecast_bar_orientation, sizeof(out_instance->solar_forecast_bar_orientation), "%s", def->solar_forecast_bar_orientation);
+    snprintf(out_instance->solar_forecast_bar_orientation, sizeof(out_instance->solar_forecast_bar_orientation), "%s",
+             def->solar_forecast_bar_orientation);
     snprintf(out_instance->slider_direction, sizeof(out_instance->slider_direction), "%s", def->slider_direction);
     snprintf(out_instance->slider_accent_color, sizeof(out_instance->slider_accent_color), "%s", def->slider_accent_color);
     snprintf(out_instance->button_accent_color, sizeof(out_instance->button_accent_color), "%s", def->button_accent_color);
@@ -190,103 +197,144 @@ static esp_err_t ui_widget_factory_create_inner(const ui_widget_def_t *def, lv_o
     out_instance->history_popup = def->history_popup;
     out_instance->ctx = NULL;
 
-    if (!strcmp(def->type, "air_quality_tile")) return w_room_air_create(def, parent, out_instance);
-    if (strcmp(def->type, "sensor") == 0) {
+    if (!strcmp(def->type, "air_quality_tile"))
+    {
+        return w_room_air_create(def, parent, out_instance);
+    }
+    if (strcmp(def->type, "sensor") == 0)
+    {
         return w_sensor_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "button") == 0) {
+    if (strcmp(def->type, "button") == 0)
+    {
         return w_button_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "slider") == 0) {
+    if (strcmp(def->type, "slider") == 0)
+    {
         return w_slider_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "gauge") == 0) {
+    if (strcmp(def->type, "gauge") == 0)
+    {
         return w_gauge_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "graph") == 0) {
+    if (strcmp(def->type, "graph") == 0)
+    {
         return w_graph_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "empty_tile") == 0) {
+    if (strcmp(def->type, "empty_tile") == 0)
+    {
         return w_empty_tile_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "light_tile") == 0) {
+    if (strcmp(def->type, "light_tile") == 0)
+    {
         return w_light_tile_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "heating_tile") == 0) {
+    if (strcmp(def->type, "heating_tile") == 0)
+    {
         return w_heating_tile_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "weather_tile") == 0) {
+    if (strcmp(def->type, "weather_tile") == 0)
+    {
         return w_weather_tile_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "solar_forecast") == 0) {
+    if (strcmp(def->type, "solar_forecast") == 0)
+    {
         return w_solar_forecast_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "stock_quotes") == 0) {
+    if (strcmp(def->type, "stock_quotes") == 0)
+    {
         return w_stock_quotes_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "parqet_portfolio") == 0) {
+    if (strcmp(def->type, "parqet_portfolio") == 0)
+    {
         return w_parqet_portfolio_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "energy_price_forecast") == 0) {
+    if (strcmp(def->type, "energy_price_forecast") == 0)
+    {
         return w_energy_price_forecast_create(def, parent, out_instance);
     }
-    if (!strcmp(def->type, "wallbox_evcc")) return w_wallbox_evcc_create(def, parent, out_instance);
-    if (strcmp(def->type, "bambu_printer") == 0) {
+    if (!strcmp(def->type, "wallbox_evcc"))
+    {
+        return w_wallbox_evcc_create(def, parent, out_instance);
+    }
+    if (strcmp(def->type, "bambu_printer") == 0)
+    {
         return w_bambu_printer_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "car_widget") == 0) {
+    if (strcmp(def->type, "car_widget") == 0)
+    {
         return w_car_widget_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "cover_tile") == 0) {
+    if (strcmp(def->type, "cover_tile") == 0)
+    {
         return w_cover_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "fan_tile") == 0) {
+    if (strcmp(def->type, "fan_tile") == 0)
+    {
         return w_fan_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "camera_tile") == 0) {
+    if (strcmp(def->type, "camera_tile") == 0)
+    {
         return w_camera_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "contact_tile") == 0) {
+    if (strcmp(def->type, "contact_tile") == 0)
+    {
         return w_contact_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "climate_tile") == 0) {
+    if (strcmp(def->type, "climate_tile") == 0)
+    {
         return w_climate_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "room_tile") == 0) {
+    if (strcmp(def->type, "room_tile") == 0)
+    {
         return w_room_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "lock_tile") == 0) {
+    if (strcmp(def->type, "lock_tile") == 0)
+    {
         return w_lock_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "alarm_panel") == 0) return w_alarm_panel_create(def, parent, out_instance);
-    if (strcmp(def->type, "alarm_tile") == 0) {
+    if (strcmp(def->type, "alarm_panel") == 0)
+    {
+        return w_alarm_panel_create(def, parent, out_instance);
+    }
+    if (strcmp(def->type, "alarm_tile") == 0)
+    {
         return w_alarm_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "select_tile") == 0) {
+    if (strcmp(def->type, "select_tile") == 0)
+    {
         return w_select_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "energy_timeline") == 0) {
+    if (strcmp(def->type, "energy_timeline") == 0)
+    {
         return w_energy_timeline_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "datetime_tile") == 0) {
+    if (strcmp(def->type, "datetime_tile") == 0)
+    {
         return w_datetime_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "scene_tile") == 0) {
+    if (strcmp(def->type, "scene_tile") == 0)
+    {
         return w_scene_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "binary_tile") == 0) {
+    if (strcmp(def->type, "binary_tile") == 0)
+    {
         return w_binary_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "todo_list") == 0) {
+    if (strcmp(def->type, "todo_list") == 0)
+    {
         return w_todo_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "media_player") == 0) {
+    if (strcmp(def->type, "media_player") == 0)
+    {
         return w_media_player_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "sonos_favorites") == 0) {
+    if (strcmp(def->type, "sonos_favorites") == 0)
+    {
         return w_sonos_favorites_create(def, parent, out_instance);
     }
-    if (strcmp(def->type, "vacuum_tile") == 0) {
+    if (strcmp(def->type, "vacuum_tile") == 0)
+    {
         return w_vacuum_create(def, parent, out_instance);
     }
     return ESP_ERR_NOT_SUPPORTED;
@@ -294,78 +342,148 @@ static esp_err_t ui_widget_factory_create_inner(const ui_widget_def_t *def, lv_o
 
 static void ui_widget_factory_apply_state_inner(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->obj == NULL || state == NULL) {
+    if (instance == NULL || instance->obj == NULL || state == NULL)
+    {
         return;
     }
-    if (strcmp(instance->type, "sensor") == 0) {
+    if (strcmp(instance->type, "sensor") == 0)
+    {
         w_sensor_apply_state(instance, state);
-    } else if (strcmp(instance->type, "button") == 0) {
+    }
+    else if (strcmp(instance->type, "button") == 0)
+    {
         w_button_apply_state(instance, state);
-    } else if (strcmp(instance->type, "slider") == 0) {
+    }
+    else if (strcmp(instance->type, "slider") == 0)
+    {
         w_slider_apply_state(instance, state);
-    } else if (strcmp(instance->type, "gauge") == 0) {
+    }
+    else if (strcmp(instance->type, "gauge") == 0)
+    {
         w_gauge_apply_state(instance, state);
-    } else if (strcmp(instance->type, "graph") == 0) {
+    }
+    else if (strcmp(instance->type, "graph") == 0)
+    {
         w_graph_apply_state(instance, state);
-    } else if (strcmp(instance->type, "empty_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "empty_tile") == 0)
+    {
         w_empty_tile_apply_state(instance, state);
-    } else if (strcmp(instance->type, "light_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "light_tile") == 0)
+    {
         w_light_tile_apply_state(instance, state);
-    } else if (strcmp(instance->type, "heating_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "heating_tile") == 0)
+    {
         w_heating_tile_apply_state(instance, state);
-    } else if (strcmp(instance->type, "weather_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "weather_tile") == 0)
+    {
         w_weather_tile_apply_state(instance, state);
-    } else if (strcmp(instance->type, "solar_forecast") == 0) {
+    }
+    else if (strcmp(instance->type, "solar_forecast") == 0)
+    {
         w_solar_forecast_apply_state(instance, state);
-    } else if (!strcmp(instance->type, "air_quality_tile")) {
+    }
+    else if (!strcmp(instance->type, "air_quality_tile"))
+    {
         w_room_air_apply_state(instance, state);
-    } else if (strcmp(instance->type, "stock_quotes") == 0) {
+    }
+    else if (strcmp(instance->type, "stock_quotes") == 0)
+    {
         w_stock_quotes_apply_state(instance, state);
-    } else if (strcmp(instance->type, "parqet_portfolio") == 0) {
+    }
+    else if (strcmp(instance->type, "parqet_portfolio") == 0)
+    {
         w_parqet_portfolio_apply_state(instance, state);
-    } else if (strcmp(instance->type, "energy_price_forecast") == 0) {
+    }
+    else if (strcmp(instance->type, "energy_price_forecast") == 0)
+    {
         w_energy_price_forecast_apply_state(instance, state);
-    } else if (!strcmp(instance->type, "wallbox_evcc")) {
+    }
+    else if (!strcmp(instance->type, "wallbox_evcc"))
+    {
         w_wallbox_evcc_apply_state(instance, state);
-    } else if (strcmp(instance->type, "bambu_printer") == 0) {
+    }
+    else if (strcmp(instance->type, "bambu_printer") == 0)
+    {
         w_bambu_printer_apply_state(instance, state);
-    } else if (strcmp(instance->type, "car_widget") == 0) {
+    }
+    else if (strcmp(instance->type, "car_widget") == 0)
+    {
         w_car_widget_apply_state(instance, state);
-    } else if (strcmp(instance->type, "cover_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "cover_tile") == 0)
+    {
         w_cover_apply_state(instance, state);
-    } else if (strcmp(instance->type, "fan_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "fan_tile") == 0)
+    {
         w_fan_apply_state(instance, state);
-    } else if (strcmp(instance->type, "camera_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "camera_tile") == 0)
+    {
         w_camera_apply_state(instance, state);
-    } else if (strcmp(instance->type, "contact_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "contact_tile") == 0)
+    {
         w_contact_apply_state(instance, state);
-    } else if (strcmp(instance->type, "climate_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "climate_tile") == 0)
+    {
         w_climate_apply_state(instance, state);
-    } else if (strcmp(instance->type, "room_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "room_tile") == 0)
+    {
         w_room_apply_state(instance, state);
-    } else if (strcmp(instance->type, "lock_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "lock_tile") == 0)
+    {
         w_lock_apply_state(instance, state);
-    } else if (strcmp(instance->type, "alarm_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "alarm_tile") == 0)
+    {
         w_alarm_apply_state(instance, state);
-    } else if (strcmp(instance->type, "alarm_panel") == 0) {
+    }
+    else if (strcmp(instance->type, "alarm_panel") == 0)
+    {
         w_alarm_panel_apply_state(instance, state);
-    } else if (strcmp(instance->type, "select_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "select_tile") == 0)
+    {
         w_select_apply_state(instance, state);
-    } else if (strcmp(instance->type, "energy_timeline") == 0) {
+    }
+    else if (strcmp(instance->type, "energy_timeline") == 0)
+    {
         w_energy_timeline_apply_state(instance, state);
-    } else if (strcmp(instance->type, "datetime_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "datetime_tile") == 0)
+    {
         w_datetime_apply_state(instance, state);
-    } else if (strcmp(instance->type, "scene_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "scene_tile") == 0)
+    {
         w_scene_apply_state(instance, state);
-    } else if (strcmp(instance->type, "binary_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "binary_tile") == 0)
+    {
         w_binary_apply_state(instance, state);
-    } else if (strcmp(instance->type, "todo_list") == 0) {
+    }
+    else if (strcmp(instance->type, "todo_list") == 0)
+    {
         w_todo_apply_state(instance, state);
-    } else if (strcmp(instance->type, "media_player") == 0) {
+    }
+    else if (strcmp(instance->type, "media_player") == 0)
+    {
         w_media_player_apply_state(instance, state);
-    } else if (strcmp(instance->type, "sonos_favorites") == 0) {
+    }
+    else if (strcmp(instance->type, "sonos_favorites") == 0)
+    {
         w_sonos_favorites_apply_state(instance, state);
-    } else if (strcmp(instance->type, "vacuum_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "vacuum_tile") == 0)
+    {
         w_vacuum_apply_state(instance, state);
     }
 }
@@ -373,7 +491,10 @@ static void ui_widget_factory_apply_state_inner(ui_widget_instance_t *instance, 
 /* A weather tile that can show the forecast days is laid out and capped like the forecast tile. */
 const char *ui_widget_factory_caps_type(const ui_widget_def_t *def)
 {
-    if (strcmp(def->type, "weather_tile") == 0 && (def->weather_selector || def->weather_days)) return "weather_days";
+    if (strcmp(def->type, "weather_tile") == 0 && (def->weather_selector || def->weather_days))
+    {
+        return "weather_days";
+    }
     return def->type;
 }
 
@@ -384,8 +505,10 @@ esp_err_t ui_widget_factory_create(const ui_widget_def_t *def, lv_obj_t *parent,
     ui_fonts_tile_begin(def != NULL ? ui_widget_factory_caps_type(def) : NULL, def != NULL ? def->w : 0, def != NULL ? def->h : 0);
     esp_err_t err = ui_widget_factory_create_inner(def, parent, out_instance);
     ui_fonts_tile_end();
-    if (err == ESP_OK && out_instance != NULL) {
-        if (def != NULL && strcmp(ui_widget_factory_caps_type(def), def->type) != 0) {
+    if (err == ESP_OK && out_instance != NULL)
+    {
+        if (def != NULL && strcmp(ui_widget_factory_caps_type(def), def->type) != 0)
+        {
             snprintf(out_instance->caps_type, sizeof(out_instance->caps_type), "%s", ui_widget_factory_caps_type(def));
         }
         ui_style_apply_card(out_instance->obj);
@@ -396,88 +519,166 @@ esp_err_t ui_widget_factory_create(const ui_widget_def_t *def, lv_obj_t *parent,
 void ui_widget_factory_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
     const bool tile = instance != NULL && instance->obj != NULL;
-    if (tile) ui_fonts_tile_begin(instance->caps_type[0] ? instance->caps_type : instance->type, (int)lv_obj_get_width(instance->obj), (int)lv_obj_get_height(instance->obj));
+    if (tile)
+    {
+        ui_fonts_tile_begin(instance->caps_type[0] ? instance->caps_type : instance->type, (int) lv_obj_get_width(instance->obj),
+                            (int) lv_obj_get_height(instance->obj));
+    }
     ui_widget_factory_apply_state_inner(instance, state);
-    if (tile) ui_fonts_tile_end();
-    if (instance != NULL) {
+    if (tile)
+    {
+        ui_fonts_tile_end();
+    }
+    if (instance != NULL)
+    {
         ui_style_apply_card(instance->obj);
     }
 }
 
 static void ui_widget_factory_mark_unavailable_inner(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->obj == NULL) {
+    if (instance == NULL || instance->obj == NULL)
+    {
         return;
     }
-    if (strcmp(instance->type, "sensor") == 0) {
+    if (strcmp(instance->type, "sensor") == 0)
+    {
         w_sensor_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "button") == 0) {
+    }
+    else if (strcmp(instance->type, "button") == 0)
+    {
         w_button_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "slider") == 0) {
+    }
+    else if (strcmp(instance->type, "slider") == 0)
+    {
         w_slider_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "gauge") == 0) {
+    }
+    else if (strcmp(instance->type, "gauge") == 0)
+    {
         w_gauge_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "graph") == 0) {
+    }
+    else if (strcmp(instance->type, "graph") == 0)
+    {
         w_graph_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "empty_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "empty_tile") == 0)
+    {
         w_empty_tile_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "light_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "light_tile") == 0)
+    {
         w_light_tile_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "heating_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "heating_tile") == 0)
+    {
         w_heating_tile_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "weather_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "weather_tile") == 0)
+    {
         w_weather_tile_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "solar_forecast") == 0) {
+    }
+    else if (strcmp(instance->type, "solar_forecast") == 0)
+    {
         w_solar_forecast_mark_unavailable(instance);
-    } else if (!strcmp(instance->type, "air_quality_tile")) {
+    }
+    else if (!strcmp(instance->type, "air_quality_tile"))
+    {
         w_room_air_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "stock_quotes") == 0) {
+    }
+    else if (strcmp(instance->type, "stock_quotes") == 0)
+    {
         w_stock_quotes_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "parqet_portfolio") == 0) {
+    }
+    else if (strcmp(instance->type, "parqet_portfolio") == 0)
+    {
         w_parqet_portfolio_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "energy_price_forecast") == 0) {
+    }
+    else if (strcmp(instance->type, "energy_price_forecast") == 0)
+    {
         w_energy_price_forecast_mark_unavailable(instance);
-    } else if (!strcmp(instance->type, "wallbox_evcc")) {
+    }
+    else if (!strcmp(instance->type, "wallbox_evcc"))
+    {
         w_wallbox_evcc_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "bambu_printer") == 0) {
+    }
+    else if (strcmp(instance->type, "bambu_printer") == 0)
+    {
         w_bambu_printer_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "car_widget") == 0) {
+    }
+    else if (strcmp(instance->type, "car_widget") == 0)
+    {
         w_car_widget_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "cover_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "cover_tile") == 0)
+    {
         w_cover_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "fan_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "fan_tile") == 0)
+    {
         w_fan_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "camera_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "camera_tile") == 0)
+    {
         w_camera_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "contact_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "contact_tile") == 0)
+    {
         w_contact_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "climate_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "climate_tile") == 0)
+    {
         w_climate_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "room_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "room_tile") == 0)
+    {
         w_room_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "lock_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "lock_tile") == 0)
+    {
         w_lock_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "alarm_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "alarm_tile") == 0)
+    {
         w_alarm_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "alarm_panel") == 0) {
+    }
+    else if (strcmp(instance->type, "alarm_panel") == 0)
+    {
         w_alarm_panel_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "select_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "select_tile") == 0)
+    {
         w_select_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "energy_timeline") == 0) {
+    }
+    else if (strcmp(instance->type, "energy_timeline") == 0)
+    {
         w_energy_timeline_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "datetime_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "datetime_tile") == 0)
+    {
         w_datetime_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "scene_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "scene_tile") == 0)
+    {
         w_scene_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "binary_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "binary_tile") == 0)
+    {
         w_binary_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "todo_list") == 0) {
+    }
+    else if (strcmp(instance->type, "todo_list") == 0)
+    {
         w_todo_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "media_player") == 0) {
+    }
+    else if (strcmp(instance->type, "media_player") == 0)
+    {
         w_media_player_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "sonos_favorites") == 0) {
+    }
+    else if (strcmp(instance->type, "sonos_favorites") == 0)
+    {
         w_sonos_favorites_mark_unavailable(instance);
-    } else if (strcmp(instance->type, "vacuum_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "vacuum_tile") == 0)
+    {
         w_vacuum_mark_unavailable(instance);
     }
     ui_style_apply_card(instance->obj);
@@ -486,9 +687,16 @@ static void ui_widget_factory_mark_unavailable_inner(ui_widget_instance_t *insta
 void ui_widget_factory_mark_unavailable(ui_widget_instance_t *instance)
 {
     const bool tile = instance != NULL && instance->obj != NULL;
-    if (tile) ui_fonts_tile_begin(instance->caps_type[0] ? instance->caps_type : instance->type, (int)lv_obj_get_width(instance->obj), (int)lv_obj_get_height(instance->obj));
+    if (tile)
+    {
+        ui_fonts_tile_begin(instance->caps_type[0] ? instance->caps_type : instance->type, (int) lv_obj_get_width(instance->obj),
+                            (int) lv_obj_get_height(instance->obj));
+    }
     ui_widget_factory_mark_unavailable_inner(instance);
-    if (tile) ui_fonts_tile_end();
+    if (tile)
+    {
+        ui_fonts_tile_end();
+    }
 }
 
 bool ui_widget_factory_needs_refresh_on_show(const char *type)
@@ -496,15 +704,41 @@ bool ui_widget_factory_needs_refresh_on_show(const char *type)
     /* Printer/EVCC bindings and Sonos favorites also stay current on hidden
      * pages. Replaying them rebuilds their visuals before the first frame. */
     static const char *const kStateOnly[] = {
-        "button", "car_widget", "climate_tile", "contact_tile", "cover_tile", "fan_tile", "heating_tile",
-        "light_tile", "room_tile", "lock_tile", "alarm_tile", "scene_tile", "select_tile", "datetime_tile", "sensor", "slider", "gauge", "solar_forecast", "energy_price_forecast", "parqet_portfolio", "stock_quotes", "energy_timeline",
-        "bambu_printer", "wallbox_evcc", "sonos_favorites", "alarm_panel",
+        "button",
+        "car_widget",
+        "climate_tile",
+        "contact_tile",
+        "cover_tile",
+        "fan_tile",
+        "heating_tile",
+        "light_tile",
+        "room_tile",
+        "lock_tile",
+        "alarm_tile",
+        "scene_tile",
+        "select_tile",
+        "datetime_tile",
+        "sensor",
+        "slider",
+        "gauge",
+        "solar_forecast",
+        "energy_price_forecast",
+        "parqet_portfolio",
+        "stock_quotes",
+        "energy_timeline",
+        "bambu_printer",
+        "wallbox_evcc",
+        "sonos_favorites",
+        "alarm_panel",
     };
-    if (type == NULL) {
+    if (type == NULL)
+    {
         return true;
     }
-    for (size_t i = 0; i < sizeof(kStateOnly) / sizeof(kStateOnly[0]); i++) {
-        if (strcmp(type, kStateOnly[i]) == 0) {
+    for (size_t i = 0; i < sizeof(kStateOnly) / sizeof(kStateOnly[0]); i++)
+    {
+        if (strcmp(type, kStateOnly[i]) == 0)
+        {
             return false;
         }
     }
@@ -513,26 +747,42 @@ bool ui_widget_factory_needs_refresh_on_show(const char *type)
 
 static void ui_widget_factory_set_visible_inner(ui_widget_instance_t *instance, bool visible)
 {
-    if (instance == NULL || instance->obj == NULL) {
+    if (instance == NULL || instance->obj == NULL)
+    {
         return;
     }
-    if (instance->visible == visible) {
+    if (instance->visible == visible)
+    {
         return;
     }
     instance->visible = visible;
-    if (!strcmp(instance->type, "alarm_panel")) w_alarm_panel_set_visible(instance, visible);
+    if (!strcmp(instance->type, "alarm_panel"))
+    {
+        w_alarm_panel_set_visible(instance, visible);
+    }
 
-    if (strcmp(instance->type, "media_player") == 0) {
+    if (strcmp(instance->type, "media_player") == 0)
+    {
         w_media_player_set_visible(instance, visible);
-    } else if (strcmp(instance->type, "light_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "light_tile") == 0)
+    {
         w_light_tile_set_visible(instance, visible);
-    } else if (strcmp(instance->type, "vacuum_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "vacuum_tile") == 0)
+    {
         w_vacuum_set_visible(instance, visible);
-    } else if (!strcmp(instance->type, "wallbox_evcc")) {
+    }
+    else if (!strcmp(instance->type, "wallbox_evcc"))
+    {
         w_wallbox_evcc_set_visible(instance, visible);
-    } else if (strcmp(instance->type, "bambu_printer") == 0) {
+    }
+    else if (strcmp(instance->type, "bambu_printer") == 0)
+    {
         w_bambu_printer_set_visible(instance, visible);
-    } else if (strcmp(instance->type, "camera_tile") == 0) {
+    }
+    else if (strcmp(instance->type, "camera_tile") == 0)
+    {
         w_camera_set_visible(instance, visible);
     }
 }
@@ -540,7 +790,14 @@ static void ui_widget_factory_set_visible_inner(ui_widget_instance_t *instance, 
 void ui_widget_factory_set_visible(ui_widget_instance_t *instance, bool visible)
 {
     const bool tile = instance != NULL && instance->obj != NULL;
-    if (tile) ui_fonts_tile_begin(instance->caps_type[0] ? instance->caps_type : instance->type, (int)lv_obj_get_width(instance->obj), (int)lv_obj_get_height(instance->obj));
+    if (tile)
+    {
+        ui_fonts_tile_begin(instance->caps_type[0] ? instance->caps_type : instance->type, (int) lv_obj_get_width(instance->obj),
+                            (int) lv_obj_get_height(instance->obj));
+    }
     ui_widget_factory_set_visible_inner(instance, visible);
-    if (tile) ui_fonts_tile_end();
+    if (tile)
+    {
+        ui_fonts_tile_end();
+    }
 }

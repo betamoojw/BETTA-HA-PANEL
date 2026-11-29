@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Bind a directional slider to the configured value or cover position.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <ctype.h>
@@ -20,7 +23,8 @@
 #include "ui/ui_knx_control.h"
 #include "ui/ui_memory.h"
 
-typedef enum {
+typedef enum
+{
     W_SLIDER_DIR_AUTO = 0,
     W_SLIDER_DIR_LEFT_TO_RIGHT,
     W_SLIDER_DIR_RIGHT_TO_LEFT,
@@ -28,7 +32,8 @@ typedef enum {
     W_SLIDER_DIR_TOP_TO_BOTTOM,
 } w_slider_direction_t;
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     knx_control_binding_t *knx;
     lv_obj_t *card;
@@ -45,14 +50,17 @@ typedef struct {
     bool unavailable;
     bool dragging;
     bool suppress_event;
-    bool is_cover;            /* cover.* entity: the state is Open / Closed / Opening / Closing */
+    bool is_cover; /* cover.* entity: the state is Open / Closed / Opening / Closing */
     char cover_state[16];
     int last_sent_value;
 } w_slider_ctx_t;
 
 static bool slider_writable(const w_slider_ctx_t *ctx)
 {
-    if (!ctx->knx) return !ctx->unavailable;
+    if (!ctx->knx)
+    {
+        return !ctx->unavailable;
+    }
     return knx_angle_slider(ctx->knx) ? knx_control_can_write(ctx->knx, KNX_ANGLE_COMMAND) : ctx->knx->brightness_writable;
 }
 
@@ -61,10 +69,12 @@ static const uint32_t W_SLIDER_TRACK_HEX = 0x3A3E43;
 
 static int clamp_percent(int value)
 {
-    if (value < 0) {
+    if (value < 0)
+    {
         return 0;
     }
-    if (value > 100) {
+    if (value > 100)
+    {
         return 100;
     }
     return value;
@@ -72,7 +82,8 @@ static int clamp_percent(int value)
 
 static bool slider_state_is_unavailable(const char *state)
 {
-    if (state == NULL) {
+    if (state == NULL)
+    {
         return false;
     }
     return strcmp(state, "unavailable") == 0 || strcmp(state, "unknown") == 0;
@@ -80,98 +91,123 @@ static bool slider_state_is_unavailable(const char *state)
 
 static bool slider_state_is_on_text(const char *state)
 {
-    if (state == NULL) {
+    if (state == NULL)
+    {
         return false;
     }
-    return strcmp(state, "on") == 0 || strcmp(state, "open") == 0 || strcmp(state, "playing") == 0 ||
-           strcmp(state, "home") == 0;
+    return strcmp(state, "on") == 0 || strcmp(state, "open") == 0 || strcmp(state, "playing") == 0 || strcmp(state, "home") == 0;
 }
 
 static bool slider_parse_percent_text(const char *text, int *out_value)
 {
-    if (text == NULL || out_value == NULL || text[0] == '\0') {
+    if (text == NULL || out_value == NULL || text[0] == '\0')
+    {
         return false;
     }
 
     char *end = NULL;
     double parsed = strtod(text, &end);
-    if (end == text) {
+    if (end == text)
+    {
         return false;
     }
 
-    while (*end != '\0' && isspace((unsigned char)*end)) {
+    while (*end != '\0' && isspace((unsigned char) *end))
+    {
         end++;
     }
-    if (*end == '%') {
+    if (*end == '%')
+    {
         end++;
     }
-    while (*end != '\0' && isspace((unsigned char)*end)) {
+    while (*end != '\0' && isspace((unsigned char) *end))
+    {
         end++;
     }
-    if (*end != '\0') {
+    if (*end != '\0')
+    {
         return false;
     }
 
-    int value = (int)(parsed + (parsed >= 0.0 ? 0.5 : -0.5));
+    int value = (int) (parsed + (parsed >= 0.0 ? 0.5 : -0.5));
     *out_value = clamp_percent(value);
     return true;
 }
 
 static int slider_extract_percent_value(const ha_state_t *state, bool *out_has_numeric)
 {
-    if (out_has_numeric != NULL) {
+    if (out_has_numeric != NULL)
+    {
         *out_has_numeric = false;
     }
-    if (state == NULL) {
+    if (state == NULL)
+    {
         return 0;
     }
 
     int value = 0;
-    if (slider_parse_percent_text(state->state, &value)) {
-        if (out_has_numeric != NULL) {
+    if (slider_parse_percent_text(state->state, &value))
+    {
+        if (out_has_numeric != NULL)
+        {
             *out_has_numeric = true;
         }
         return value;
     }
 
     cJSON *attrs = cJSON_Parse(state->attributes_json);
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         cJSON *brightness_pct = cJSON_GetObjectItemCaseSensitive(attrs, "brightness_pct");
         cJSON *brightness = cJSON_GetObjectItemCaseSensitive(attrs, "brightness");
         cJSON *position = cJSON_GetObjectItemCaseSensitive(attrs, "current_position"); /* covers */
         cJSON *volume = cJSON_GetObjectItemCaseSensitive(attrs, "volume_level");       /* media players, 0..1 */
-        if (cJSON_IsNumber(position)) {
-            value = clamp_percent((int)(position->valuedouble + 0.5));
-            if (out_has_numeric != NULL) {
+        if (cJSON_IsNumber(position))
+        {
+            value = clamp_percent((int) (position->valuedouble + 0.5));
+            if (out_has_numeric != NULL)
+            {
                 *out_has_numeric = true;
             }
-        } else if (cJSON_IsNumber(volume)) {
-            value = clamp_percent((int)(volume->valuedouble * 100.0 + 0.5));
-            if (out_has_numeric != NULL) {
+        }
+        else if (cJSON_IsNumber(volume))
+        {
+            value = clamp_percent((int) (volume->valuedouble * 100.0 + 0.5));
+            if (out_has_numeric != NULL)
+            {
                 *out_has_numeric = true;
             }
-        } else if (cJSON_IsNumber(brightness_pct)) {
-            value = clamp_percent((int)(brightness_pct->valuedouble + 0.5));
-            if (out_has_numeric != NULL) {
+        }
+        else if (cJSON_IsNumber(brightness_pct))
+        {
+            value = clamp_percent((int) (brightness_pct->valuedouble + 0.5));
+            if (out_has_numeric != NULL)
+            {
                 *out_has_numeric = true;
             }
-        } else if (cJSON_IsNumber(brightness)) {
-            int raw_255 = (int)(brightness->valuedouble + 0.5);
-            if (raw_255 < 0) {
+        }
+        else if (cJSON_IsNumber(brightness))
+        {
+            int raw_255 = (int) (brightness->valuedouble + 0.5);
+            if (raw_255 < 0)
+            {
                 raw_255 = 0;
             }
-            if (raw_255 > 255) {
+            if (raw_255 > 255)
+            {
                 raw_255 = 255;
             }
             value = (raw_255 * 100 + 127) / 255;
-            if (out_has_numeric != NULL) {
+            if (out_has_numeric != NULL)
+            {
                 *out_has_numeric = true;
             }
         }
         cJSON_Delete(attrs);
     }
 
-    if (out_has_numeric != NULL && *out_has_numeric) {
+    if (out_has_numeric != NULL && *out_has_numeric)
+    {
         return clamp_percent(value);
     }
     return slider_state_is_on_text(state->state) ? 100 : 0;
@@ -184,13 +220,16 @@ static bool slider_is_hex_digit(char c)
 
 static int slider_hex_nibble(char c)
 {
-    if (c >= '0' && c <= '9') {
+    if (c >= '0' && c <= '9')
+    {
         return c - '0';
     }
-    if (c >= 'a' && c <= 'f') {
+    if (c >= 'a' && c <= 'f')
+    {
         return 10 + (c - 'a');
     }
-    if (c >= 'A' && c <= 'F') {
+    if (c >= 'A' && c <= 'F')
+    {
         return 10 + (c - 'A');
     }
     return -1;
@@ -198,22 +237,29 @@ static int slider_hex_nibble(char c)
 
 static bool slider_parse_hex_color(const char *text, lv_color_t *out)
 {
-    if (text == NULL || out == NULL || text[0] == '\0') {
+    if (text == NULL || out == NULL || text[0] == '\0')
+    {
         return false;
     }
 
     const char *p = text;
-    if (p[0] == '#') {
+    if (p[0] == '#')
+    {
         p++;
-    } else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+    }
+    else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'))
+    {
         p += 2;
     }
 
-    if (strlen(p) != 6) {
+    if (strlen(p) != 6)
+    {
         return false;
     }
-    for (size_t i = 0; i < 6; i++) {
-        if (!slider_is_hex_digit(p[i])) {
+    for (size_t i = 0; i < 6; i++)
+    {
+        if (!slider_is_hex_digit(p[i]))
+        {
             return false;
         }
     }
@@ -224,28 +270,32 @@ static bool slider_parse_hex_color(const char *text, lv_color_t *out)
     int g_lo = slider_hex_nibble(p[3]);
     int b_hi = slider_hex_nibble(p[4]);
     int b_lo = slider_hex_nibble(p[5]);
-    if (r_hi < 0 || r_lo < 0 || g_hi < 0 || g_lo < 0 || b_hi < 0 || b_lo < 0) {
+    if (r_hi < 0 || r_lo < 0 || g_hi < 0 || g_lo < 0 || b_hi < 0 || b_lo < 0)
+    {
         return false;
     }
 
-    uint32_t rgb = (uint32_t)(((r_hi << 4) | r_lo) << 16) | (uint32_t)(((g_hi << 4) | g_lo) << 8) |
-                   (uint32_t)((b_hi << 4) | b_lo);
+    uint32_t rgb = (uint32_t) (((r_hi << 4) | r_lo) << 16) | (uint32_t) (((g_hi << 4) | g_lo) << 8) | (uint32_t) ((b_hi << 4) | b_lo);
     *out = lv_color_hex(rgb);
     return true;
 }
 
 static const char *slider_translate_status_text(const char *status_text)
 {
-    if (status_text == NULL || status_text[0] == '\0') {
+    if (status_text == NULL || status_text[0] == '\0')
+    {
         return ui_i18n_get("common.off", "OFF");
     }
-    if (strcmp(status_text, "ON") == 0 || strcmp(status_text, "on") == 0) {
+    if (strcmp(status_text, "ON") == 0 || strcmp(status_text, "on") == 0)
+    {
         return ui_i18n_get("common.on", "ON");
     }
-    if (strcmp(status_text, "OFF") == 0 || strcmp(status_text, "off") == 0) {
+    if (strcmp(status_text, "OFF") == 0 || strcmp(status_text, "off") == 0)
+    {
         return ui_i18n_get("common.off", "OFF");
     }
-    if (strcmp(status_text, "unavailable") == 0) {
+    if (strcmp(status_text, "unavailable") == 0)
+    {
         return ui_i18n_get("common.unavailable", "unavailable");
     }
     return status_text;
@@ -253,19 +303,24 @@ static const char *slider_translate_status_text(const char *status_text)
 
 static w_slider_direction_t slider_direction_from_text(const char *direction)
 {
-    if (direction == NULL || direction[0] == '\0' || strcmp(direction, "auto") == 0) {
+    if (direction == NULL || direction[0] == '\0' || strcmp(direction, "auto") == 0)
+    {
         return W_SLIDER_DIR_AUTO;
     }
-    if (strcmp(direction, "left_to_right") == 0) {
+    if (strcmp(direction, "left_to_right") == 0)
+    {
         return W_SLIDER_DIR_LEFT_TO_RIGHT;
     }
-    if (strcmp(direction, "right_to_left") == 0) {
+    if (strcmp(direction, "right_to_left") == 0)
+    {
         return W_SLIDER_DIR_RIGHT_TO_LEFT;
     }
-    if (strcmp(direction, "bottom_to_top") == 0) {
+    if (strcmp(direction, "bottom_to_top") == 0)
+    {
         return W_SLIDER_DIR_BOTTOM_TO_TOP;
     }
-    if (strcmp(direction, "top_to_bottom") == 0) {
+    if (strcmp(direction, "top_to_bottom") == 0)
+    {
         return W_SLIDER_DIR_TOP_TO_BOTTOM;
     }
     return W_SLIDER_DIR_AUTO;
@@ -283,13 +338,16 @@ static bool slider_direction_is_reversed(w_slider_direction_t direction)
 
 static w_slider_direction_t slider_effective_direction(const w_slider_ctx_t *ctx, lv_obj_t *card)
 {
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return W_SLIDER_DIR_LEFT_TO_RIGHT;
     }
-    if (ctx->direction_cfg != W_SLIDER_DIR_AUTO) {
+    if (ctx->direction_cfg != W_SLIDER_DIR_AUTO)
+    {
         return ctx->direction_cfg;
     }
-    if (card != NULL && lv_obj_get_width(card) < lv_obj_get_height(card)) {
+    if (card != NULL && lv_obj_get_width(card) < lv_obj_get_height(card))
+    {
         return W_SLIDER_DIR_BOTTOM_TO_TOP;
     }
     return W_SLIDER_DIR_LEFT_TO_RIGHT;
@@ -297,15 +355,15 @@ static w_slider_direction_t slider_effective_direction(const w_slider_ctx_t *ctx
 
 static void slider_apply_native_orientation(w_slider_ctx_t *ctx)
 {
-    if (ctx == NULL || ctx->slider == NULL) {
+    if (ctx == NULL || ctx->slider == NULL)
+    {
         return;
     }
 
     const bool vertical = slider_direction_is_vertical(ctx->direction_effective);
     const bool reversed = slider_direction_is_reversed(ctx->direction_effective);
 
-    lv_slider_set_orientation(
-        ctx->slider, vertical ? LV_SLIDER_ORIENTATION_VERTICAL : LV_SLIDER_ORIENTATION_HORIZONTAL);
+    lv_slider_set_orientation(ctx->slider, vertical ? LV_SLIDER_ORIENTATION_VERTICAL : LV_SLIDER_ORIENTATION_HORIZONTAL);
     lv_obj_set_style_base_dir(ctx->slider, LV_BASE_DIR_LTR, LV_PART_MAIN);
     const int maximum = knx_angle_slider(ctx->knx) ? 360 : 100;
     lv_slider_set_range(ctx->slider, reversed ? maximum : 0, reversed ? 0 : maximum);
@@ -313,7 +371,8 @@ static void slider_apply_native_orientation(w_slider_ctx_t *ctx)
 
 static void slider_set_value_label(lv_obj_t *label, int value, bool angle)
 {
-    if (label == NULL) {
+    if (label == NULL)
+    {
         return;
     }
     char text[24] = {0};
@@ -339,18 +398,22 @@ static void slider_layout_split_info(w_slider_ctx_t *ctx, lv_coord_t content_w, 
     /* name and state stacked by their line heights around the middle */
     const lv_coord_t title_h = lv_obj_get_height(ctx->title_label);
     const lv_coord_t state_h = lv_font_get_line_height(ui_font_role(UI_TEXT_META));
-    if (ui_widget_name_enabled(ctx->title_label)) {
+    if (ui_widget_name_enabled(ctx->title_label))
+    {
         const lv_coord_t top = (content_h - title_h - 4 - state_h) / 2;
         lv_obj_set_pos(ctx->title_label, 0, top);
         lv_obj_set_pos(ctx->state_label, 0, top + title_h + 4);
-    } else {
+    }
+    else
+    {
         lv_obj_set_pos(ctx->state_label, 0, (content_h - state_h) / 2);
     }
 }
 
 static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
 {
-    if (card == NULL || ctx == NULL || ctx->state_label == NULL || ctx->title_label == NULL || ctx->slider == NULL) {
+    if (card == NULL || ctx == NULL || ctx->state_label == NULL || ctx->title_label == NULL || ctx->slider == NULL)
+    {
         return;
     }
 
@@ -382,10 +445,12 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
         lv_obj_get_width(card) - lv_obj_get_style_pad_left(card, LV_PART_MAIN) - lv_obj_get_style_pad_right(card, LV_PART_MAIN);
     lv_coord_t content_h =
         lv_obj_get_height(card) - lv_obj_get_style_pad_top(card, LV_PART_MAIN) - lv_obj_get_style_pad_bottom(card, LV_PART_MAIN);
-    if (content_w < 24) {
+    if (content_w < 24)
+    {
         content_w = 24;
     }
-    if (content_h < 24) {
+    if (content_h < 24)
+    {
         content_h = 24;
     }
 
@@ -403,25 +468,31 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
 
     lv_coord_t top = top_gap;
     lv_coord_t bottom = ui_widget_name_enabled(ctx->title_label) ? lv_obj_get_y(ctx->title_label) - bottom_gap : content_h - bottom_gap;
-    if (top < 0) {
+    if (top < 0)
+    {
         top = 0;
     }
-    if (bottom > content_h) {
+    if (bottom > content_h)
+    {
         bottom = content_h;
     }
     /* The minimum track length gives way to the title below it on a small tile: a shorter track
      * beats one drawn over the title. */
-    if (bottom < (top + min_h) && lv_obj_is_hidden(ctx->title_label)) {
+    if (bottom < (top + min_h) && lv_obj_is_hidden(ctx->title_label))
+    {
         bottom = top + min_h;
-        if (bottom > content_h) {
+        if (bottom > content_h)
+        {
             bottom = content_h;
             top = bottom - min_h;
-            if (top < 0) {
+            if (top < 0)
+            {
                 top = 0;
             }
         }
     }
-    if (bottom < top + 8) {
+    if (bottom < top + 8)
+    {
         bottom = top + 8;
     }
 
@@ -433,27 +504,35 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
     lv_coord_t slider_w = area_w;
     lv_coord_t slider_h = area_h;
     lv_coord_t target_thickness = (content_w < content_h) ? content_w : content_h;
-    if (target_thickness < 2) {
+    if (target_thickness < 2)
+    {
         target_thickness = 2;
     }
 
-    if (vertical) {
+    if (vertical)
+    {
         slider_w = target_thickness;
-        if (slider_w > area_w) {
+        if (slider_w > area_w)
+        {
             slider_w = area_w;
         }
-        if (slider_w < 2) {
+        if (slider_w < 2)
+        {
             slider_w = 2;
         }
         slider_h = area_h;
         slider_x = (area_w - slider_w) / 2;
-    } else {
+    }
+    else
+    {
         slider_w = area_w;
         slider_h = target_thickness;
-        if (slider_h > area_h) {
+        if (slider_h > area_h)
+        {
             slider_h = area_h;
         }
-        if (slider_h < 2) {
+        if (slider_h < 2)
+        {
             slider_h = 2;
         }
         slider_y = top + (area_h - slider_h) / 2;
@@ -463,23 +542,29 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
      * fill edge (widget gallery). Give the value its own column right of the track instead,
      * sized for the widest value so the track does not change length with the number. */
     lv_coord_t value_col_w = 0;
-    if (!vertical && (ui_style_traits()->value_beside_slider || slider_h < label_h + 4)) {
+    if (!vertical && (ui_style_traits()->value_beside_slider || slider_h < label_h + 4))
+    {
         lv_point_t widest = {0};
         lv_text_get_size(&widest, "100 %", ui_font_role(UI_TEXT_META), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         value_col_w = widest.x + 10;
-        if (value_col_w < area_w / 2) {
+        if (value_col_w < area_w / 2)
+        {
             slider_w = area_w - value_col_w;
-        } else {
+        }
+        else
+        {
             value_col_w = 0;
         }
     }
     /* Too narrow for that column as well: the value goes above the track, which moves down. */
     bool value_above = false;
-    if (!vertical && slider_h < label_h + 4 && value_col_w == 0 && area_h >= slider_h + label_h + 2) {
+    if (!vertical && slider_h < label_h + 4 && value_col_w == 0 && area_h >= slider_h + label_h + 2)
+    {
         value_above = true;
         slider_y = top + area_h - slider_h;
     }
-    if (ui_style_traits()->split_wide_tiles && !vertical && content_w >= SLIDER_SPLIT_MIN_W) {
+    if (ui_style_traits()->split_wide_tiles && !vertical && content_w >= SLIDER_SPLIT_MIN_W)
+    {
         slider_layout_split_info(ctx, content_w, content_h);
         const lv_coord_t info_w = content_w / 4;
         value_col_w = 72;
@@ -493,7 +578,8 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
     lv_obj_set_pos(ctx->slider, slider_x, slider_y);
     lv_obj_set_size(ctx->slider, slider_w, slider_h);
     lv_coord_t thickness = vertical ? slider_w : slider_h;
-    if (thickness < 2) {
+    if (thickness < 2)
+    {
         thickness = 2;
     }
     /* Pill in glow and glass, flat's square ends in flat (set again after every resize). */
@@ -509,14 +595,19 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
      * centering on the slider is correct in both cases, the card only coincidentally so in one.
      * The label was created before the slider (see the widget's creation order), so LVGL would
      * otherwise draw the slider over it; move it back in front every layout pass. */
-    if (value_above) {
+    if (value_above)
+    {
         lv_obj_set_style_text_align(ctx->value_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_align_to(ctx->value_label, ctx->slider, LV_ALIGN_OUT_TOP_MID, 0, -2);
-    } else if (value_col_w > 0) {
+    }
+    else if (value_col_w > 0)
+    {
         lv_obj_set_width(ctx->value_label, value_col_w);
         lv_obj_set_style_text_align(ctx->value_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
         lv_obj_align_to(ctx->value_label, ctx->slider, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
-    } else {
+    }
+    else
+    {
         lv_obj_set_style_text_align(ctx->value_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_align_to(ctx->value_label, ctx->slider, LV_ALIGN_CENTER, 0, 0);
     }
@@ -527,18 +618,19 @@ static void slider_apply_layout(lv_obj_t *card, w_slider_ctx_t *ctx)
 
 static void slider_apply_visual(w_slider_ctx_t *ctx)
 {
-    if (ctx == NULL || ctx->card == NULL || ctx->title_label == NULL || ctx->state_label == NULL ||
-        ctx->value_label == NULL || ctx->slider == NULL) {
+    if (ctx == NULL || ctx->card == NULL || ctx->title_label == NULL || ctx->state_label == NULL || ctx->value_label == NULL ||
+        ctx->slider == NULL)
+    {
         return;
     }
 
     lv_obj_t *card = ctx->card;
 
     const lv_color_t card_bg = lv_color_hex(ctx->is_on && !ctx->unavailable ? APP_UI_COLOR_CARD_BG_ON : APP_UI_COLOR_CARD_BG_OFF);
-    lv_color_t indicator_color = ctx->unavailable
-                                     ? lv_color_hex(APP_UI_COLOR_CARD_BORDER)
-                                     : (ctx->is_on ? ctx->accent_color : lv_color_hex(W_SLIDER_FILL_OFF_HEX));
-    if (!ctx->unavailable) {
+    lv_color_t indicator_color =
+        ctx->unavailable ? lv_color_hex(APP_UI_COLOR_CARD_BORDER) : (ctx->is_on ? ctx->accent_color : lv_color_hex(W_SLIDER_FILL_OFF_HEX));
+    if (!ctx->unavailable)
+    {
         indicator_color = ui_style_slider_fill(ctx->is_on, indicator_color, lv_color_hex(W_SLIDER_TRACK_HEX));
     }
     /* Now that the value sits centered on top of the slider itself (previously it sat on the
@@ -547,8 +639,7 @@ static void slider_apply_visual(w_slider_ctx_t *ctx)
      * the text invisible wherever it overlapped the filled portion. A fixed light color reads
      * against both the filled (accent) and unfilled (dark track / W_SLIDER_FILL_OFF_HEX) halves
      * instead. */
-    const lv_color_t value_color = ctx->unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
-        : ui_style_value_on_fill(lv_color_white());
+    const lv_color_t value_color = ctx->unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED) : ui_style_value_on_fill(lv_color_white());
     const lv_color_t state_color = ctx->unavailable
                                        ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
                                        : (ctx->is_on ? lv_color_hex(APP_UI_COLOR_STATE_ON) : lv_color_hex(APP_UI_COLOR_STATE_OFF));
@@ -557,9 +648,12 @@ static void slider_apply_visual(w_slider_ctx_t *ctx)
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
     ui_style_card_set_active(card, ctx->is_on && !ctx->unavailable);
     /* An unavailable entity cannot take a value: the slider stops answering touch until HA reports a state again. */
-    if (!slider_writable(ctx)) {
+    if (!slider_writable(ctx))
+    {
         lv_obj_add_state(ctx->slider, LV_STATE_DISABLED);
-    } else {
+    }
+    else
+    {
         lv_obj_clear_state(ctx->slider, LV_STATE_DISABLED);
     }
     lv_obj_set_style_text_color(ctx->title_label, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
@@ -571,13 +665,15 @@ static void slider_apply_visual(w_slider_ctx_t *ctx)
      * is not overwritten again below. Border stays off for flat and glow (a flush track); glass
      * manages its own border width entirely inside ui_style_inset_track(). */
     ui_style_inset_track(ctx->slider, lv_color_hex(W_SLIDER_TRACK_HEX));
-    if (ui_style_is_flat()) {
+    if (ui_style_is_flat())
+    {
         lv_obj_set_style_bg_color(ctx->slider, lv_color_hex(W_SLIDER_TRACK_HEX), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_bg_color(ctx->slider, lv_color_hex(W_SLIDER_TRACK_HEX), LV_PART_MAIN | LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(ctx->slider, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_bg_opa(ctx->slider, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
     }
-    if (!ui_style_is_glass()) {
+    if (!ui_style_is_glass())
+    {
         lv_obj_set_style_border_width(ctx->slider, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_border_width(ctx->slider, 0, LV_PART_MAIN | LV_STATE_PRESSED);
     }
@@ -614,66 +710,92 @@ static void slider_apply_visual(w_slider_ctx_t *ctx)
     lv_slider_set_value(ctx->slider, ctx->value, LV_ANIM_OFF);
     ctx->suppress_event = false;
 
-    if (ctx->knx && ctx->unavailable && !ctx->dragging) lv_label_set_text(ctx->value_label, "--");
-    else slider_set_value_label(ctx->value_label, ctx->value, knx_angle_slider(ctx->knx));
-    if (ctx->is_cover && !ctx->unavailable) {
+    if (ctx->knx && ctx->unavailable && !ctx->dragging)
+    {
+        lv_label_set_text(ctx->value_label, "--");
+    }
+    else
+    {
+        slider_set_value_label(ctx->value_label, ctx->value, knx_angle_slider(ctx->knx));
+    }
+    if (ctx->is_cover && !ctx->unavailable)
+    {
         const char *text = ui_i18n_get("cover.open", "Open");
-        if (strcmp(ctx->cover_state, "closed") == 0) {
+        if (strcmp(ctx->cover_state, "closed") == 0)
+        {
             text = ui_i18n_get("cover.closed", "Closed");
-        } else if (strcmp(ctx->cover_state, "opening") == 0) {
+        }
+        else if (strcmp(ctx->cover_state, "opening") == 0)
+        {
             text = ui_i18n_get("cover.opening", "Opening");
-        } else if (strcmp(ctx->cover_state, "closing") == 0) {
+        }
+        else if (strcmp(ctx->cover_state, "closing") == 0)
+        {
             text = ui_i18n_get("cover.closing", "Closing");
         }
         lv_label_set_text(ctx->state_label, text);
-    } else {
-        lv_label_set_text(
-            ctx->state_label,
-            slider_translate_status_text(ctx->unavailable ? "unavailable" : (ctx->is_on ? "ON" : "OFF")));
+    }
+    else
+    {
+        lv_label_set_text(ctx->state_label, slider_translate_status_text(ctx->unavailable ? "unavailable" : (ctx->is_on ? "ON" : "OFF")));
     }
 }
 
 static void w_slider_event_cb(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
-    w_slider_ctx_t *ctx = (w_slider_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL) {
+    w_slider_ctx_t *ctx = (w_slider_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL)
+    {
         return;
     }
-    if (code == LV_EVENT_DELETE) {
+    if (code == LV_EVENT_DELETE)
+    {
         free(ctx);
         return;
     }
 
-    if (ctx->suppress_event) {
+    if (ctx->suppress_event)
+    {
         return;
     }
 
     lv_obj_t *slider = lv_event_get_target(event);
-    if (slider == NULL) {
+    if (slider == NULL)
+    {
         return;
     }
 
-    if (!slider_writable(ctx)) {
+    if (!slider_writable(ctx))
+    {
         /* The entity went unavailable (also mid-drag): send nothing, keep the flag until HA reports a state, and put the knob back. */
         ctx->dragging = false;
         slider_apply_visual(ctx);
         return;
     }
 
-    if (code == LV_EVENT_PRESSED) {
+    if (code == LV_EVENT_PRESSED)
+    {
         ctx->dragging = true;
         slider_apply_visual(ctx);
-    } else if (code == LV_EVENT_VALUE_CHANGED) {
+    }
+    else if (code == LV_EVENT_VALUE_CHANGED)
+    {
         ctx->value = lv_slider_get_value(slider);
         ctx->dragging = true;
-        if (!ctx->knx) ctx->unavailable = false;
+        if (!ctx->knx)
+        {
+            ctx->unavailable = false;
+        }
         ctx->is_on = ctx->value > 0;
         slider_apply_visual(ctx);
-    } else if (code == LV_EVENT_RELEASED) {
-        if (ctx->knx) {
-            (void)knx_widget_control_roles(ctx->knx, knx_angle_slider(ctx->knx) ? KNX_SET_ANGLE : KNX_SET_PERCENT,
-                                          lv_slider_get_value(slider));
+    }
+    else if (code == LV_EVENT_RELEASED)
+    {
+        if (ctx->knx)
+        {
+            (void) knx_widget_control_roles(ctx->knx, knx_angle_slider(ctx->knx) ? KNX_SET_ANGLE : KNX_SET_PERCENT,
+                                            lv_slider_get_value(slider));
             ctx->dragging = false;
             ctx->value = ctx->feedback_value;
             ctx->is_on = ctx->value > 0;
@@ -686,9 +808,11 @@ static void w_slider_event_cb(lv_event_t *event)
         int next_value = clamp_percent(lv_slider_get_value(slider));
         bool next_is_on = next_value > 0;
         ctx->dragging = false;
-        if (next_value != ctx->last_sent_value) {
+        if (next_value != ctx->last_sent_value)
+        {
             esp_err_t err = ui_bindings_set_slider_value(ctx->entity_id, next_value);
-            if (err != ESP_OK) {
+            if (err != ESP_OK)
+            {
                 ctx->value = prev_value;
                 ctx->is_on = prev_is_on;
                 ctx->unavailable = prev_unavailable;
@@ -701,9 +825,12 @@ static void w_slider_event_cb(lv_event_t *event)
         ctx->is_on = next_is_on;
         ctx->unavailable = false;
         slider_apply_visual(ctx);
-    } else if (code == LV_EVENT_PRESS_LOST) {
+    }
+    else if (code == LV_EVENT_PRESS_LOST)
+    {
         ctx->dragging = false;
-        if (ctx->knx) {
+        if (ctx->knx)
+        {
             ctx->value = ctx->feedback_value;
             ctx->is_on = ctx->value > 0;
         }
@@ -713,7 +840,8 @@ static void w_slider_event_cb(lv_event_t *event)
 
 esp_err_t w_slider_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -761,7 +889,8 @@ esp_err_t w_slider_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     lv_obj_set_event_bubble(slider, false);
 
     w_slider_ctx_t *ctx = ui_knx_control_context(sizeof(*ctx), def, out_instance);
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         lv_obj_del(card);
         return ESP_ERR_NO_MEM;
     }
@@ -776,7 +905,7 @@ esp_err_t w_slider_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     ctx->direction_cfg = slider_direction_from_text(def->slider_direction);
     ctx->direction_effective = slider_effective_direction(ctx, card);
     ctx->accent_color = ctx->is_cover ? ui_style_control_on(lv_color_hex(APP_UI_COLOR_NAV_TAB_ACTIVE))
-                                                 : ui_style_accent(lv_color_hex(APP_UI_COLOR_NAV_TAB_ACTIVE));
+                                      : ui_style_accent(lv_color_hex(APP_UI_COLOR_NAV_TAB_ACTIVE));
     ctx->value = 0;
     ctx->is_on = false;
     ctx->unavailable = ctx->knx != NULL;
@@ -785,7 +914,8 @@ esp_err_t w_slider_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     ctx->last_sent_value = -1;
 
     lv_color_t parsed_color = lv_color_hex(0);
-    if (slider_parse_hex_color(def->slider_accent_color, &parsed_color)) {
+    if (slider_parse_hex_color(def->slider_accent_color, &parsed_color))
+    {
         ctx->accent_color = parsed_color;
     }
 
@@ -803,26 +933,33 @@ esp_err_t w_slider_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
 
 void w_slider_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->obj == NULL || state == NULL) {
+    if (instance == NULL || instance->obj == NULL || state == NULL)
+    {
         return;
     }
 
-    w_slider_ctx_t *ctx = (w_slider_ctx_t *)instance->ctx;
-    if (ctx == NULL) {
+    w_slider_ctx_t *ctx = (w_slider_ctx_t *) instance->ctx;
+    if (ctx == NULL)
+    {
         return;
     }
 
-    if (ctx->knx) {
+    if (ctx->knx)
+    {
         ctx->unavailable = slider_state_is_unavailable(state->state);
         ctx->feedback_value = ctx->unavailable ? 0 : atoi(state->state);
-        if (ctx->dragging && slider_writable(ctx)) return;
+        if (ctx->dragging && slider_writable(ctx))
+        {
+            return;
+        }
         ctx->value = ctx->feedback_value;
         ctx->is_on = ctx->value > 0;
         ctx->dragging = false;
         slider_apply_visual(ctx);
         return;
     }
-    if (slider_state_is_unavailable(state->state)) {
+    if (slider_state_is_unavailable(state->state))
+    {
         ctx->feedback_value = 0;
         ctx->value = 0;
         ctx->is_on = false;
@@ -842,7 +979,8 @@ void w_slider_apply_state(ui_widget_instance_t *instance, const ha_state_t *stat
     ctx->is_on = is_on;
     ctx->unavailable = false;
     ctx->dragging = false;
-    if (ctx->is_cover) {
+    if (ctx->is_cover)
+    {
         strlcpy(ctx->cover_state, state->state, sizeof(ctx->cover_state));
     }
     slider_apply_visual(ctx);
@@ -850,12 +988,14 @@ void w_slider_apply_state(ui_widget_instance_t *instance, const ha_state_t *stat
 
 void w_slider_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->obj == NULL) {
+    if (instance == NULL || instance->obj == NULL)
+    {
         return;
     }
 
-    w_slider_ctx_t *ctx = (w_slider_ctx_t *)instance->ctx;
-    if (ctx == NULL) {
+    w_slider_ctx_t *ctx = (w_slider_ctx_t *) instance->ctx;
+    if (ctx == NULL)
+    {
         return;
     }
 

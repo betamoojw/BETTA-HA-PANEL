@@ -5,7 +5,8 @@
  * @brief Time flash writes so device logs can be correlated with display flashes.
  *
  * A flash write can disable the cache while the DSI refresh interrupt is
- * not cache-safe. The host macros emit no log.
+ * not cache-safe. On the host, no start time or label is used, but the
+ * byte-count expression passed to FLASH_TRACE_END is still evaluated.
  */
 #pragma once
 

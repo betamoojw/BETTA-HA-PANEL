@@ -60,7 +60,7 @@ bool cover_box_init(cover_box_t *box, uint32_t src_w, uint32_t src_h, uint32_t o
     return true;
 }
 
-/* True when source row `sy` is the last one of its destination row. */
+/** @brief Map a source row to its destination and check whether it completes that row. */
 static bool box_row_completes(const cover_box_t *box, uint32_t sy, uint32_t *dy_out)
 {
     const uint32_t dy = (uint32_t) (((uint64_t) sy * box->out_h) / box->src_h);
@@ -72,6 +72,7 @@ static bool box_row_completes(const cover_box_t *box, uint32_t sy, uint32_t *dy_
     return (uint32_t) (((uint64_t) (sy + 1U) * box->out_h) / box->src_h) != dy;
 }
 
+/** @brief Account for one accumulated source row and publish the output index only at a row boundary. */
 static bool box_finish_add(cover_box_t *box)
 {
     uint32_t dy = 0;

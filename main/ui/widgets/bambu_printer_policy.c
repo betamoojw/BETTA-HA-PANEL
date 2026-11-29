@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Normalize printer state and readings before deriving progress labels and allowed controls.
+ */
 #include "ui/widgets/bambu_printer_policy.h"
 
 #include <math.h>
@@ -9,7 +12,8 @@
 
 bambu_state_t bambu_state_parse(const char *raw)
 {
-    static const struct {
+    static const struct
+    {
         const char *raw;
         bambu_state_t state;
     } map[] = {
@@ -17,21 +21,27 @@ bambu_state_t bambu_state_parse(const char *raw)
         {"prepare", BAMBU_STATE_PREPARE}, {"slicing", BAMBU_STATE_SLICING}, {"running", BAMBU_STATE_RUNNING},
         {"pause", BAMBU_STATE_PAUSE},     {"finish", BAMBU_STATE_FINISH},   {"failed", BAMBU_STATE_FAILED},
     };
-    if (raw == NULL || raw[0] == '\0') {
+
+    if (raw == NULL || raw[0] == '\0')
+    {
         return BAMBU_STATE_MISSING;
     }
-    if (strcmp(raw, "unavailable") == 0 || strcmp(raw, "unknown") == 0) {
+    if (strcmp(raw, "unavailable") == 0 || strcmp(raw, "unknown") == 0)
+    {
         return BAMBU_STATE_UNAVAILABLE;
     }
-    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-        if (strcmp(raw, map[i].raw) == 0) {
+    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+    {
+        if (strcmp(raw, map[i].raw) == 0)
+        {
             return map[i].state;
         }
     }
     return BAMBU_STATE_OTHER;
 }
 
-static const struct {
+static const struct
+{
     const char *key;
     const char *fallback;
 } k_labels[] = {
@@ -61,8 +71,7 @@ const char *bambu_state_fallback(bambu_state_t state)
 
 bool bambu_state_job_active(bambu_state_t state)
 {
-    return state == BAMBU_STATE_PREPARE || state == BAMBU_STATE_SLICING || state == BAMBU_STATE_RUNNING ||
-           state == BAMBU_STATE_PAUSE;
+    return state == BAMBU_STATE_PREPARE || state == BAMBU_STATE_SLICING || state == BAMBU_STATE_RUNNING || state == BAMBU_STATE_PAUSE;
 }
 
 bool bambu_state_job_last(bambu_state_t state)
@@ -72,25 +81,28 @@ bool bambu_state_job_last(bambu_state_t state)
 
 bool bambu_parse_number(const char *text, float *out)
 {
-    if (text == NULL || text[0] == '\0' || out == NULL) {
+    if (text == NULL || text[0] == '\0' || out == NULL)
+    {
         return false;
     }
     char *end = NULL;
     const double value = strtod(text, &end);
-    if (end == text || *end != '\0' || !isfinite(value) || fabs(value) > 1e9) {
+    if (end == text || *end != '\0' || !isfinite(value) || fabs(value) > 1e9)
+    {
         return false;
     }
-    *out = (float)value;
+    *out = (float) value;
     return true;
 }
 
 bool bambu_progress_percent(const char *text, int *out)
 {
     float value = 0.0f;
-    if (out == NULL || !bambu_parse_number(text, &value)) {
+    if (out == NULL || !bambu_parse_number(text, &value))
+    {
         return false;
     }
-    int percent = (int)lroundf(value);
+    int percent = (int) lroundf(value);
     *out = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
     return true;
 }
@@ -98,28 +110,38 @@ bool bambu_progress_percent(const char *text, int *out)
 bool bambu_remaining_minutes(const char *text, const char *unit, int *out_minutes)
 {
     float value = 0.0f;
-    if (out_minutes == NULL || unit == NULL || !bambu_parse_number(text, &value) || value < 0.0f) {
+    if (out_minutes == NULL || unit == NULL || !bambu_parse_number(text, &value) || value < 0.0f)
+    {
         return false;
     }
     double minutes;
-    if (strcmp(unit, "min") == 0) {
+    if (strcmp(unit, "min") == 0)
+    {
         minutes = value;
-    } else if (strcmp(unit, "h") == 0) {
-        minutes = (double)value * 60.0;
-    } else if (strcmp(unit, "s") == 0) {
-        minutes = (double)value / 60.0;
-    } else {
+    }
+    else if (strcmp(unit, "h") == 0)
+    {
+        minutes = (double) value * 60.0;
+    }
+    else if (strcmp(unit, "s") == 0)
+    {
+        minutes = (double) value / 60.0;
+    }
+    else
+    {
         return false;
     }
     /* A hair of tolerance: 0.2833 h stored as a float must not turn 17 minutes into 18. */
     minutes = ceil(minutes - 0.01);
-    if (minutes < 0.0) {
+    if (minutes < 0.0)
+    {
         minutes = 0.0;
     }
-    if (minutes > 99999.0) {
+    if (minutes > 99999.0)
+    {
         return false;
     }
-    *out_minutes = (int)minutes;
+    *out_minutes = (int) minutes;
     return true;
 }
 
@@ -128,18 +150,21 @@ bool bambu_button_usable(const char *button_state)
     return button_state != NULL && button_state[0] != '\0' && strcmp(button_state, "unavailable") != 0;
 }
 
-bambu_actions_t bambu_actions(bambu_state_t state, bool online, bool pending, bool pause_usable, bool resume_usable,
-                              bool stop_usable)
+bambu_actions_t bambu_actions(bambu_state_t state, bool online, bool pending, bool pause_usable, bool resume_usable, bool stop_usable)
 {
     bambu_actions_t actions = {0};
-    if (!online || pending) {
+    if (!online || pending)
+    {
         actions.primary_resume = state == BAMBU_STATE_PAUSE;
         return actions;
     }
-    if (state == BAMBU_STATE_RUNNING) {
+    if (state == BAMBU_STATE_RUNNING)
+    {
         actions.primary_enabled = pause_usable;
         actions.stop_enabled = stop_usable;
-    } else if (state == BAMBU_STATE_PAUSE) {
+    }
+    else if (state == BAMBU_STATE_PAUSE)
+    {
         actions.primary_resume = true;
         actions.primary_enabled = resume_usable;
         actions.stop_enabled = stop_usable;
@@ -149,13 +174,14 @@ bambu_actions_t bambu_actions(bambu_state_t state, bool online, bool pending, bo
 
 bool bambu_command_confirmed(bambu_command_t command, bambu_state_t state)
 {
-    switch (command) {
-    case BAMBU_CMD_PAUSE:
-        return state == BAMBU_STATE_PAUSE;
-    case BAMBU_CMD_RESUME:
-        return state == BAMBU_STATE_RUNNING;
-    case BAMBU_CMD_STOP:
-        return state == BAMBU_STATE_IDLE || state == BAMBU_STATE_FAILED || state == BAMBU_STATE_FINISH;
+    switch (command)
+    {
+        case BAMBU_CMD_PAUSE:
+            return state == BAMBU_STATE_PAUSE;
+        case BAMBU_CMD_RESUME:
+            return state == BAMBU_STATE_RUNNING;
+        case BAMBU_CMD_STOP:
+            return state == BAMBU_STATE_IDLE || state == BAMBU_STATE_FAILED || state == BAMBU_STATE_FINISH;
     }
     return false;
 }

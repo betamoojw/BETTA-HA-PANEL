@@ -15,7 +15,26 @@ typedef struct
     uint32_t idle_ms, total_ms;
 } transfer_deadline_t;
 
-/** @brief Start both timers at now_ms with durations in milliseconds. */
+/** @var transfer_deadline_t::started_ms
+ * @brief Monotonic initialization timestamp, unchanged by later progress.
+ */
+/** @var transfer_deadline_t::progress_ms
+ * @brief Monotonic timestamp of the most recent progress, initially started_ms.
+ */
+/** @var transfer_deadline_t::idle_ms
+ * @brief Maximum time in milliseconds from the last progress.
+ */
+/** @var transfer_deadline_t::total_ms
+ * @brief Maximum time in milliseconds from the original start.
+ */
+
+/** @brief Start the idle and total timers together.
+ * @param[out] d Deadline state to initialize.
+ * @param now_ms Monotonic timestamp in milliseconds, using the same clock as later calls.
+ * @param idle_ms Maximum gap without progress, in milliseconds.
+ * @param total_ms Maximum duration from the initial start, in milliseconds.
+ * @note A zero duration expires immediately; it does not disable that timer.
+ */
 void transfer_deadline_init(transfer_deadline_t *d, int64_t now_ms, uint32_t idle_ms, uint32_t total_ms);
 /** @return True when the idle or total elapsed time has reached its limit. */
 bool transfer_deadline_expired(const transfer_deadline_t *d, int64_t now_ms);

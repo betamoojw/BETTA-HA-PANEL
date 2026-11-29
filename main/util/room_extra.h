@@ -41,9 +41,12 @@ typedef enum
     ROOM_ACTION_MEDIA_PAUSE, /**< Pause playback. */
 } room_action_t;
 
-#define ROOM_COVER_FEAT_STOP  8U     /* CoverEntityFeature.STOP */
-#define ROOM_MEDIA_FEAT_PAUSE 1U     /* MediaPlayerEntityFeature.PAUSE */
-#define ROOM_MEDIA_FEAT_PLAY  16384U /* MediaPlayerEntityFeature.PLAY */
+/** @brief Home Assistant CoverEntityFeature.STOP bit in supported_features. */
+#define ROOM_COVER_FEAT_STOP 8U
+/** @brief Home Assistant MediaPlayerEntityFeature.PAUSE bit in supported_features. */
+#define ROOM_MEDIA_FEAT_PAUSE 1U
+/** @brief Home Assistant MediaPlayerEntityFeature.PLAY bit in supported_features. */
+#define ROOM_MEDIA_FEAT_PLAY 16384U
 
 /** @return Open for a closed cover, close for an open one, or Stop for movement when supported.
  *

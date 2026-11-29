@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Share weather tile state and contracts across rendering, forecast, and popup helpers.
+ */
 #pragma once
 
 #include "ui/ui_widget_factory.h"
@@ -19,7 +22,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
-#include "esp_memory_utils.h"
+#  include "esp_memory_utils.h"
 #endif
 
 #include "ha/ha_client.h"
@@ -37,27 +40,27 @@
 #include "ui/widgets/weather_now_view.h"
 
 #ifndef APP_UI_WEATHER_ICON_DEBUG
-#define APP_UI_WEATHER_ICON_DEBUG 0
+#  define APP_UI_WEATHER_ICON_DEBUG 0
 #endif
 
 #ifndef APP_UI_WEATHER_LOTTIE_ASSETS
-#define APP_UI_WEATHER_LOTTIE_ASSETS 0
+#  define APP_UI_WEATHER_LOTTIE_ASSETS 0
 #endif
 
 #if LV_USE_LOTTIE && APP_UI_WEATHER_LOTTIE_ASSETS
-#define APP_UI_WEATHER_LOTTIE_ENABLED 1
+#  define APP_UI_WEATHER_LOTTIE_ENABLED 1
 #else
-#define APP_UI_WEATHER_LOTTIE_ENABLED 0
+#  define APP_UI_WEATHER_LOTTIE_ENABLED 0
 #endif
 
-#define WEATHER_TEMP_FONT ui_font_role(UI_TEXT_KEY)
+#define WEATHER_TEMP_FONT       ui_font_role(UI_TEXT_KEY)
 #define WEATHER_TEMP_FONT_LARGE ui_font_role(UI_TEXT_KEY)
 
 /* Translated weather labels and readings use the shared accented text subset. */
-#define WEATHER_CONDITION_FONT ui_font_role(UI_TEXT_META)
+#define WEATHER_CONDITION_FONT  ui_font_role(UI_TEXT_META)
 #define WEATHER_META_FONT_LARGE ui_font_role(UI_TEXT_META)
-#define WEATHER_DAY_TEMP_FONT ui_font_role(UI_TEXT_VALUE)
-#define WEATHER_DAY_META_FONT ui_font_role(UI_TEXT_META)
+#define WEATHER_DAY_TEMP_FONT   ui_font_role(UI_TEXT_VALUE)
+#define WEATHER_DAY_META_FONT   ui_font_role(UI_TEXT_META)
 
 /* Forecast row labels (day / low / high).  A bit larger than the muted
  * secondary meta text so the forecast values stay readable on the tile. */
@@ -68,27 +71,28 @@
  * big temp -> meta -> forecast rows. */
 #define WEATHER_DAY_SUBMETA_FONT ui_font_role(UI_TEXT_META)
 
-#define WEATHER_DAY_MAX_FORECAST 6
-#define WEATHER_DAY_ROWS (1 + WEATHER_DAY_MAX_FORECAST)
-#define WEATHER_DAY_ROW_HEIGHT 44
-#define WEATHER_DAY_ROW_GAP 4
-#define WEATHER_DAY_ROWS_TOP 150
+#define WEATHER_DAY_MAX_FORECAST    6
+#define WEATHER_DAY_ROWS            (1 + WEATHER_DAY_MAX_FORECAST)
+#define WEATHER_DAY_ROW_HEIGHT      44
+#define WEATHER_DAY_ROW_GAP         4
+#define WEATHER_DAY_ROWS_TOP        150
 #define WEATHER_DAY_ROWS_BOTTOM_PAD 12
-#define WEATHER_DAY_TRACK_BG 0x4A5D6D
-#define WEATHER_DAY_FILL_COLD 0x4DA6FF
-#define WEATHER_DAY_FILL_MIXED 0x9FCF73
-#define WEATHER_DAY_FILL_WARM 0xF2D34D
-#define WEATHER_DAY_FILL_HOT 0xE8783A
-#define WEATHER_DAY_MARKER_RING 0x2E3C49
+#define WEATHER_DAY_TRACK_BG        0x4A5D6D
+#define WEATHER_DAY_FILL_COLD       0x4DA6FF
+#define WEATHER_DAY_FILL_MIXED      0x9FCF73
+#define WEATHER_DAY_FILL_WARM       0xF2D34D
+#define WEATHER_DAY_FILL_HOT        0xE8783A
+#define WEATHER_DAY_MARKER_RING     0x2E3C49
 
-#define WEATHER_DAY_SCALE_MIN_C 0.0f
-#define WEATHER_DAY_SCALE_MIX_C 16.0f
+#define WEATHER_DAY_SCALE_MIN_C  0.0f
+#define WEATHER_DAY_SCALE_MIX_C  16.0f
 #define WEATHER_DAY_SCALE_WARM_C 22.0f
-#define WEATHER_DAY_SCALE_MAX_C 30.0f
+#define WEATHER_DAY_SCALE_MAX_C  30.0f
 
 #define WEATHER_LOTTIE_MAX_SIZE 160
 
-typedef struct {
+typedef struct
+{
     bool valid;
     char day[12];
     bool has_high;
@@ -97,12 +101,13 @@ typedef struct {
     float low_temp;
     char condition_key[32];
     char condition[24];
-    char date[11];     /* YYYY-MM-DD, for the detail popup */
-    float precip_mm;   /* -1 = unknown */
-    int precip_prob;   /* -1 = unknown */
+    char date[11];   /* YYYY-MM-DD, for the detail popup */
+    float precip_mm; /* -1 = unknown */
+    int precip_prob; /* -1 = unknown */
 } weather_forecast_t;
 
-typedef struct {
+typedef struct
+{
     bool has_temp;
     float temp;
     int humidity;
@@ -132,7 +137,8 @@ typedef struct {
     weather_forecast_t forecast[WEATHER_DAY_MAX_FORECAST];
 } weather_values_t;
 
-typedef struct {
+typedef struct
+{
     lv_obj_t *container;
     lv_obj_t *day_label;
     lv_obj_t *icon_label;
@@ -143,7 +149,8 @@ typedef struct {
     lv_obj_t *high_label;
 } weather_day_row_widgets_t;
 
-typedef struct {
+typedef struct
+{
     bool valid;
     bool has_low;
     bool has_high;
@@ -159,11 +166,12 @@ typedef struct {
     int precip_prob;
 } weather_day_row_t;
 
-#define WEATHER_COLS_MAX 7
+#define WEATHER_COLS_MAX        7
 #define WEATHER_COLS_LEGACY_MAX 6 /* layouts saved before "Visible days" keep their six columns */
 
 /* One column of the horizontal forecast view. */
-typedef struct {
+typedef struct
+{
     lv_obj_t *box;
     lv_obj_t *day;
     lv_obj_t *icon;
@@ -172,7 +180,8 @@ typedef struct {
     lv_obj_t *rain;
 } weather_col_widgets_t;
 
-typedef struct weather_tile_ctx {
+typedef struct weather_tile_ctx
+{
     weather_now_view_t now_view;
     lv_obj_t *card;
     bool available;
@@ -184,7 +193,12 @@ typedef struct weather_tile_ctx {
     ha_weather_hourly_t hourly;
     struct weather_tile_ctx *hourly_next;
     lv_obj_t *hourly_strip, *hourly_status, *hourly_icon;
-    struct { lv_obj_t *box, *time, *icon, *temp, *sep; } hours[HA_WEATHER_HOURS_MAX];
+
+    struct
+    {
+        lv_obj_t *box, *time, *icon, *temp, *sep;
+    } hours[HA_WEATHER_HOURS_MAX];
+
     bool show_forecast; /* the forecast days view is showing (set by weather_view, switchable with the chips) */
     bool selector;      /* weather_tile: chips "Today | Days" below the content */
     lv_obj_t *chip[2];
@@ -198,13 +212,13 @@ typedef struct weather_tile_ctx {
     /* Optional DWD weather report (secondary entity): summary and one text per weekday. */
     char report_entity_id[APP_MAX_ENTITY_ID_LEN];
     char report_summary[200];
-    char report_day[7][224];       /* index = weekday, 0 = Sunday */
+    char report_day[7][224]; /* index = weekday, 0 = Sunday */
     lv_obj_t *report_label;
     lv_coord_t report_x;
     lv_coord_t report_y;
     lv_coord_t report_w;
     lv_coord_t report_h;
-    weather_values_t last_values;  /* what the columns were rendered from */
+    weather_values_t last_values; /* what the columns were rendered from */
     /* Horizontal view (colored icons, one column per day); built on first use. */
     bool cols_built;
     lv_obj_t *col_main_icon;
@@ -228,9 +242,8 @@ typedef struct weather_tile_ctx {
 } w_weather_tile_ctx_t;
 
 #ifndef APP_UI_WEATHER_ICON_ALLOW_72
-#define APP_UI_WEATHER_ICON_ALLOW_72 1
+#  define APP_UI_WEATHER_ICON_ALLOW_72 1
 #endif
-
 
 /* ---- Shared between the weather tile modules (see w_weather_tile.c) ---- */
 
@@ -247,8 +260,8 @@ bool weather_has_lottie_for_key(const char *key);
 lv_coord_t weather_pick_lottie_size(lv_obj_t *card, const w_weather_tile_ctx_t *ctx);
 void weather_free_lottie(w_weather_tile_ctx_t *ctx);
 void weather_hide_lottie(w_weather_tile_ctx_t *ctx);
-bool weather_show_lottie(lv_obj_t *card, w_weather_tile_ctx_t *ctx, const char *condition_key, lv_coord_t icon_x,
-    lv_coord_t icon_y, lv_coord_t requested_size);
+bool weather_show_lottie(lv_obj_t *card, w_weather_tile_ctx_t *ctx, const char *condition_key, lv_coord_t icon_x, lv_coord_t icon_y,
+                         lv_coord_t requested_size);
 
 /* text */
 void weather_copy_text(char *dst, size_t dst_size, const char *src);
@@ -266,8 +279,8 @@ bool weather_datetime_is_before_today(const char *datetime);
 /* icon */
 const lv_font_t *weather_find_icon_font_for_cp(uint32_t codepoint);
 bool weather_font_has_codepoint(const lv_font_t *font, uint32_t codepoint);
-const lv_font_t *weather_pick_render_icon_font(
-    lv_obj_t *card, const w_weather_tile_ctx_t *ctx, uint32_t codepoint, const lv_font_t *preferred);
+const lv_font_t *weather_pick_render_icon_font(lv_obj_t *card, const w_weather_tile_ctx_t *ctx, uint32_t codepoint,
+                                               const lv_font_t *preferred);
 
 /* values */
 void weather_extract_values(const ha_state_t *state, bool want_forecast, weather_values_t *out);
@@ -278,20 +291,19 @@ float weather_normalize_temp(float value, float range_min, float range_max);
 void weather_format_temp(char *dst, size_t dst_size, float temp, const char *unit);
 void weather_set_row_icon(lv_obj_t *label, const char *condition_key);
 void weather_build_day_rows(const weather_values_t *values, weather_day_row_t rows[WEATHER_DAY_ROWS]);
-void weather_compute_day_range(
-    const weather_day_row_t rows[WEATHER_DAY_ROWS], float *out_min, float *out_max);
+void weather_compute_day_range(const weather_day_row_t rows[WEATHER_DAY_ROWS], float *out_min, float *out_max);
 
 /* layout */
 void weather_set_day_rows_layout(lv_obj_t *card, w_weather_tile_ctx_t *ctx, lv_coord_t requested_rows_top);
-void weather_set_day_row_values(weather_day_row_widgets_t *widgets, const weather_day_row_t *row,
-    const char *unit, float range_min, float range_max);
+void weather_set_day_row_values(weather_day_row_widgets_t *widgets, const weather_day_row_t *row, const char *unit, float range_min,
+                                float range_max);
 lv_coord_t weather_content_top_y(const w_weather_tile_ctx_t *ctx);
 lv_coord_t weather_content_bottom_y(lv_obj_t *card, const w_weather_tile_ctx_t *ctx);
-void weather_compute_main_layout(lv_obj_t *card, w_weather_tile_ctx_t *ctx, bool icon_mode,
-    const lv_font_t *icon_font, const lv_font_t *temp_font, const lv_font_t *meta_font,
-    lv_coord_t condition_height_override, lv_coord_t *out_condition_y, lv_coord_t *out_temp_y, lv_coord_t *out_meta_y);
-lv_coord_t weather_pick_lottie_size_main_adaptive(
-    lv_obj_t *card, w_weather_tile_ctx_t *ctx, const lv_font_t *temp_font, const lv_font_t *meta_font);
+void weather_compute_main_layout(lv_obj_t *card, w_weather_tile_ctx_t *ctx, bool icon_mode, const lv_font_t *icon_font,
+                                 const lv_font_t *temp_font, const lv_font_t *meta_font, lv_coord_t condition_height_override,
+                                 lv_coord_t *out_condition_y, lv_coord_t *out_temp_y, lv_coord_t *out_meta_y);
+lv_coord_t weather_pick_lottie_size_main_adaptive(lv_obj_t *card, w_weather_tile_ctx_t *ctx, const lv_font_t *temp_font,
+                                                  const lv_font_t *meta_font);
 bool weather_is_night_now(void);
 bool weather_columns_wanted(lv_obj_t *card);
 void weather_columns_build(lv_obj_t *card, w_weather_tile_ctx_t *ctx);

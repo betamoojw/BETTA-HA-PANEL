@@ -8,6 +8,9 @@
  * are kept, a short history is marked partial, gaps stay gaps. Pure logic (host tested); time is UTC epoch seconds,
  * calendar days come from the C library time zone (TZ).
  */
+/** @file
+ * @brief Build comparable chart ranges from daily closes, Recorder history, or statistics.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -17,7 +20,8 @@
 #include "ha/ha_history_reduce.h"
 #include "ha/ha_history_stats.h"
 
-typedef enum {
+typedef enum
+{
     HA_QUOTE_PERIOD_1D = 0,
     HA_QUOTE_PERIOD_1W,
     HA_QUOTE_PERIOD_30D,
@@ -26,10 +30,11 @@ typedef enum {
     HA_QUOTE_PERIOD_COUNT,
 } ha_quote_period_t;
 
-typedef enum {
-    HA_QUOTE_SERIES_CLOSES = 0,    /* daily closes (Easy Stock); today's may still change */
-    HA_QUOTE_SERIES_STATES,        /* recorded states, 5-minute means (Home Assistant) */
-    HA_QUOTE_SERIES_HOURLY_MEANS,  /* Home Assistant statistics */
+typedef enum
+{
+    HA_QUOTE_SERIES_CLOSES = 0,   /* daily closes (Easy Stock); today's may still change */
+    HA_QUOTE_SERIES_STATES,       /* recorded states, 5-minute means (Home Assistant) */
+    HA_QUOTE_SERIES_HOURLY_MEANS, /* Home Assistant statistics */
     HA_QUOTE_SERIES_DAILY_MEANS,
     HA_QUOTE_SERIES_WEEKLY_MEANS,
 } ha_quote_series_kind_t;
@@ -42,37 +47,41 @@ typedef enum {
  * by about 22 bytes a trading day (a few KB a year). */
 #define HA_QUOTE_HISTORY_MAX_BYTES (64U * 1024U)
 
-typedef struct {
-    int64_t t;   /* UTC epoch: a local midnight for daily values, the interval's start for means */
-    float v;     /* NAN for a gap */
+typedef struct
+{
+    int64_t t; /* UTC epoch: a local midnight for daily values, the interval's start for means */
+    float v;   /* NAN for a gap */
 } ha_quote_point_t;
 
-typedef struct {
+typedef struct
+{
     ha_quote_series_kind_t kind;
     ha_quote_period_t period;
-    int64_t window_start;          /* the period's start */
-    int64_t window_end;            /* now */
+    int64_t window_start; /* the period's start */
+    int64_t window_end;   /* now */
     uint16_t count;
-    bool has_reference;            /* the last close before the window (a close's period return starts here) */
+    bool has_reference; /* the last close before the window (a close's period return starts here) */
     ha_quote_point_t reference;
-    bool partial;                  /* the source covers less than the period */
-    bool last_provisional;         /* the last close is today's and can still change */
-    uint16_t rejected;             /* source rows dropped: not finite, out of order, duplicate, invalid date */
+    bool partial;          /* the source covers less than the period */
+    bool last_provisional; /* the last close is today's and can still change */
+    uint16_t rejected;     /* source rows dropped: not finite, out of order, duplicate, invalid date */
     ha_quote_point_t point[HA_QUOTE_SERIES_MAX];
 } ha_quote_series_t;
 
 /* Daily closes as the history endpoint stores them: calendar dates in increasing order. */
-typedef struct {
+typedef struct
+{
     uint16_t count;
     uint16_t rejected;
-    int32_t day[HA_QUOTE_DAILY_MAX];  /* days since 1970-01-01 of the calendar date */
+    int32_t day[HA_QUOTE_DAILY_MAX]; /* days since 1970-01-01 of the calendar date */
     float close[HA_QUOTE_DAILY_MAX];
 } ha_quote_daily_t;
 
-typedef enum {
+typedef enum
+{
     HA_QUOTE_HISTORY_OK = 0,
-    HA_QUOTE_HISTORY_EMPTY,        /* a valid reply without a usable close */
-    HA_QUOTE_HISTORY_INVALID,      /* wrong shape or another symbol */
+    HA_QUOTE_HISTORY_EMPTY,   /* a valid reply without a usable close */
+    HA_QUOTE_HISTORY_INVALID, /* wrong shape or another symbol */
 } ha_quote_history_outcome_t;
 
 /* "1d", "1w", "30d", "ytd", "1y" <-> period; false / NULL for anything else. */
@@ -102,14 +111,16 @@ bool ha_quote_series_from_range(const ha_range_series_t *range, ha_quote_period_
 /* The change over the period. A close series starts at its reference (else its first close, and the result says partial);
  * means start at the first mean. It ends at `current` when has_current (the live price of a close series), else at the
  * last value. False without two values or with a zero base. */
-typedef struct {
+typedef struct
+{
     double base;
     int64_t base_t;
     double end;
     double change;
     double change_pct;
-    bool from_reference;  /* the base is the close before the period */
+    bool from_reference; /* the base is the close before the period */
 } ha_quote_change_t;
+
 bool ha_quote_series_change(const ha_quote_series_t *series, bool has_current, double current, ha_quote_change_t *out);
 
 /* The period change shown for a quote: ha_quote_series_change() ending at the live price, except that a day of recorded

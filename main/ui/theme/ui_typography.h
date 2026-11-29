@@ -4,6 +4,9 @@
  * Text by role: every text asks for a semantic role (ui/text_scale.h) and gets the lv_tiny_ttf font of the board profile and the user
  * step (ui/text_font.h). There is no legacy font argument and no pixel macro.
  */
+/** @file
+ * @brief Apply semantic fonts and record label roles and layout expectations for simulator audits.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -22,11 +25,23 @@ void ui_text_compact(lv_obj_t *label, bool compact);
 bool ui_text_is_compact(lv_obj_t *label);
 #else
 static inline void ui_text_record(lv_obj_t *label, ui_text_role_t role, bool essential)
-{ (void)label; (void)role; (void)essential; }
-static inline void ui_text_compact(lv_obj_t *label, bool compact) { (void)label; (void)compact; }
+{
+    (void) label;
+    (void) role;
+    (void) essential;
+}
+
+static inline void ui_text_compact(lv_obj_t *label, bool compact)
+{
+    (void) label;
+    (void) compact;
+}
 #endif
 
-static inline const lv_font_t *ui_text_font(ui_text_role_t role) { return ui_font_role(role); }
+static inline const lv_font_t *ui_text_font(ui_text_role_t role)
+{
+    return ui_font_role(role);
+}
 
 static inline void ui_text_set(lv_obj_t *label, ui_text_role_t role, bool essential)
 {
@@ -42,13 +57,23 @@ static inline const lv_font_t *ui_text_fit(const char *text, const lv_font_t *pr
 {
     const int preferred_px = ui_font_text_px_of(preferred);
     const int floor_px = text_scale_floor_px(ui_fonts_board());
-    if (preferred_px <= floor_px) return preferred != NULL ? preferred : ui_font_text_px(floor_px);
-    for (int px = preferred_px; px >= floor_px; px -= 2) {
+    if (preferred_px <= floor_px)
+    {
+        return preferred != NULL ? preferred : ui_font_text_px(floor_px);
+    }
+    for (int px = preferred_px; px >= floor_px; px -= 2)
+    {
         const lv_font_t *probe = ui_font_probe(px);
-        if (probe->line_height > height) continue;
+        if (probe->line_height > height)
+        {
+            continue;
+        }
         lv_point_t size;
         lv_text_get_size(&size, text, probe, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (size.x <= width) return ui_font_text_px(px);
+        if (size.x <= width)
+        {
+            return ui_font_text_px(px);
+        }
     }
     return ui_font_text_px(floor_px);
 }

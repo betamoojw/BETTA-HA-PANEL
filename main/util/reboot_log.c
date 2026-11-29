@@ -8,19 +8,22 @@
 
 #include <string.h>
 
-/* esp_reset_reason_t values, copied so this file stays free of ESP-IDF (reboot_log_esp.c asserts them). */
+/** @brief ESP-IDF reset reason values mirrored for the host build.
+ *
+ * The device adapter asserts the values that the history policy relies on.
+ */
 enum
 {
     RST_UNKNOWN = 0,
-    RST_POWERON = 1,
+    RST_POWERON = 1, /**< Cold boot; retained RTC bytes are not trusted. */
     RST_EXT = 2,
-    RST_SW = 3,
-    RST_PANIC = 4,
-    RST_INT_WDT = 5,
-    RST_TASK_WDT = 6,
-    RST_WDT = 7,
-    RST_DEEPSLEEP = 8,
-    RST_BROWNOUT = 9,
+    RST_SW = 3,        /**< Software restart, the only reason that accepts a marked deliberate cause. */
+    RST_PANIC = 4,     /**< Panic reset, eligible to correlate with a raw core dump. */
+    RST_INT_WDT = 5,   /**< Interrupt watchdog reset, distinct from a stalled task. */
+    RST_TASK_WDT = 6,  /**< Task watchdog reset. */
+    RST_WDT = 7,       /**< Other watchdog reset not classified by the SDK as interrupt or task. */
+    RST_DEEPSLEEP = 8, /**< Wake from deep sleep rather than a failure. */
+    RST_BROWNOUT = 9,  /**< Supply-voltage reset; do not trust retained RTC bytes. */
     RST_SDIO = 10,
     RST_USB = 11,
     RST_JTAG = 12,
@@ -29,6 +32,7 @@ enum
     RST_CPU_LOCKUP = 15,
 };
 
+/** @brief Reflected CRC-32 over the exact retained byte representation. */
 static uint32_t crc32_bytes(const uint8_t *data, size_t len)
 {
     uint32_t crc = 0xFFFFFFFFu;
@@ -43,6 +47,7 @@ static uint32_t crc32_bytes(const uint8_t *data, size_t len)
     return ~crc;
 }
 
+/** @brief Cover the entire retained prefix, including the magic but not the CRC itself. */
 static uint32_t crumb_crc(const reboot_crumb_t *crumb)
 {
     return crc32_bytes((const uint8_t *) crumb, offsetof(reboot_crumb_t, crc));

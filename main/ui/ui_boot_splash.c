@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork.
  */
+/** @file
+ * @brief Manage the startup and provisioning overlay, including progress, status lines, and deferred dismissal.
+ */
 #include "ui/display_geometry.h"
 #include "ui/ui_boot_splash.h"
 #include "ui/ui_license_warning.h"
@@ -25,70 +28,71 @@
 #include "util/log_tags.h"
 
 #if defined(__has_include)
-#if __has_include("ui/assets/splash_house_image.h")
-#include "ui/assets/splash_house_image.h"
-#define APP_HAVE_SPLASH_HOUSE_IMAGE 1
-#endif
+#  if __has_include("ui/assets/splash_house_image.h")
+#    include "ui/assets/splash_house_image.h"
+#    define APP_HAVE_SPLASH_HOUSE_IMAGE 1
+#  endif
 #endif
 
 #ifndef APP_HAVE_SPLASH_HOUSE_IMAGE
-#define APP_HAVE_SPLASH_HOUSE_IMAGE 0
+#  define APP_HAVE_SPLASH_HOUSE_IMAGE 0
 #endif
 
 #ifndef APP_HAVE_SMART86OS_BETTA_IMAGE
-#define APP_HAVE_SMART86OS_BETTA_IMAGE 0
+#  define APP_HAVE_SMART86OS_BETTA_IMAGE 0
 #endif
 
 #if APP_HAVE_SMART86OS_BETTA_IMAGE
 extern const lv_image_dsc_t SMART86OS_Betta;
 #endif
 
-#define SPLASH_ACCENT_HEX 0x38F2FF
-#define SPLASH_BG_SOLID_HEX 0x000000
+#define SPLASH_ACCENT_HEX      0x38F2FF
+#define SPLASH_BG_SOLID_HEX    0x000000
 #define SPLASH_PROGRESS_BG_HEX 0x2A2F34
-#define SPLASH_TITLE_HEX 0xF4F7FA
-#define SPLASH_STATUS_HEX 0x8D98A5
-#define SPLASH_PROGRESS_STEP 5
+#define SPLASH_TITLE_HEX       0xF4F7FA
+#define SPLASH_STATUS_HEX      0x8D98A5
+#define SPLASH_PROGRESS_STEP   5
 #define SPLASH_STATUS_LINE_LEN 64
 
-#define SPLASH_STATUS_MAX_LINES 5
-#define SPLASH_STATUS_X_OFFSET_DEFAULT 24
-#define SPLASH_STATUS_WIDTH_DEFAULT 400
+#define SPLASH_STATUS_MAX_LINES          5
+#define SPLASH_STATUS_X_OFFSET_DEFAULT   24
+#define SPLASH_STATUS_WIDTH_DEFAULT      400
 #define SPLASH_STATUS_TEXT_ALIGN_DEFAULT LV_TEXT_ALIGN_LEFT
 #if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
 /* Keep the setup SSID/passphrase and all five status lines on the 480px screen. */
-#define SPLASH_BETTA_EMBLEM_W 160
-#define SPLASH_BETTA_EMBLEM_H 148
-#define SPLASH_BETTA_EMBLEM_TOP 30
-#define SPLASH_BETTA_IMAGE_SCALE (160 * LV_SCALE_NONE / 370)
-#define SPLASH_HOUSE_EMBLEM_W 160
-#define SPLASH_HOUSE_EMBLEM_H 160
-#define SPLASH_HOUSE_EMBLEM_TOP 30
-#define SPLASH_HOUSE_IMAGE_SCALE (160 * LV_SCALE_NONE / 220)
-#define SPLASH_FALLBACK_EMBLEM_W 320
-#define SPLASH_FALLBACK_EMBLEM_H 160
-#define SPLASH_FALLBACK_EMBLEM_TOP 30
+#  define SPLASH_BETTA_EMBLEM_W      160
+#  define SPLASH_BETTA_EMBLEM_H      148
+#  define SPLASH_BETTA_EMBLEM_TOP    30
+#  define SPLASH_BETTA_IMAGE_SCALE   (160 * LV_SCALE_NONE / 370)
+#  define SPLASH_HOUSE_EMBLEM_W      160
+#  define SPLASH_HOUSE_EMBLEM_H      160
+#  define SPLASH_HOUSE_EMBLEM_TOP    30
+#  define SPLASH_HOUSE_IMAGE_SCALE   (160 * LV_SCALE_NONE / 220)
+#  define SPLASH_FALLBACK_EMBLEM_W   320
+#  define SPLASH_FALLBACK_EMBLEM_H   160
+#  define SPLASH_FALLBACK_EMBLEM_TOP 30
 #else
-#define SPLASH_BETTA_EMBLEM_W 370
-#define SPLASH_BETTA_EMBLEM_H 340
-#define SPLASH_BETTA_EMBLEM_TOP 66
-#define SPLASH_BETTA_IMAGE_SCALE LV_SCALE_NONE
-#define SPLASH_HOUSE_EMBLEM_W 220
-#define SPLASH_HOUSE_EMBLEM_H 220
-#define SPLASH_HOUSE_EMBLEM_TOP 110
-#define SPLASH_HOUSE_IMAGE_SCALE LV_SCALE_NONE
-#define SPLASH_FALLBACK_EMBLEM_W 360
-#define SPLASH_FALLBACK_EMBLEM_H 220
-#define SPLASH_FALLBACK_EMBLEM_TOP 100
+#  define SPLASH_BETTA_EMBLEM_W      370
+#  define SPLASH_BETTA_EMBLEM_H      340
+#  define SPLASH_BETTA_EMBLEM_TOP    66
+#  define SPLASH_BETTA_IMAGE_SCALE   LV_SCALE_NONE
+#  define SPLASH_HOUSE_EMBLEM_W      220
+#  define SPLASH_HOUSE_EMBLEM_H      220
+#  define SPLASH_HOUSE_EMBLEM_TOP    110
+#  define SPLASH_HOUSE_IMAGE_SCALE   LV_SCALE_NONE
+#  define SPLASH_FALLBACK_EMBLEM_W   360
+#  define SPLASH_FALLBACK_EMBLEM_H   220
+#  define SPLASH_FALLBACK_EMBLEM_TOP 100
 #endif
-#define SPLASH_PROGRESS_W 340
-#define SPLASH_PROGRESS_H 10
+#define SPLASH_PROGRESS_W   340
+#define SPLASH_PROGRESS_H   10
 #define SPLASH_PROGRESS_GAP 24
-#define SPLASH_TITLE_GAP 18
-#define SPLASH_STATUS_GAP 14
-#define SPLASH_TITLE_W (APP_SCREEN_WIDTH < 672 ? APP_SCREEN_WIDTH - 32 : 640)
+#define SPLASH_TITLE_GAP    18
+#define SPLASH_STATUS_GAP   14
+#define SPLASH_TITLE_W      (APP_SCREEN_WIDTH < 672 ? APP_SCREEN_WIDTH - 32 : 640)
 
-typedef struct {
+typedef struct
+{
     lv_obj_t *root;
     lv_obj_t *emblem;
     lv_obj_t *progress;
@@ -105,19 +109,32 @@ static boot_splash_state_t s_splash = {0};
 static atomic_bool s_hide_requested;
 static atomic_bool s_setup_mode;
 
-void ui_boot_splash_set_setup(void) { atomic_store(&s_setup_mode, true); }
+void ui_boot_splash_set_setup(void)
+{
+    atomic_store(&s_setup_mode, true);
+}
+
 static bool s_manual_progress;
 
-/* Called only while LVGL is locked, including from its timer callback. */
+/** @brief Delete the overlay and timer together, and clear the pending dismissal.
+ * @pre The caller owns the display, including when invoked from an LVGL timer.
+ */
 static void splash_hide_locked(void)
 {
-    if (s_splash.timer != NULL) lv_timer_del(s_splash.timer);
-    if (s_splash.root != NULL) lv_obj_del(s_splash.root);
+    if (s_splash.timer != NULL)
+    {
+        lv_timer_del(s_splash.timer);
+    }
+    if (s_splash.root != NULL)
+    {
+        lv_obj_del(s_splash.root);
+    }
     memset(&s_splash, 0, sizeof(s_splash));
     atomic_store(&s_hide_requested, false);
     lv_obj_invalidate(lv_scr_act());
     ESP_LOGI(TAG_UI, "Boot splash hidden");
 }
+
 static const int64_t BOOT_SPLASH_MIN_SHOW_MS = 1200;
 static int16_t s_status_x_offset = SPLASH_STATUS_X_OFFSET_DEFAULT;
 static lv_coord_t s_status_width = SPLASH_STATUS_WIDTH_DEFAULT;
@@ -150,7 +167,8 @@ static const lv_font_t *splash_fallback_font(void)
 static const char *splash_app_version(void)
 {
     const esp_app_desc_t *desc = esp_app_get_description();
-    if (desc == NULL || desc->version[0] == '\0') {
+    if (desc == NULL || desc->version[0] == '\0')
+    {
         return "unknown";
     }
     return desc->version;
@@ -173,31 +191,37 @@ static bool splash_hide_pending_locked(void)
 
 static bool splash_hide_if_due_locked(void)
 {
-    if (!splash_hide_pending_locked() || splash_remaining_ms_locked() > 0) return false;
+    if (!splash_hide_pending_locked() || splash_remaining_ms_locked() > 0)
+    {
+        return false;
+    }
     splash_hide_locked();
     return true;
 }
 
 static void splash_render_status_lines(void)
 {
-    if (s_splash.status == NULL) {
+    if (s_splash.status == NULL)
+    {
         return;
     }
 
     char text[(SPLASH_STATUS_MAX_LINES * SPLASH_STATUS_LINE_LEN) + SPLASH_STATUS_MAX_LINES] = {0};
     size_t offset = 0;
-    for (uint8_t i = 0; i < s_splash.status_line_count; ++i) {
-        int written = snprintf(
-            text + offset,
-            sizeof(text) - offset,
-            "%s%s",
-            s_splash.status_lines[i],
-            (i + 1U < s_splash.status_line_count) ? "\n" : "");
-        if (written <= 0) {
+    for (uint8_t i = 0; i < s_splash.status_line_count; ++i)
+    {
+        int written = snprintf(text + offset,
+                               sizeof(text) - offset,
+                               "%s%s",
+                               s_splash.status_lines[i],
+                               (i + 1U < s_splash.status_line_count) ? "\n" : "");
+        if (written <= 0)
+        {
             break;
         }
-        size_t w = (size_t)written;
-        if (w >= (sizeof(text) - offset)) {
+        size_t w = (size_t) written;
+        if (w >= (sizeof(text) - offset))
+        {
             offset = sizeof(text) - 1U;
             break;
         }
@@ -207,36 +231,37 @@ static void splash_render_status_lines(void)
     lv_label_set_text(s_splash.status, text);
     lv_obj_set_width(s_splash.status, s_status_width);
     lv_obj_set_style_text_align(s_splash.status, s_status_text_align, LV_PART_MAIN);
-    if (s_splash.title != NULL) {
+    if (s_splash.title != NULL)
+    {
         lv_obj_align_to(s_splash.status, s_splash.title, LV_ALIGN_OUT_BOTTOM_MID, s_status_x_offset, SPLASH_STATUS_GAP);
     }
 }
 
 static void splash_add_status_line(const char *status_text)
 {
-    if (status_text == NULL || status_text[0] == '\0') {
+    if (status_text == NULL || status_text[0] == '\0')
+    {
         return;
     }
 
-    if (s_splash.status_line_count < SPLASH_STATUS_MAX_LINES) {
-        snprintf(
-            s_splash.status_lines[s_splash.status_line_count],
-            sizeof(s_splash.status_lines[s_splash.status_line_count]),
-            "%s",
-            status_text);
+    if (s_splash.status_line_count < SPLASH_STATUS_MAX_LINES)
+    {
+        snprintf(s_splash.status_lines[s_splash.status_line_count],
+                 sizeof(s_splash.status_lines[s_splash.status_line_count]),
+                 "%s",
+                 status_text);
         s_splash.status_line_count++;
-    } else {
-        for (uint8_t i = 0; i + 1U < SPLASH_STATUS_MAX_LINES; ++i) {
-            memmove(
-                s_splash.status_lines[i],
-                s_splash.status_lines[i + 1U],
-                sizeof(s_splash.status_lines[i]));
+    }
+    else
+    {
+        for (uint8_t i = 0; i + 1U < SPLASH_STATUS_MAX_LINES; ++i)
+        {
+            memmove(s_splash.status_lines[i], s_splash.status_lines[i + 1U], sizeof(s_splash.status_lines[i]));
         }
-        snprintf(
-            s_splash.status_lines[SPLASH_STATUS_MAX_LINES - 1U],
-            sizeof(s_splash.status_lines[SPLASH_STATUS_MAX_LINES - 1U]),
-            "%s",
-            status_text);
+        snprintf(s_splash.status_lines[SPLASH_STATUS_MAX_LINES - 1U],
+                 sizeof(s_splash.status_lines[SPLASH_STATUS_MAX_LINES - 1U]),
+                 "%s",
+                 status_text);
     }
 
     splash_render_status_lines();
@@ -244,37 +269,46 @@ static void splash_add_status_line(const char *status_text)
 
 static void splash_set_progress_value(uint8_t value)
 {
-    if (s_splash.progress == NULL) {
+    if (s_splash.progress == NULL)
+    {
         return;
     }
     s_splash.progress_value = value;
-    lv_bar_set_value(s_splash.progress, (int)value, LV_ANIM_OFF);
+    lv_bar_set_value(s_splash.progress, (int) value, LV_ANIM_OFF);
 }
 
 static void splash_step_progress(void)
 {
-    if (s_splash.progress == NULL) {
+    if (s_splash.progress == NULL)
+    {
         return;
     }
 
-    int value = (int)s_splash.progress_value + SPLASH_PROGRESS_STEP;
-    if (value >= 100) {
+    int value = (int) s_splash.progress_value + SPLASH_PROGRESS_STEP;
+    if (value >= 100)
+    {
         value = 0;
     }
 
-    splash_set_progress_value((uint8_t)value);
+    splash_set_progress_value((uint8_t) value);
 }
 
 static void splash_timer_cb(lv_timer_t *timer)
 {
-    (void)timer;
-    if (splash_hide_if_due_locked()) {
+    (void) timer;
+    if (splash_hide_if_due_locked())
+    {
         display_note_activity();
         return;
     }
-    if (!s_manual_progress) splash_step_progress();
+    if (!s_manual_progress)
+    {
+        splash_step_progress();
+    }
     if (atomic_load(&s_setup_mode))
-        (void)ui_license_warning_attach(s_splash.root, NULL, APP_CONTENT_BOX_Y);
+    {
+        (void) ui_license_warning_attach(s_splash.root, NULL, APP_CONTENT_BOX_Y);
+    }
 }
 
 static lv_obj_t *splash_create_emblem(lv_obj_t *parent)
@@ -316,31 +350,36 @@ static lv_obj_t *splash_create_emblem(lv_obj_t *parent)
 
 esp_err_t ui_boot_splash_show(const char *initial_status)
 {
-    if (!display_is_ready()) {
+    if (!display_is_ready())
+    {
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (!display_lock(200)) {
+    if (!display_lock(200))
+    {
         return ESP_ERR_TIMEOUT;
     }
 
     /* An explicit show supersedes a pending dismissal, including when reusing the overlay. */
     atomic_store(&s_hide_requested, false);
-    if (s_splash.root != NULL) {
+    if (s_splash.root != NULL)
+    {
         display_unlock();
         return ESP_OK;
     }
 
     /* Install the timer before showing an overlay that only this timer can dismiss. */
     s_splash.timer = lv_timer_create(splash_timer_cb, 280, NULL);
-    if (s_splash.timer == NULL) {
+    if (s_splash.timer == NULL)
+    {
         display_unlock();
         return ESP_ERR_NO_MEM;
     }
 
     lv_obj_t *top_layer = lv_layer_top();
     s_splash.root = lv_obj_create(top_layer);
-    if (s_splash.root == NULL) {
+    if (s_splash.root == NULL)
+    {
         lv_timer_delete(s_splash.timer);
         s_splash.timer = NULL;
         display_unlock();
@@ -411,27 +450,41 @@ esp_err_t ui_boot_splash_show(const char *initial_status)
 
 static bool splash_lock_visible(void)
 {
-    if (!display_is_ready() || !display_lock(50)) return false;
-    if (s_splash.root != NULL) return true;
+    if (!display_is_ready() || !display_lock(50))
+    {
+        return false;
+    }
+    if (s_splash.root != NULL)
+    {
+        return true;
+    }
     display_unlock();
     return false;
 }
 
 void ui_boot_splash_set_status(const char *status_text)
 {
-    if (status_text == NULL || status_text[0] == '\0' || !splash_lock_visible()) return;
+    if (status_text == NULL || status_text[0] == '\0' || !splash_lock_visible())
+    {
+        return;
+    }
     splash_add_status_line(status_text);
     display_unlock();
 }
 
 void ui_boot_splash_set_title(const char *title_text)
 {
-    if (title_text == NULL || title_text[0] == '\0' || !splash_lock_visible()) return;
+    if (title_text == NULL || title_text[0] == '\0' || !splash_lock_visible())
+    {
+        return;
+    }
     lv_label_set_text(s_splash.title, title_text);
-    if (s_splash.progress != NULL) {
+    if (s_splash.progress != NULL)
+    {
         lv_obj_align_to(s_splash.title, s_splash.progress, LV_ALIGN_OUT_BOTTOM_MID, 0, SPLASH_TITLE_GAP);
     }
-    if (s_splash.status != NULL) {
+    if (s_splash.status != NULL)
+    {
         lv_obj_align_to(s_splash.status, s_splash.title, LV_ALIGN_OUT_BOTTOM_MID, s_status_x_offset, SPLASH_STATUS_GAP);
     }
     display_unlock();
@@ -439,7 +492,10 @@ void ui_boot_splash_set_title(const char *title_text)
 
 void ui_boot_splash_clear_status(void)
 {
-    if (!splash_lock_visible()) return;
+    if (!splash_lock_visible())
+    {
+        return;
+    }
     s_splash.status_line_count = 0;
     memset(s_splash.status_lines, 0, sizeof(s_splash.status_lines));
     splash_render_status_lines();
@@ -448,11 +504,15 @@ void ui_boot_splash_clear_status(void)
 
 void ui_boot_splash_set_progress(uint8_t progress_percent)
 {
-    if (!splash_lock_visible()) return;
+    if (!splash_lock_visible())
+    {
+        return;
+    }
 
     /* Keep the timer alive to service a deferred hide even in manual mode. */
     s_manual_progress = true;
-    if (progress_percent > 100U) {
+    if (progress_percent > 100U)
+    {
         progress_percent = 100U;
     }
     splash_set_progress_value(progress_percent);
@@ -461,7 +521,10 @@ void ui_boot_splash_set_progress(uint8_t progress_percent)
 
 void ui_boot_splash_set_status_x_offset(int16_t x_offset)
 {
-    if (!splash_lock_visible()) return;
+    if (!splash_lock_visible())
+    {
+        return;
+    }
     s_status_x_offset = x_offset;
     splash_render_status_lines();
     display_unlock();
@@ -469,10 +532,14 @@ void ui_boot_splash_set_status_x_offset(int16_t x_offset)
 
 void ui_boot_splash_set_status_layout(bool centered, uint16_t width, int16_t x_offset)
 {
-    if (!splash_lock_visible()) return;
+    if (!splash_lock_visible())
+    {
+        return;
+    }
 
-    if (width >= 120U && width <= (uint16_t)APP_VIEW_WIDTH) {
-        s_status_width = (lv_coord_t)width;
+    if (width >= 120U && width <= (uint16_t) APP_VIEW_WIDTH)
+    {
+        s_status_width = (lv_coord_t) width;
     }
     s_status_text_align = centered ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT;
     s_status_x_offset = x_offset;
@@ -487,28 +554,44 @@ void ui_boot_splash_request_hide(void)
 
 static bool splash_lock_for_hide(void)
 {
-    if (display_lock(2000)) return true;
+    if (display_lock(2000))
+    {
+        return true;
+    }
     ESP_LOGW(TAG_UI, "Boot splash hide deferred until LVGL rendering completes");
     return false;
 }
 
 void ui_boot_splash_hide(void)
 {
-    if (!display_is_ready()) return;
+    if (!display_is_ready())
+    {
+        return;
+    }
 
     ui_boot_splash_request_hide();
-    if (!splash_lock_for_hide()) return;
+    if (!splash_lock_for_hide())
+    {
+        return;
+    }
 
     const int64_t remaining = splash_hide_pending_locked() ? splash_remaining_ms_locked() : 0;
-    if (remaining > 0) {
+    if (remaining > 0)
+    {
         /* LVGL owns the timer and must keep rendering during the minimum show time. */
         display_unlock();
-        vTaskDelay(pdMS_TO_TICKS((uint32_t)remaining) + 1);
-        if (!splash_lock_for_hide()) return;
+        vTaskDelay(pdMS_TO_TICKS((uint32_t) remaining) + 1);
+        if (!splash_lock_for_hide())
+        {
+            return;
+        }
     }
 
     /* The timer may have closed it, or an explicit show may have cancelled the request. */
     const bool hidden = splash_hide_if_due_locked();
     display_unlock();
-    if (hidden) display_note_activity();
+    if (hidden)
+    {
+        display_note_activity();
+    }
 }

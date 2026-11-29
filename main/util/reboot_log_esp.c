@@ -21,15 +21,19 @@
 
 #define REBOOT_LOG_NVS_NAMESPACE "reboot_log"
 #define REBOOT_LOG_NVS_KEY       "ring"
-#define REBOOT_LOG_REFRESH_US    (5ULL * 1000000ULL)
-#define REBOOT_LOG_VALID_EPOCH   1767225600 /* 2026-01-01: earlier means the clock was not set yet */
+/** @brief Interval in microseconds between RTC-only breadcrumb refreshes. */
+#define REBOOT_LOG_REFRESH_US (5ULL * 1000000ULL)
+/** @brief Treat wall time before 2026-01-01 as unset. */
+#define REBOOT_LOG_VALID_EPOCH 1767225600
 
 /* the values reboot_log.c copies */
 _Static_assert(ESP_RST_POWERON == 1 && ESP_RST_SW == 3 && ESP_RST_PANIC == 4 && ESP_RST_INT_WDT == 5 && ESP_RST_TASK_WDT == 6 &&
                    ESP_RST_WDT == 7 && ESP_RST_BROWNOUT == 9,
                "esp_reset_reason_t changed: update util/reboot_log.c");
 
+/** @brief Retained current-run evidence; refreshes do not write NVS. */
 static RTC_NOINIT_ATTR reboot_crumb_t s_crumb;
+/** @brief Ring loaded and appended during initialization, then used for read-only reporting. */
 static reboot_ring_t s_ring;
 static char s_last_label[40];
 static reboot_cause_t s_last_cause = REBOOT_CAUSE_NONE;
@@ -47,6 +51,7 @@ static void crumb_refresh(void *arg)
     reboot_crumb_seal(&s_crumb);
 }
 
+/** @brief Load a complete persistent ring, starting fresh if the record is unavailable or invalid. */
 static void ring_load(void)
 {
     nvs_handle_t handle;
@@ -63,6 +68,7 @@ static void ring_load(void)
     reboot_ring_init_if_invalid(&s_ring);
 }
 
+/** @brief Attempt a single boot-time commit without making startup depend on log persistence. */
 static void ring_save(void)
 {
     nvs_handle_t handle;

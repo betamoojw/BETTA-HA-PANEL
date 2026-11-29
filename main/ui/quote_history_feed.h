@@ -9,6 +9,9 @@
  * statistics means for longer periods (also when Easy Stock's endpoint is missing). An answer goes to every slot that
  * shows the same quote and period. Everything runs on the LVGL task.
  */
+/** @file
+ * @brief Coordinate historical price requests for registered stock charts and the detail popup.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -18,20 +21,25 @@
 #include "ha/ha_quote.h"
 #include "ha/ha_quote_series.h"
 
-typedef enum {
+typedef enum
+{
     QUOTE_FEED_LOADING = 0,
-    QUOTE_FEED_READY,        /* series is valid */
-    QUOTE_FEED_EMPTY,        /* the source answered without data for the period */
-    QUOTE_FEED_FAILED,       /* no answer or an error; the feed asks again */
+    QUOTE_FEED_READY,  /* series is valid */
+    QUOTE_FEED_EMPTY,  /* the source answered without data for the period */
+    QUOTE_FEED_FAILED, /* no answer or an error; the feed asks again */
 } quote_feed_status_t;
 
-/* The series is only valid during the call. */
+/** @brief Deliver a status and borrowed series that is valid only during the callback. */
 typedef void (*quote_history_feed_cb_t)(void *user, quote_feed_status_t status, const ha_quote_series_t *series);
 
-/* `obj` decides visibility; priority slots (a detail popup) are fetched first. NULL when all slots are taken. */
+/** @brief Register a visible chart or a priority detail view with the fetch scheduler.
+ * @return An opaque handle, or NULL when the slot cannot be registered.
+ */
 void *quote_history_feed_register(lv_obj_t *obj, bool priority, quote_history_feed_cb_t cb, void *user);
-/* What the slot shows. A change is fetched as soon as possible; the same quote and period keep the slot's answer.
- * price_hint is the current price (only the simulator's synthetic history uses it). */
-void quote_history_feed_set(void *handle, const char *entity_id, ha_quote_provider_t provider, const char *symbol,
-                            ha_quote_period_t period, double price_hint);
+/** @brief Set the quote and period without refetching an unchanged selection unnecessarily.
+ * @note Only the simulator's synthetic history uses price_hint.
+ */
+void quote_history_feed_set(void *handle, const char *entity_id, ha_quote_provider_t provider, const char *symbol, ha_quote_period_t period,
+                            double price_hint);
+/** @brief Release the slot before destroying its card or callback context. */
 void quote_history_feed_unregister(void *handle);

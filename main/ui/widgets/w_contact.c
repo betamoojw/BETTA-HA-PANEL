@@ -5,6 +5,9 @@
  * ajar), the name and the state in words. Doors read "Opened", windows and
  * other contacts read "Open".
  */
+/** @file
+ * @brief Represent a door or window contact with a shape and a device-appropriate state label.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdbool.h>
@@ -22,10 +25,11 @@
 #include "ui/ui_history_popup.h"
 
 /* Theme colors: open uses the warm "on" accent, closed the "ok" green. */
-#define CONTACT_OPEN_COLOR APP_UI_COLOR_LIGHT_ICON_ON
+#define CONTACT_OPEN_COLOR   APP_UI_COLOR_LIGHT_ICON_ON
 #define CONTACT_CLOSED_COLOR APP_UI_COLOR_OK
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     char name[APP_MAX_ENTITY_ID_LEN]; /* the full name (or entity id) for the history popup; the tile label may end in dots */
     lv_obj_t *card;
@@ -37,7 +41,7 @@ typedef struct {
     lv_obj_t *title;
     lv_obj_t *state;
     bool open;
-    bool door;   /* door wording and pictogram */
+    bool door; /* door wording and pictogram */
     bool unavailable;
     bool history_popup;
 } w_contact_ctx_t;
@@ -61,9 +65,18 @@ static void contact_layout(w_contact_ctx_t *ctx)
     const lv_coord_t w = lv_obj_get_width(ctx->card);
     const lv_coord_t h = lv_obj_get_height(ctx->card);
     lv_coord_t side = h - 24;
-    if (side > 56) side = 56;
-    if (side > w / 5) side = w / 5; /* a narrow tile keeps its width for the state word ("Geschlossen") */
-    if (side < 28) side = 28;
+    if (side > 56)
+    {
+        side = 56;
+    }
+    if (side > w / 5)
+    {
+        side = w / 5; /* a narrow tile keeps its width for the state word ("Geschlossen") */
+    }
+    if (side < 28)
+    {
+        side = 28;
+    }
     const lv_coord_t fw = ctx->door ? (side * 62) / 100 : (side * 85) / 100;
     const lv_coord_t fh = side;
     const lv_coord_t pad = 14;
@@ -85,21 +98,26 @@ static void contact_layout(w_contact_ctx_t *ctx)
     lv_obj_set_pos(ctx->handle, bw + leaf_w - 8, bw + ih / 2);
 
     const bool cross = !ctx->door && !ctx->open;
-    if (cross) {
+    if (cross)
+    {
         lv_obj_set_hidden(ctx->bar_h, false);
         lv_obj_set_hidden(ctx->bar_v, false);
         lv_obj_set_size(ctx->bar_h, iw, 2);
         lv_obj_set_pos(ctx->bar_h, bw, bw + ih / 2 - 1);
         lv_obj_set_size(ctx->bar_v, 2, ih);
         lv_obj_set_pos(ctx->bar_v, bw + iw / 2 - 1, bw);
-    } else {
+    }
+    else
+    {
         lv_obj_set_hidden(ctx->bar_h, true);
         lv_obj_set_hidden(ctx->bar_v, true);
     }
-    if (!ctx->door) {
+    if (!ctx->door)
+    {
         lv_obj_set_hidden(ctx->handle, true);
     }
-    if (ctx->door) {
+    if (ctx->door)
+    {
         lv_obj_set_hidden(ctx->handle, false);
     }
 
@@ -107,12 +125,14 @@ static void contact_layout(w_contact_ctx_t *ctx)
      * board's smallest text before it ends in dots: "Geschlossen" did not fit a 180 px tile. */
     const lv_coord_t text_x = fx + fw + 12;
     lv_coord_t text_w = w - text_x - pad;
-    if (text_w < 40) text_w = 40;
+    if (text_w < 40)
+    {
+        text_w = 40;
+    }
     const lv_coord_t title_h = ui_widget_name_height(ctx->title, ui_font_role(UI_TEXT_META));
     const lv_coord_t state_h = lv_font_get_line_height(ui_font_role(UI_TEXT_META));
     ui_text_record(ctx->state, UI_TEXT_META, true);
-    lv_obj_set_style_text_font(ctx->state, ui_text_fit(contact_state_text(ctx), ui_font_role(UI_TEXT_META), text_w, state_h),
-                               LV_PART_MAIN);
+    lv_obj_set_style_text_font(ctx->state, ui_text_fit(contact_state_text(ctx), ui_font_role(UI_TEXT_META), text_w, state_h), LV_PART_MAIN);
     const lv_coord_t top = (h - (title_h + ui_widget_name_gap(ctx->title, 2) + state_h)) / 2;
     lv_obj_set_size(ctx->title, text_w, title_h);
     lv_obj_set_size(ctx->state, text_w, state_h);
@@ -122,10 +142,12 @@ static void contact_layout(w_contact_ctx_t *ctx)
 
 static const char *contact_state_text(const w_contact_ctx_t *ctx)
 {
-    if (ctx->unavailable) {
+    if (ctx->unavailable)
+    {
         return ui_i18n_get("common.unavailable", "unavailable");
     }
-    if (ctx->open) {
+    if (ctx->open)
+    {
         return ctx->door ? ui_i18n_get("contact.opened", "Opened") : ui_i18n_get("contact.open", "Open");
     }
     return ui_i18n_get("contact.closed", "Closed");
@@ -133,8 +155,8 @@ static const char *contact_state_text(const w_contact_ctx_t *ctx)
 
 static void contact_render(w_contact_ctx_t *ctx)
 {
-    const lv_color_t accent = lv_color_hex(ctx->unavailable ? APP_UI_COLOR_TEXT_MUTED
-                                           : (ctx->open ? CONTACT_OPEN_COLOR : CONTACT_CLOSED_COLOR));
+    const lv_color_t accent =
+        lv_color_hex(ctx->unavailable ? APP_UI_COLOR_TEXT_MUTED : (ctx->open ? CONTACT_OPEN_COLOR : CONTACT_CLOSED_COLOR));
     lv_obj_set_style_border_color(ctx->frame, accent, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(ctx->frame, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_bg_color(ctx->leaf, lv_color_mix(accent, lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), ctx->open ? 150 : 110), LV_PART_MAIN);
@@ -144,31 +166,38 @@ static void contact_render(w_contact_ctx_t *ctx)
     lv_obj_set_style_text_color(ctx->state, accent, LV_PART_MAIN);
     lv_label_set_text(ctx->state, contact_state_text(ctx));
     lv_obj_set_style_border_color(ctx->card,
-        ctx->open && !ctx->unavailable ? lv_color_mix(accent, lv_color_hex(APP_UI_COLOR_CARD_BORDER), 110)
-                                       : lv_color_hex(APP_UI_COLOR_CARD_BORDER), LV_PART_MAIN);
+                                  ctx->open && !ctx->unavailable ? lv_color_mix(accent, lv_color_hex(APP_UI_COLOR_CARD_BORDER), 110)
+                                                                 : lv_color_hex(APP_UI_COLOR_CARD_BORDER),
+                                  LV_PART_MAIN);
     contact_layout(ctx);
 }
 
 static void contact_event_cb(lv_event_t *event)
 {
-    w_contact_ctx_t *ctx = (w_contact_ctx_t *)lv_event_get_user_data(event);
-    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
+    w_contact_ctx_t *ctx = (w_contact_ctx_t *) lv_event_get_user_data(event);
+    if (lv_event_get_code(event) == LV_EVENT_DELETE)
+    {
         free(ctx);
-    } else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED && ctx != NULL) {
+    }
+    else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED && ctx != NULL)
+    {
         contact_layout(ctx);
-    } else if (lv_event_get_code(event) == LV_EVENT_CLICKED && ctx != NULL && ctx->history_popup) {
-        ui_history_popup_open(ctx->entity_id, ctx->name,
-                              contact_state_text(ctx), false, ctx->door ? "door" : "window");
+    }
+    else if (lv_event_get_code(event) == LV_EVENT_CLICKED && ctx != NULL && ctx->history_popup)
+    {
+        ui_history_popup_open(ctx->entity_id, ctx->name, contact_state_text(ctx), false, ctx->door ? "door" : "window");
     }
 }
 
 esp_err_t w_contact_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
     w_contact_ctx_t *ctx = ui_calloc_prefer_psram(1, sizeof(*ctx));
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
     snprintf(ctx->entity_id, sizeof(ctx->entity_id), "%s", def->entity_id);
@@ -211,31 +240,40 @@ esp_err_t w_contact_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widg
 
     lv_obj_add_event_cb(card, contact_event_cb, LV_EVENT_DELETE, ctx);
     lv_obj_add_event_cb(card, contact_event_cb, LV_EVENT_SIZE_CHANGED, ctx);
-    if (ctx->history_popup) lv_obj_add_event_cb(card, contact_event_cb, LV_EVENT_CLICKED, ctx);
+    if (ctx->history_popup)
+    {
+        lv_obj_add_event_cb(card, contact_event_cb, LV_EVENT_CLICKED, ctx);
+    }
     contact_render(ctx);
     return ESP_OK;
 }
 
 void w_contact_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) {
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
         return;
     }
-    w_contact_ctx_t *ctx = (w_contact_ctx_t *)instance->ctx;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    w_contact_ctx_t *ctx = (w_contact_ctx_t *) instance->ctx;
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
         return;
     }
     ctx->unavailable = strcmp(state->state, "unavailable") == 0 || strcmp(state->state, "unknown") == 0;
     ctx->open = strcmp(state->state, "on") == 0 || strcmp(state->state, "open") == 0;
     cJSON *attrs = state->attributes_json[0] != '\0' ? cJSON_Parse(state->attributes_json) : NULL;
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         cJSON *dc = cJSON_GetObjectItemCaseSensitive(attrs, "device_class");
-        if (cJSON_IsString(dc) && dc->valuestring != NULL) {
+        if (cJSON_IsString(dc) && dc->valuestring != NULL)
+        {
             ctx->door = strcmp(dc->valuestring, "door") == 0 || strcmp(dc->valuestring, "garage_door") == 0;
         }
         cJSON_Delete(attrs);
     }
-    if (ctx->door == false && (strstr(ctx->entity_id, "door") != NULL || strstr(ctx->entity_id, "tuer") != NULL) && strstr(ctx->entity_id, "window") == NULL) {
+    if (ctx->door == false && (strstr(ctx->entity_id, "door") != NULL || strstr(ctx->entity_id, "tuer") != NULL) &&
+        strstr(ctx->entity_id, "window") == NULL)
+    {
         ctx->door = true; /* no device class: guess from the name (tuer/door) */
     }
     contact_render(ctx);
@@ -243,10 +281,11 @@ void w_contact_apply_state(ui_widget_instance_t *instance, const ha_state_t *sta
 
 void w_contact_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_contact_ctx_t *ctx = (w_contact_ctx_t *)instance->ctx;
+    w_contact_ctx_t *ctx = (w_contact_ctx_t *) instance->ctx;
     ctx->unavailable = true;
     contact_render(ctx);
 }

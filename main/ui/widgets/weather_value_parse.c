@@ -4,6 +4,9 @@
  *
  * Stateless attribute parsing for the weather widget.
  */
+/** @file
+ * @brief Parse weather attribute values from typed JSON or raw text without retaining the input.
+ */
 #include "ui/widgets/weather_value_parse.h"
 
 #include <ctype.h>
@@ -13,18 +16,22 @@
 
 bool weather_parse_float_token(const char *text, float *out)
 {
-    if (text == NULL || out == NULL) {
+    if (text == NULL || out == NULL)
+    {
         return false;
     }
-    while (*text != '\0' && isspace((unsigned char)*text)) {
+    while (*text != '\0' && isspace((unsigned char) *text))
+    {
         text++;
     }
-    if (*text == '\0') {
+    if (*text == '\0')
+    {
         return false;
     }
     char *end = NULL;
     float value = strtof(text, &end);
-    if (end == text) {
+    if (end == text)
+    {
         return false;
     }
     *out = value;
@@ -33,34 +40,41 @@ bool weather_parse_float_token(const char *text, float *out)
 
 bool weather_parse_int_token(const char *text, int *out)
 {
-    if (text == NULL || out == NULL) {
+    if (text == NULL || out == NULL)
+    {
         return false;
     }
-    while (*text != '\0' && isspace((unsigned char)*text)) {
+    while (*text != '\0' && isspace((unsigned char) *text))
+    {
         text++;
     }
-    if (*text == '\0') {
+    if (*text == '\0')
+    {
         return false;
     }
     char *end = NULL;
     long value = strtol(text, &end, 10);
-    if (end == text) {
+    if (end == text)
+    {
         return false;
     }
-    *out = (int)value;
+    *out = (int) value;
     return true;
 }
 
 bool weather_json_item_to_float(cJSON *item, float *out)
 {
-    if (item == NULL || out == NULL) {
+    if (item == NULL || out == NULL)
+    {
         return false;
     }
-    if (cJSON_IsNumber(item)) {
-        *out = (float)item->valuedouble;
+    if (cJSON_IsNumber(item))
+    {
+        *out = (float) item->valuedouble;
         return true;
     }
-    if (cJSON_IsString(item) && item->valuestring != NULL) {
+    if (cJSON_IsString(item) && item->valuestring != NULL)
+    {
         return weather_parse_float_token(item->valuestring, out);
     }
     return false;
@@ -68,14 +82,17 @@ bool weather_json_item_to_float(cJSON *item, float *out)
 
 bool weather_json_item_to_int(cJSON *item, int *out)
 {
-    if (item == NULL || out == NULL) {
+    if (item == NULL || out == NULL)
+    {
         return false;
     }
-    if (cJSON_IsNumber(item)) {
+    if (cJSON_IsNumber(item))
+    {
         *out = item->valueint;
         return true;
     }
-    if (cJSON_IsString(item) && item->valuestring != NULL) {
+    if (cJSON_IsString(item) && item->valuestring != NULL)
+    {
         return weather_parse_int_token(item->valuestring, out);
     }
     return false;
@@ -83,7 +100,8 @@ bool weather_json_item_to_int(cJSON *item, int *out)
 
 static const char *weather_find_json_key(const char *json, const char *key)
 {
-    if (json == NULL || key == NULL || key[0] == '\0') {
+    if (json == NULL || key == NULL || key[0] == '\0')
+    {
         return NULL;
     }
 
@@ -95,20 +113,24 @@ static const char *weather_find_json_key(const char *json, const char *key)
 bool weather_extract_raw_number_attr(const char *json, const char *key, float *out)
 {
     const char *pos = weather_find_json_key(json, key);
-    if (pos == NULL) {
+    if (pos == NULL)
+    {
         return false;
     }
 
     pos = strchr(pos, ':');
-    if (pos == NULL) {
+    if (pos == NULL)
+    {
         return false;
     }
     pos++;
-    while (*pos != '\0' && isspace((unsigned char)*pos)) {
+    while (*pos != '\0' && isspace((unsigned char) *pos))
+    {
         pos++;
     }
 
-    if (*pos == '"') {
+    if (*pos == '"')
+    {
         pos++;
         return weather_parse_float_token(pos, out);
     }
@@ -118,20 +140,24 @@ bool weather_extract_raw_number_attr(const char *json, const char *key, float *o
 bool weather_extract_raw_int_attr(const char *json, const char *key, int *out)
 {
     const char *pos = weather_find_json_key(json, key);
-    if (pos == NULL) {
+    if (pos == NULL)
+    {
         return false;
     }
 
     pos = strchr(pos, ':');
-    if (pos == NULL) {
+    if (pos == NULL)
+    {
         return false;
     }
     pos++;
-    while (*pos != '\0' && isspace((unsigned char)*pos)) {
+    while (*pos != '\0' && isspace((unsigned char) *pos))
+    {
         pos++;
     }
 
-    if (*pos == '"') {
+    if (*pos == '"')
+    {
         pos++;
         return weather_parse_int_token(pos, out);
     }
@@ -141,27 +167,33 @@ bool weather_extract_raw_int_attr(const char *json, const char *key, int *out)
 bool weather_extract_raw_string_attr(const char *json, const char *key, char *out, size_t out_size)
 {
     const char *pos = weather_find_json_key(json, key);
-    if (pos == NULL || out == NULL || out_size == 0) {
+    if (pos == NULL || out == NULL || out_size == 0)
+    {
         return false;
     }
 
     pos = strchr(pos, ':');
-    if (pos == NULL) {
+    if (pos == NULL)
+    {
         return false;
     }
     pos++;
-    while (*pos != '\0' && isspace((unsigned char)*pos)) {
+    while (*pos != '\0' && isspace((unsigned char) *pos))
+    {
         pos++;
     }
 
-    if (*pos != '"') {
+    if (*pos != '"')
+    {
         return false;
     }
     pos++;
 
     size_t written = 0;
-    while (*pos != '\0' && *pos != '"' && written + 1 < out_size) {
-        if (*pos == '\\' && pos[1] != '\0') {
+    while (*pos != '\0' && *pos != '"' && written + 1 < out_size)
+    {
+        if (*pos == '\\' && pos[1] != '\0')
+        {
             pos++;
         }
         out[written++] = *pos++;

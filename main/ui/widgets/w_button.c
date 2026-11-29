@@ -2,6 +2,9 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Render entity actions with optional configured icons, accents, and state feedback.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdbool.h>
@@ -18,7 +21,8 @@
 #include "ui/ui_knx_control.h"
 #include "ui/ui_memory.h"
 
-typedef enum {
+typedef enum
+{
     W_BUTTON_MODE_AUTO = 0,
     W_BUTTON_MODE_PLAY_PAUSE,
     W_BUTTON_MODE_STOP,
@@ -26,7 +30,8 @@ typedef enum {
     W_BUTTON_MODE_PREVIOUS,
 } w_button_mode_t;
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     knx_control_binding_t *knx;
     lv_obj_t *card;
@@ -59,13 +64,16 @@ static bool button_is_hex_digit(char c)
 
 static int button_hex_nibble(char c)
 {
-    if (c >= '0' && c <= '9') {
+    if (c >= '0' && c <= '9')
+    {
         return c - '0';
     }
-    if (c >= 'a' && c <= 'f') {
+    if (c >= 'a' && c <= 'f')
+    {
         return 10 + (c - 'a');
     }
-    if (c >= 'A' && c <= 'F') {
+    if (c >= 'A' && c <= 'F')
+    {
         return 10 + (c - 'A');
     }
     return -1;
@@ -73,22 +81,29 @@ static int button_hex_nibble(char c)
 
 static bool button_parse_hex_color(const char *text, lv_color_t *out)
 {
-    if (text == NULL || out == NULL || text[0] == '\0') {
+    if (text == NULL || out == NULL || text[0] == '\0')
+    {
         return false;
     }
 
     const char *p = text;
-    if (p[0] == '#') {
+    if (p[0] == '#')
+    {
         p++;
-    } else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+    }
+    else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'))
+    {
         p += 2;
     }
 
-    if (strlen(p) != 6) {
+    if (strlen(p) != 6)
+    {
         return false;
     }
-    for (size_t i = 0; i < 6; i++) {
-        if (!button_is_hex_digit(p[i])) {
+    for (size_t i = 0; i < 6; i++)
+    {
+        if (!button_is_hex_digit(p[i]))
+        {
             return false;
         }
     }
@@ -99,19 +114,20 @@ static bool button_parse_hex_color(const char *text, lv_color_t *out)
     int g_lo = button_hex_nibble(p[3]);
     int b_hi = button_hex_nibble(p[4]);
     int b_lo = button_hex_nibble(p[5]);
-    if (r_hi < 0 || r_lo < 0 || g_hi < 0 || g_lo < 0 || b_hi < 0 || b_lo < 0) {
+    if (r_hi < 0 || r_lo < 0 || g_hi < 0 || g_lo < 0 || b_hi < 0 || b_lo < 0)
+    {
         return false;
     }
 
-    uint32_t rgb = (uint32_t)(((r_hi << 4) | r_lo) << 16) | (uint32_t)(((g_hi << 4) | g_lo) << 8) |
-                   (uint32_t)((b_hi << 4) | b_lo);
+    uint32_t rgb = (uint32_t) (((r_hi << 4) | r_lo) << 16) | (uint32_t) (((g_hi << 4) | g_lo) << 8) | (uint32_t) ((b_hi << 4) | b_lo);
     *out = lv_color_hex(rgb);
     return true;
 }
 
 static bool state_is_unavailable(const char *state)
 {
-    if (state == NULL) {
+    if (state == NULL)
+    {
         return false;
     }
     return strcmp(state, "unavailable") == 0 || strcmp(state, "unknown") == 0;
@@ -119,16 +135,17 @@ static bool state_is_unavailable(const char *state)
 
 static bool state_is_on(const char *state)
 {
-    if (state == NULL) {
+    if (state == NULL)
+    {
         return false;
     }
-    return (strcmp(state, "on") == 0) || (strcmp(state, "open") == 0) || (strcmp(state, "playing") == 0) ||
-           (strcmp(state, "home") == 0);
+    return (strcmp(state, "on") == 0) || (strcmp(state, "open") == 0) || (strcmp(state, "playing") == 0) || (strcmp(state, "home") == 0);
 }
 
 static bool button_entity_is_media_player(const char *entity_id)
 {
-    if (entity_id == NULL) {
+    if (entity_id == NULL)
+    {
         return false;
     }
     return strncmp(entity_id, "media_player.", strlen("media_player.")) == 0;
@@ -136,19 +153,24 @@ static bool button_entity_is_media_player(const char *entity_id)
 
 static w_button_mode_t button_mode_from_text(const char *mode_text)
 {
-    if (mode_text == NULL || mode_text[0] == '\0' || strcmp(mode_text, "auto") == 0) {
+    if (mode_text == NULL || mode_text[0] == '\0' || strcmp(mode_text, "auto") == 0)
+    {
         return W_BUTTON_MODE_AUTO;
     }
-    if (strcmp(mode_text, "play_pause") == 0) {
+    if (strcmp(mode_text, "play_pause") == 0)
+    {
         return W_BUTTON_MODE_PLAY_PAUSE;
     }
-    if (strcmp(mode_text, "stop") == 0) {
+    if (strcmp(mode_text, "stop") == 0)
+    {
         return W_BUTTON_MODE_STOP;
     }
-    if (strcmp(mode_text, "next") == 0) {
+    if (strcmp(mode_text, "next") == 0)
+    {
         return W_BUTTON_MODE_NEXT;
     }
-    if (strcmp(mode_text, "previous") == 0) {
+    if (strcmp(mode_text, "previous") == 0)
+    {
         return W_BUTTON_MODE_PREVIOUS;
     }
     return W_BUTTON_MODE_AUTO;
@@ -161,18 +183,19 @@ static bool button_mode_uses_switch(w_button_mode_t mode)
 
 static const char *button_icon_symbol(w_button_mode_t mode, bool is_on)
 {
-    switch (mode) {
-    case W_BUTTON_MODE_PLAY_PAUSE:
-        return is_on ? APP_SYMBOL_PAUSE : APP_SYMBOL_PLAY;
-    case W_BUTTON_MODE_STOP:
-        return APP_SYMBOL_STOP;
-    case W_BUTTON_MODE_NEXT:
-        return APP_SYMBOL_NEXT;
-    case W_BUTTON_MODE_PREVIOUS:
-        return APP_SYMBOL_PREV;
-    case W_BUTTON_MODE_AUTO:
-    default:
-        return "";
+    switch (mode)
+    {
+        case W_BUTTON_MODE_PLAY_PAUSE:
+            return is_on ? APP_SYMBOL_PAUSE : APP_SYMBOL_PLAY;
+        case W_BUTTON_MODE_STOP:
+            return APP_SYMBOL_STOP;
+        case W_BUTTON_MODE_NEXT:
+            return APP_SYMBOL_NEXT;
+        case W_BUTTON_MODE_PREVIOUS:
+            return APP_SYMBOL_PREV;
+        case W_BUTTON_MODE_AUTO:
+        default:
+            return "";
     }
 }
 
@@ -183,22 +206,28 @@ static bool button_label_visible(lv_obj_t *obj)
 
 static const char *button_translate_status_text(const char *status_text)
 {
-    if (status_text == NULL || status_text[0] == '\0') {
+    if (status_text == NULL || status_text[0] == '\0')
+    {
         return ui_i18n_get("common.off", "OFF");
     }
-    if (strcmp(status_text, "ON") == 0 || strcmp(status_text, "on") == 0) {
+    if (strcmp(status_text, "ON") == 0 || strcmp(status_text, "on") == 0)
+    {
         return ui_i18n_get("common.on", "ON");
     }
-    if (strcmp(status_text, "OFF") == 0 || strcmp(status_text, "off") == 0) {
+    if (strcmp(status_text, "OFF") == 0 || strcmp(status_text, "off") == 0)
+    {
         return ui_i18n_get("common.off", "OFF");
     }
-    if (strcmp(status_text, "unavailable") == 0) {
+    if (strcmp(status_text, "unavailable") == 0)
+    {
         return ui_i18n_get("common.unavailable", "unavailable");
     }
-    if (strcmp(status_text, "playing") == 0) {
+    if (strcmp(status_text, "playing") == 0)
+    {
         return ui_i18n_get("common.playing", "playing");
     }
-    if (strcmp(status_text, "paused") == 0) {
+    if (strcmp(status_text, "paused") == 0)
+    {
         return ui_i18n_get("common.paused", "paused");
     }
     return status_text;
@@ -211,10 +240,11 @@ static const lv_font_t *button_pick_icon_font(lv_coord_t available_h)
 
 static bool button_card_is_compact(lv_obj_t *card);
 
-static void button_calc_action_area(lv_obj_t *card, w_button_ctx_t *ctx, lv_coord_t top_gap, lv_coord_t bottom_gap,
-    lv_coord_t min_height, lv_coord_t *out_content_w, lv_coord_t *out_top, lv_coord_t *out_area_h)
+static void button_calc_action_area(lv_obj_t *card, w_button_ctx_t *ctx, lv_coord_t top_gap, lv_coord_t bottom_gap, lv_coord_t min_height,
+                                    lv_coord_t *out_content_w, lv_coord_t *out_top, lv_coord_t *out_area_h)
 {
-    if (card == NULL || ctx == NULL || out_content_w == NULL || out_top == NULL || out_area_h == NULL) {
+    if (card == NULL || ctx == NULL || out_content_w == NULL || out_top == NULL || out_area_h == NULL)
+    {
         return;
     }
 
@@ -222,54 +252,66 @@ static void button_calc_action_area(lv_obj_t *card, w_button_ctx_t *ctx, lv_coor
         lv_obj_get_width(card) - lv_obj_get_style_pad_left(card, LV_PART_MAIN) - lv_obj_get_style_pad_right(card, LV_PART_MAIN);
     lv_coord_t content_h =
         lv_obj_get_height(card) - lv_obj_get_style_pad_top(card, LV_PART_MAIN) - lv_obj_get_style_pad_bottom(card, LV_PART_MAIN);
-    if (content_w < 24) {
+    if (content_w < 24)
+    {
         content_w = 24;
     }
-    if (content_h < 48) {
+    if (content_h < 48)
+    {
         content_h = 48;
     }
 
     /* The title's bottom margin is air on a large tile but a third of a compact one. */
-    if (button_label_visible(ctx->title_label) && button_card_is_compact(card)) {
+    if (button_label_visible(ctx->title_label) && button_card_is_compact(card))
+    {
         lv_obj_align(ctx->title_label, LV_ALIGN_BOTTOM_MID, 0, 0);
         lv_obj_update_layout(ctx->title_label);
     }
 
     lv_coord_t top = top_gap / 2;
-    if (button_label_visible(ctx->state_label)) {
+    if (button_label_visible(ctx->state_label))
+    {
         top = lv_obj_get_y(ctx->state_label) + lv_obj_get_height(ctx->state_label) + top_gap;
     }
 
     lv_coord_t bottom = content_h - (bottom_gap / 2);
-    if (button_label_visible(ctx->title_label)) {
+    if (button_label_visible(ctx->title_label))
+    {
         bottom = lv_obj_get_y(ctx->title_label) - bottom_gap;
     }
     /* Too little room between the state line and the title (a tile near its 100x100 minimum):
      * drop the state line, the control itself shows the state, instead of covering the title. */
-    if (bottom < top + min_height && button_label_visible(ctx->state_label)) {
+    if (bottom < top + min_height && button_label_visible(ctx->state_label))
+    {
         lv_obj_set_hidden(ctx->state_label, true);
         top = top_gap / 2;
     }
 
-    if (top < 0) {
+    if (top < 0)
+    {
         top = 0;
     }
-    if (bottom > content_h) {
+    if (bottom > content_h)
+    {
         bottom = content_h;
     }
-    if (bottom < (top + min_height)) {
+    if (bottom < (top + min_height))
+    {
         bottom = top + min_height;
-        if (bottom > content_h) {
+        if (bottom > content_h)
+        {
             bottom = content_h;
             top = bottom - min_height;
-            if (top < 0) {
+            if (top < 0)
+            {
                 top = 0;
             }
         }
     }
 
     lv_coord_t area_h = bottom - top;
-    if (area_h < 20) {
+    if (area_h < 20)
+    {
         area_h = 20;
     }
 
@@ -280,16 +322,19 @@ static void button_calc_action_area(lv_obj_t *card, w_button_ctx_t *ctx, lv_coor
 
 static bool button_card_is_compact(lv_obj_t *card)
 {
-    if (card == NULL) {
+    if (card == NULL)
+    {
         return false;
     }
 
     lv_coord_t card_w = lv_obj_get_width(card);
     lv_coord_t card_h = lv_obj_get_height(card);
-    if (card_w <= 0) {
+    if (card_w <= 0)
+    {
         card_w = lv_obj_get_style_width(card, LV_PART_MAIN);
     }
-    if (card_h <= 0) {
+    if (card_h <= 0)
+    {
         card_h = lv_obj_get_style_height(card, LV_PART_MAIN);
     }
 
@@ -298,19 +343,24 @@ static bool button_card_is_compact(lv_obj_t *card)
 
 static void button_set_switch_checked(w_button_ctx_t *ctx, bool checked)
 {
-    if (ctx == NULL || ctx->action_switch == NULL) {
+    if (ctx == NULL || ctx->action_switch == NULL)
+    {
         return;
     }
 
     bool current = lv_obj_has_state(ctx->action_switch, LV_STATE_CHECKED);
-    if (current == checked) {
+    if (current == checked)
+    {
         return;
     }
 
     ctx->suppress_event = true;
-    if (checked) {
+    if (checked)
+    {
         lv_obj_add_state(ctx->action_switch, LV_STATE_CHECKED);
-    } else {
+    }
+    else
+    {
         lv_obj_clear_state(ctx->action_switch, LV_STATE_CHECKED);
     }
     ctx->suppress_event = false;
@@ -318,20 +368,18 @@ static void button_set_switch_checked(w_button_ctx_t *ctx, bool checked)
 
 static void button_layout_switch(lv_obj_t *card, w_button_ctx_t *ctx)
 {
-    if (card == NULL || ctx == NULL || ctx->action_switch == NULL) {
+    if (card == NULL || ctx == NULL || ctx->action_switch == NULL)
+    {
         return;
     }
 
     lv_obj_update_layout(card);
 
-        const bool compact = button_card_is_compact(card);
-    const lv_coord_t side_inset =
-        compact ? 0 : 2;
-    const lv_coord_t top_gap =
-        compact ? 8 : 10;
-    const lv_coord_t bottom_gap =
-        compact ? 9 : 12;
-        const lv_coord_t min_height = compact ? 30 : 34;
+    const bool compact = button_card_is_compact(card);
+    const lv_coord_t side_inset = compact ? 0 : 2;
+    const lv_coord_t top_gap = compact ? 8 : 10;
+    const lv_coord_t bottom_gap = compact ? 9 : 12;
+    const lv_coord_t min_height = compact ? 30 : 34;
 
     lv_coord_t content_w = 24;
     lv_coord_t top = 0;
@@ -339,35 +387,43 @@ static void button_layout_switch(lv_obj_t *card, w_button_ctx_t *ctx)
     button_calc_action_area(card, ctx, top_gap, bottom_gap, min_height, &content_w, &top, &area_h);
 
     lv_coord_t max_w = content_w - (2 * side_inset);
-    if (max_w < 20) {
+    if (max_w < 20)
+    {
         max_w = content_w;
     }
-    if (max_w < 20) {
+    if (max_w < 20)
+    {
         max_w = 20;
     }
 
     lv_coord_t switch_h = (area_h < W_BUTTON_SWITCH_HEIGHT_PX) ? area_h : W_BUTTON_SWITCH_HEIGHT_PX;
-    if (switch_h < 20) {
+    if (switch_h < 20)
+    {
         switch_h = 20;
     }
     lv_coord_t switch_w = (switch_h * 23) / 10;
-    if (switch_w > max_w) {
+    if (switch_w > max_w)
+    {
         switch_w = max_w;
         switch_h = (switch_w * 10) / 23;
-        if (switch_h < 20) {
+        if (switch_h < 20)
+        {
             switch_h = 20;
         }
-        if (switch_h > area_h) {
+        if (switch_h > area_h)
+        {
             switch_h = area_h;
         }
     }
 
     lv_coord_t x = (content_w - switch_w) / 2;
     lv_coord_t y = top + (area_h - switch_h) / 2;
-    if (x < 0) {
+    if (x < 0)
+    {
         x = 0;
     }
-    if (y < 0) {
+    if (y < 0)
+    {
         y = 0;
     }
 
@@ -377,18 +433,17 @@ static void button_layout_switch(lv_obj_t *card, w_button_ctx_t *ctx)
 
 static void button_layout_icon(lv_obj_t *card, w_button_ctx_t *ctx)
 {
-    if (card == NULL || ctx == NULL || ctx->action_icon == NULL) {
+    if (card == NULL || ctx == NULL || ctx->action_icon == NULL)
+    {
         return;
     }
 
     lv_obj_update_layout(card);
 
-        const bool compact = button_card_is_compact(card);
-    const lv_coord_t top_gap_base =
-        compact ? 10 : 14;
-    const lv_coord_t bottom_gap_base =
-        compact ? 12 : 16;
-        const lv_coord_t min_height = compact ? 26 : 30;
+    const bool compact = button_card_is_compact(card);
+    const lv_coord_t top_gap_base = compact ? 10 : 14;
+    const lv_coord_t bottom_gap_base = compact ? 12 : 16;
+    const lv_coord_t min_height = compact ? 26 : 30;
 
     lv_coord_t top_gap = button_label_visible(ctx->state_label) ? top_gap_base : 4;
     lv_coord_t bottom_gap = button_label_visible(ctx->title_label) ? bottom_gap_base : 4;
@@ -398,7 +453,8 @@ static void button_layout_icon(lv_obj_t *card, w_button_ctx_t *ctx)
     button_calc_action_area(card, ctx, top_gap, bottom_gap, min_height, &content_w, &top, &area_h);
 
     lv_coord_t target_icon_h = (area_h * 9) / 10;
-    if (target_icon_h < 20) {
+    if (target_icon_h < 20)
+    {
         target_icon_h = 20;
     }
     lv_obj_set_style_text_font(ctx->action_icon, button_pick_icon_font(target_icon_h), LV_PART_MAIN);
@@ -406,11 +462,13 @@ static void button_layout_icon(lv_obj_t *card, w_button_ctx_t *ctx)
     lv_obj_update_layout(ctx->action_icon);
 
     lv_coord_t icon_h = lv_obj_get_height(ctx->action_icon);
-    if (icon_h < 20) {
+    if (icon_h < 20)
+    {
         icon_h = 20;
     }
     lv_coord_t y = top + (area_h - icon_h) / 2;
-    if (y < 0) {
+    if (y < 0)
+    {
         y = 0;
     }
 
@@ -419,41 +477,47 @@ static void button_layout_icon(lv_obj_t *card, w_button_ctx_t *ctx)
 
 static void button_apply_visual(lv_obj_t *card, w_button_ctx_t *ctx, bool is_on, bool unavailable, const char *status_text)
 {
-    if (card == NULL || ctx == NULL || ctx->title_label == NULL || ctx->state_label == NULL) {
+    if (card == NULL || ctx == NULL || ctx->title_label == NULL || ctx->state_label == NULL)
+    {
         return;
     }
 
     ctx->is_on = is_on;
     ctx->unavailable = unavailable;
 
-    const lv_color_t card_bg =
-        lv_color_hex((is_on && !unavailable) ? APP_UI_COLOR_CARD_BG_ON : APP_UI_COLOR_CARD_BG_OFF);
-    const lv_color_t state_color = unavailable
-                                       ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
-                                       : (is_on ? lv_color_hex(APP_UI_COLOR_STATE_ON) : lv_color_hex(APP_UI_COLOR_STATE_OFF));
+    const lv_color_t card_bg = lv_color_hex((is_on && !unavailable) ? APP_UI_COLOR_CARD_BG_ON : APP_UI_COLOR_CARD_BG_OFF);
+    const lv_color_t state_color = unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
+                                               : (is_on ? lv_color_hex(APP_UI_COLOR_STATE_ON) : lv_color_hex(APP_UI_COLOR_STATE_OFF));
 
     lv_obj_set_style_bg_color(card, card_bg, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
     ui_style_card_set_active(card, is_on && !unavailable);
-    if (ctx->show_title) {
+    if (ctx->show_title)
+    {
         ui_widget_name_set_hidden(ctx->title_label, false);
         lv_obj_set_style_text_color(ctx->title_label, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
-    } else {
+    }
+    else
+    {
         ui_widget_name_set_hidden(ctx->title_label, true);
     }
-    if (ctx->show_status) {
+    if (ctx->show_status)
+    {
         lv_obj_set_hidden(ctx->state_label, false);
         lv_obj_set_style_text_color(ctx->state_label, state_color, LV_PART_MAIN);
-    } else {
+    }
+    else
+    {
         lv_obj_set_hidden(ctx->state_label, true);
     }
 
-    if (button_mode_uses_switch(ctx->mode)) {
-        if (ctx->action_switch != NULL) {
+    if (button_mode_uses_switch(ctx->mode))
+    {
+        if (ctx->action_switch != NULL)
+        {
             const lv_color_t track_off =
                 unavailable ? lv_color_hex(APP_UI_COLOR_CARD_BORDER) : ui_style_control_bg(lv_color_hex(W_BUTTON_SWITCH_TRACK_OFF_HEX));
-            const lv_color_t track_on =
-                unavailable ? lv_color_hex(APP_UI_COLOR_CARD_BORDER) : ctx->accent_color;
+            const lv_color_t track_on = unavailable ? lv_color_hex(APP_UI_COLOR_CARD_BORDER) : ctx->accent_color;
             const lv_color_t knob_color =
                 unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED) : ui_style_switch_knob(lv_color_hex(W_BUTTON_SWITCH_KNOB_HEX));
 
@@ -485,52 +549,66 @@ static void button_apply_visual(lv_obj_t *card, w_button_ctx_t *ctx, bool is_on,
             ui_style_inset_effects(ctx->action_switch);
             ui_style_drop_shadow(ctx->action_switch, LV_PART_KNOB);
 
-            if (ctx->knx ? !ctx->knx->switch_writable : unavailable) {
+            if (ctx->knx ? !ctx->knx->switch_writable : unavailable)
+            {
                 lv_obj_add_state(ctx->action_switch, LV_STATE_DISABLED);
-            } else {
+            }
+            else
+            {
                 lv_obj_clear_state(ctx->action_switch, LV_STATE_DISABLED);
             }
             button_set_switch_checked(ctx, is_on && !unavailable);
             button_layout_switch(card, ctx);
         }
 
-        if (ctx->action_icon != NULL) {
+        if (ctx->action_icon != NULL)
+        {
             lv_obj_set_hidden(ctx->action_icon, true);
         }
-    } else {
-        if (ctx->action_switch != NULL) {
+    }
+    else
+    {
+        if (ctx->action_switch != NULL)
+        {
             lv_obj_set_hidden(ctx->action_switch, true);
         }
 
-        if (ctx->action_icon != NULL) {
+        if (ctx->action_icon != NULL)
+        {
             lv_obj_set_hidden(ctx->action_icon, false);
             lv_label_set_text(ctx->action_icon, button_icon_symbol(ctx->mode, is_on && !unavailable));
             const bool active = ctx->mode == W_BUTTON_MODE_PLAY_PAUSE && is_on;
-            lv_obj_set_style_text_color(ctx->action_icon, unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
-                : active ? ctx->accent_color : lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
+            lv_obj_set_style_text_color(ctx->action_icon,
+                                        unavailable ? lv_color_hex(APP_UI_COLOR_TEXT_MUTED)
+                                        : active    ? ctx->accent_color
+                                                    : lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY),
+                                        LV_PART_MAIN);
             button_layout_icon(card, ctx);
         }
     }
 
-    if (ctx->show_status) {
-        lv_label_set_text(
-            ctx->state_label,
-            button_translate_status_text(status_text != NULL ? status_text : (is_on ? "ON" : "OFF")));
+    if (ctx->show_status)
+    {
+        lv_label_set_text(ctx->state_label, button_translate_status_text(status_text != NULL ? status_text : (is_on ? "ON" : "OFF")));
     }
 }
 
 static const char *button_status_text_for_state(const w_button_ctx_t *ctx, const ha_state_t *state, bool is_on, bool unavailable)
 {
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return unavailable ? "unavailable" : (is_on ? "ON" : "OFF");
     }
-    if (unavailable) {
+    if (unavailable)
+    {
         return ctx->knx && ctx->knx->switch_writable && !ctx->knx->id[KNX_SWITCH_FEEDBACK][0] ? "--" : "unavailable";
     }
-    if (ctx->mode == W_BUTTON_MODE_AUTO) {
+    if (ctx->mode == W_BUTTON_MODE_AUTO)
+    {
         return is_on ? "ON" : "OFF";
     }
-    if (state != NULL && state->state[0] != '\0') {
+    if (state != NULL && state->state[0] != '\0')
+    {
         return state->state;
     }
     return is_on ? "playing" : "paused";
@@ -538,48 +616,66 @@ static const char *button_status_text_for_state(const w_button_ctx_t *ctx, const
 
 static void button_run_primary_action(w_button_ctx_t *ctx)
 {
-    if (ctx && ctx->knx) {
+    if (ctx && ctx->knx)
+    {
         if (ctx->knx->switch_writable && (!ctx->unavailable || !ctx->knx->id[KNX_SWITCH_FEEDBACK][0]))
-            (void)knx_widget_control_roles(ctx->knx, KNX_TOGGLE, 0);
+        {
+            (void) knx_widget_control_roles(ctx->knx, KNX_TOGGLE, 0);
+        }
         return;
     }
-    if (ctx == NULL || ctx->unavailable) {
+    if (ctx == NULL || ctx->unavailable)
+    {
         return;
     }
 
-    if (button_mode_uses_switch(ctx->mode)) {
+    if (button_mode_uses_switch(ctx->mode))
+    {
         bool next = !ctx->is_on;
-        if (ui_bindings_toggle_entity(ctx->entity_id) == ESP_OK && !knx_binding_id(ctx->entity_id)) {
+        if (ui_bindings_toggle_entity(ctx->entity_id) == ESP_OK && !knx_binding_id(ctx->entity_id))
+        {
             button_apply_visual(ctx->card, ctx, next, false, next ? "ON" : "OFF");
         }
         return;
     }
 
-    if (ctx->mode == W_BUTTON_MODE_PLAY_PAUSE) {
+    if (ctx->mode == W_BUTTON_MODE_PLAY_PAUSE)
+    {
         bool next = !ctx->is_on;
-        if (ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE) == ESP_OK) {
+        if (ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_PLAY_PAUSE) == ESP_OK)
+        {
             button_apply_visual(ctx->card, ctx, next, false, next ? "playing" : "paused");
         }
-    } else if (ctx->mode == W_BUTTON_MODE_STOP) {
-        (void)ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_STOP);
-    } else if (ctx->mode == W_BUTTON_MODE_NEXT) {
-        (void)ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_NEXT);
-    } else if (ctx->mode == W_BUTTON_MODE_PREVIOUS) {
-        (void)ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_PREVIOUS);
+    }
+    else if (ctx->mode == W_BUTTON_MODE_STOP)
+    {
+        (void) ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_STOP);
+    }
+    else if (ctx->mode == W_BUTTON_MODE_NEXT)
+    {
+        (void) ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_NEXT);
+    }
+    else if (ctx->mode == W_BUTTON_MODE_PREVIOUS)
+    {
+        (void) ui_bindings_media_player_action(ctx->entity_id, UI_BINDINGS_MEDIA_ACTION_PREVIOUS);
     }
 }
 
 static void w_button_card_event_cb(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
-    w_button_ctx_t *ctx = (w_button_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL) {
+    w_button_ctx_t *ctx = (w_button_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL)
+    {
         return;
     }
 
-    if (code == LV_EVENT_CLICKED) {
+    if (code == LV_EVENT_CLICKED)
+    {
         button_run_primary_action(ctx);
-    } else if (code == LV_EVENT_DELETE) {
+    }
+    else if (code == LV_EVENT_DELETE)
+    {
         free(ctx);
     }
 }
@@ -587,25 +683,30 @@ static void w_button_card_event_cb(lv_event_t *event)
 static void w_button_switch_event_cb(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
-    if (code != LV_EVENT_VALUE_CHANGED) {
+    if (code != LV_EVENT_VALUE_CHANGED)
+    {
         return;
     }
 
-    w_button_ctx_t *ctx = (w_button_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->suppress_event || (!ctx->knx && ctx->unavailable) || !button_mode_uses_switch(ctx->mode)) {
+    w_button_ctx_t *ctx = (w_button_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL || ctx->suppress_event || (!ctx->knx && ctx->unavailable) || !button_mode_uses_switch(ctx->mode))
+    {
         return;
     }
 
     lv_obj_t *sw = lv_event_get_target(event);
-    if (sw == NULL) {
+    if (sw == NULL)
+    {
         return;
     }
 
     bool checked = lv_obj_has_state(sw, LV_STATE_CHECKED);
-    if (ctx->knx) {
+    if (ctx->knx)
+    {
         /* With no confirmed position, either half must still accept an explicit target. */
         lv_indev_t *input = lv_indev_active();
-        if (ctx->unavailable && input && lv_indev_get_type(input) == LV_INDEV_TYPE_POINTER) {
+        if (ctx->unavailable && input && lv_indev_get_type(input) == LV_INDEV_TYPE_POINTER)
+        {
             lv_point_t touch;
             lv_area_t bounds;
             lv_indev_get_point(input, &touch);
@@ -613,17 +714,22 @@ static void w_button_switch_event_cb(lv_event_t *event)
             checked = touch.x > (bounds.x1 + bounds.x2) / 2;
         }
         if (ctx->knx->switch_writable)
-            (void)knx_widget_control_roles(ctx->knx, KNX_SET_POWER, checked);
+        {
+            (void) knx_widget_control_roles(ctx->knx, KNX_SET_POWER, checked);
+        }
         button_apply_visual(ctx->card, ctx, ctx->is_on, ctx->unavailable,
                             button_status_text_for_state(ctx, NULL, ctx->is_on, ctx->unavailable));
-    } else if (ui_bindings_toggle_entity(ctx->entity_id) == ESP_OK) {
+    }
+    else if (ui_bindings_toggle_entity(ctx->entity_id) == ESP_OK)
+    {
         button_apply_visual(ctx->card, ctx, checked, false, checked ? "ON" : "OFF");
     }
 }
 
 esp_err_t w_button_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -639,10 +745,12 @@ esp_err_t w_button_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
 
     const bool is_media_player = button_entity_is_media_player(def->entity_id);
     const char *title_text = def->title;
-    if (!is_media_player && (title_text == NULL || title_text[0] == '\0')) {
+    if (!is_media_player && (title_text == NULL || title_text[0] == '\0'))
+    {
         title_text = def->id;
     }
-    if (title_text == NULL) {
+    if (title_text == NULL)
+    {
         title_text = "";
     }
 
@@ -682,7 +790,8 @@ esp_err_t w_button_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     lv_obj_set_hidden(action_icon, true);
 
     w_button_ctx_t *ctx = ui_knx_control_context(sizeof(*ctx), def, out_instance);
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         lv_obj_del(card);
         return ESP_ERR_NO_MEM;
     }
@@ -697,7 +806,8 @@ esp_err_t w_button_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     ctx->mode = button_mode_from_text(def->button_mode);
     ctx->show_title = !def->hide_name && title_text[0] != '\0';
     ctx->show_status = !is_media_player;
-    if (ctx->mode != W_BUTTON_MODE_AUTO && !is_media_player) {
+    if (ctx->mode != W_BUTTON_MODE_AUTO && !is_media_player)
+    {
         ctx->mode = W_BUTTON_MODE_AUTO;
     }
     ctx->suppress_event = false;
@@ -705,14 +815,17 @@ esp_err_t w_button_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     ctx->unavailable = false;
 
     lv_color_t parsed_color = lv_color_hex(0);
-    if (button_parse_hex_color(def->button_accent_color, &parsed_color)) {
+    if (button_parse_hex_color(def->button_accent_color, &parsed_color))
+    {
         ctx->accent_color = parsed_color;
     }
 
-    if (!ctx->show_title) {
+    if (!ctx->show_title)
+    {
         lv_obj_set_hidden(title, true);
     }
-    if (!ctx->show_status) {
+    if (!ctx->show_status)
+    {
         lv_obj_set_hidden(state_label, true);
     }
 
@@ -720,8 +833,7 @@ esp_err_t w_button_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     lv_obj_add_event_cb(card, w_button_card_event_cb, LV_EVENT_DELETE, ctx);
     lv_obj_add_event_cb(action_switch, w_button_switch_event_cb, LV_EVENT_VALUE_CHANGED, ctx);
 
-    button_apply_visual(card, ctx, false, ctx->knx != NULL,
-                        ctx->knx ? "--" : (ctx->mode == W_BUTTON_MODE_AUTO ? "OFF" : "paused"));
+    button_apply_visual(card, ctx, false, ctx->knx != NULL, ctx->knx ? "--" : (ctx->mode == W_BUTTON_MODE_AUTO ? "OFF" : "paused"));
     out_instance->obj = card;
     out_instance->ctx = ctx;
     return ESP_OK;
@@ -729,12 +841,14 @@ esp_err_t w_button_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
 
 void w_button_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->obj == NULL || state == NULL) {
+    if (instance == NULL || instance->obj == NULL || state == NULL)
+    {
         return;
     }
 
-    w_button_ctx_t *ctx = (w_button_ctx_t *)instance->ctx;
-    if (ctx == NULL) {
+    w_button_ctx_t *ctx = (w_button_ctx_t *) instance->ctx;
+    if (ctx == NULL)
+    {
         return;
     }
 
@@ -746,12 +860,14 @@ void w_button_apply_state(ui_widget_instance_t *instance, const ha_state_t *stat
 
 void w_button_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->obj == NULL) {
+    if (instance == NULL || instance->obj == NULL)
+    {
         return;
     }
 
-    w_button_ctx_t *ctx = (w_button_ctx_t *)instance->ctx;
-    if (ctx == NULL) {
+    w_button_ctx_t *ctx = (w_button_ctx_t *) instance->ctx;
+    if (ctx == NULL)
+    {
         return;
     }
 

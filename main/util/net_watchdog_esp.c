@@ -27,28 +27,35 @@
 #include "util/net_watchdog.h"
 #include "util/reboot_log_esp.h"
 
-#define NET_WD_POLL_MS      30000
+/** @brief Delay in milliseconds between policy evaluations and loopback probes. */
+#define NET_WD_POLL_MS 30000
+/** @brief Minimum interval in uptime seconds between gateway probes on the same connection. */
 #define NET_WD_PING_EVERY_S 60
 #define NET_WD_TASK_STACK   6144
 #define NET_WD_RTC_MAGIC    0x4E455744u
 
+/** @brief Persist only the restart streak across warm resets, not the probe timers. */
 typedef struct
 {
     uint32_t magic;
-    uint32_t restarts_in_a_row;
+    uint32_t restarts_in_a_row; /**< Consecutive recoveries not yet cleared by a healthy interval. */
 } net_wd_rtc_t;
 
 static RTC_NOINIT_ATTR net_wd_rtc_t s_rtc;
 static net_wd_state_t s_state;
 static bool s_wifi_expected;
 static bool s_ha_expected;
-static volatile int s_ping_result = -1; /* 1 answered, 0 timed out, -1 none yet */
+static volatile int s_ping_result = -1; /**< Latest gateway result: 1 answered, 0 failed, -1 unknown. */
+/** @brief Callback signal that the probe session ended, independent of whether it got a reply. */
 static volatile bool s_ping_done;
+/** @brief A reply on this connection makes later gateway silence meaningful. */
 static bool s_ping_ever_ok;
+/** @brief Uptime seconds of the latest probe start; initialized early enough to allow an immediate probe. */
 static int64_t s_last_ping_s = -1000;
 static net_wd_decision_t s_last_decision = NET_WD_OK;
-static int s_http_result = -1;
+static int s_http_result = -1; /**< Latest loopback result, kept separate from network and gateway status. */
 
+/** @brief Record a reply and qualify the current gateway for transport failure detection. */
 static void ping_success(esp_ping_handle_t hdl, void *args)
 {
     (void) hdl;
@@ -57,6 +64,7 @@ static void ping_success(esp_ping_handle_t hdl, void *args)
     s_ping_ever_ok = true;
 }
 
+/** @brief Record a failed echo without forgetting a previous successful echo. */
 static void ping_timeout(esp_ping_handle_t hdl, void *args)
 {
     (void) hdl;
@@ -64,6 +72,7 @@ static void ping_timeout(esp_ping_handle_t hdl, void *args)
     s_ping_result = 0;
 }
 
+/** @brief Let the polling task clean up the completed session. */
 static void ping_end(esp_ping_handle_t hdl, void *args)
 {
     (void) hdl;
@@ -123,6 +132,10 @@ static int http_self_probe(void)
     return ok;
 }
 
+/** @brief Recheck link and loopback health, retaining the recovery count across watchdog resets.
+ *
+ * A changed connection or gateway discards the previous router's probe history.
+ */
 static void net_watchdog_task(void *arg)
 {
     (void) arg;

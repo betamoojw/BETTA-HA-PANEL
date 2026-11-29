@@ -23,11 +23,14 @@
 #include "util/ui_watchdog.h"
 #include "util/coredump_diagnostics.h"
 
-#define UI_WD_POLL_MS    10000
+/** @brief Delay in milliseconds between watchdog evaluations. */
+#define UI_WD_POLL_MS 10000
+/** @brief LVGL timer interval in milliseconds, independent of the runtime heartbeat rate. */
 #define UI_WD_BEAT_MS    1000
 #define UI_WD_TASK_STACK 4096
 #define UI_WD_RTC_MAGIC  0x55495744u
 
+/** @brief Consecutive UI recoveries retained across warm resets, including PPA timeouts. */
 typedef struct
 {
     uint32_t magic;
@@ -36,16 +39,19 @@ typedef struct
 
 static RTC_NOINIT_ATTR ui_wd_rtc_t s_rtc;
 static ui_wd_state_t s_state;
-/* Milliseconds since boot of the last beat, 0 before the first one. A 32-bit word is written atomically. */
+/** @brief LVGL heartbeat stamp, published with a single 32-bit store. */
 static volatile uint32_t s_lvgl_beat_ms;
+/** @brief Independent runtime heartbeat stamp; zero means no beat yet. */
 static volatile uint32_t s_runtime_beat_ms;
 static ui_wd_decision_t s_last_decision = UI_WD_OK;
 
+/** @return Monotonic heartbeat stamp, reserving zero for an unreported beat. */
 static uint32_t now_ms(void)
 {
-    return ui_wd_stamp_ms(esp_timer_get_time()); /* never 0, which means "no beat yet" */
+    return ui_wd_stamp_ms(esp_timer_get_time());
 }
 
+/** @return Seconds since the beat using 32-bit wraparound, or -1 before the first beat. */
 static int64_t age_s(uint32_t beat_ms)
 {
     return beat_ms == 0U ? -1 : (int64_t) ((uint32_t) (now_ms() - beat_ms) / 1000U);
@@ -56,6 +62,7 @@ void ui_watchdog_beat_runtime(void)
     s_runtime_beat_ms = now_ms();
 }
 
+/** @brief Record that the LVGL task is still dispatching timers. */
 static void lvgl_beat_cb(lv_timer_t *timer)
 {
     (void) timer;
@@ -68,6 +75,11 @@ void ui_watchdog_attach_lvgl(void)
     (void) lv_timer_create(lvgl_beat_cb, UI_WD_BEAT_MS, NULL);
 }
 
+/** @brief Check both heartbeat sources from a task that does not take the display lock.
+ *
+ * A recovery records the reboot reason and RTC evidence before aborting
+ * for a core dump, or restarting on builds without core dumps.
+ */
 static void ui_watchdog_task(void *arg)
 {
     (void) arg;

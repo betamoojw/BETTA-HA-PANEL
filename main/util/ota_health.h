@@ -16,7 +16,7 @@
 /** @brief Startup, uptime, and reachability observations supplied by the device validator. */
 typedef struct
 {
-    int64_t uptime_s;
+    int64_t uptime_s;    /**< Seconds since this image booted, not elapsed time since download. */
     bool boot_completed; /**< The startup sequence reached the OTA validation step. */
     bool http_answers;   /**< The device's own HTTP server answered a health request. */
     bool network_ok;     /**< A usable network connection or active setup access point. */

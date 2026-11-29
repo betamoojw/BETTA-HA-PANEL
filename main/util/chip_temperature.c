@@ -10,9 +10,11 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 
+/** @brief Guard coherent snapshot copies without holding the lock during sensor I/O. */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static temperature_sensor_handle_t s_sensor;
 static esp_timer_handle_t s_timer;
+/** @brief Cached reading and status; unavailable until the first successful sample. */
 static chip_temperature_snapshot_t s_sample = {.error = ESP_ERR_INVALID_STATE};
 
 /** @brief Publish the latest read status while retaining the last successful value and timestamp. */

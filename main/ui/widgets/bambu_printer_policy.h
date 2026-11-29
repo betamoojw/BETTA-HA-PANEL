@@ -5,11 +5,15 @@
  * Assistant Bambu Lab integration, parsing its measurements, and deciding which command buttons may be used.
  * No LVGL and no Home Assistant calls, so the host tests cover it.
  */
+/** @file
+ * @brief Normalize printer state and readings before deriving progress labels and allowed controls.
+ */
 #pragma once
 
 #include <stdbool.h>
 
-typedef enum {
+typedef enum
+{
     BAMBU_STATE_MISSING = 0, /* no state received yet / entity not in the model */
     BAMBU_STATE_UNAVAILABLE, /* HA reports unavailable or unknown */
     BAMBU_STATE_OTHER,       /* a status this firmware does not know: shown verbatim, no controls */
@@ -24,7 +28,8 @@ typedef enum {
     BAMBU_STATE_FAILED,
 } bambu_state_t;
 
-typedef enum {
+typedef enum
+{
     BAMBU_CMD_PAUSE = 0,
     BAMBU_CMD_RESUME,
     BAMBU_CMD_STOP,
@@ -53,15 +58,15 @@ bool bambu_remaining_minutes(const char *text, const char *unit, int *out_minute
 /* A button entity can be pressed unless it is missing/unavailable. "unknown" is normal before the first press. */
 bool bambu_button_usable(const char *button_state);
 
-typedef struct {
-    bool primary_enabled;  /* the left button: Pause while running, Resume while paused */
-    bool primary_resume;   /* the left button currently resumes */
+typedef struct
+{
+    bool primary_enabled; /* the left button: Pause while running, Resume while paused */
+    bool primary_resume;  /* the left button currently resumes */
     bool stop_enabled;
 } bambu_actions_t;
 
 /* Which buttons are enabled. `online` is HA connected and synchronised; `pending` is a command in flight. A button
  * needs both a printer state that allows it and a usable entity. */
-bambu_actions_t bambu_actions(bambu_state_t state, bool online, bool pending, bool pause_usable, bool resume_usable,
-                              bool stop_usable);
+bambu_actions_t bambu_actions(bambu_state_t state, bool online, bool pending, bool pause_usable, bool resume_usable, bool stop_usable);
 /* True when the printer state is the one the command is expected to cause. */
 bool bambu_command_confirmed(bambu_command_t command, bambu_state_t state);

@@ -2,11 +2,14 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Own dashboard screens, top-bar actions, and the navigation and visibility lifecycle of each page.
+ */
 
 #include "ui/ui_transition.h"
 #include "ui/ui_license_warning.h"
 #ifdef ESP_PLATFORM
-#include "xiaozhi/xiaozhi.h"
+#  include "xiaozhi/xiaozhi.h"
 #endif
 #include "ui/display_geometry.h"
 #include "layout/layout_limits.h"
@@ -46,8 +49,8 @@
 #include "build_stamp.h"
 #include "net/wifi_signal_level.h"
 
-
-typedef struct {
+typedef struct
+{
     char id[APP_MAX_PAGE_ID_LEN];
     char title[APP_MAX_NAME_LEN];
     lv_obj_t *container;
@@ -77,7 +80,7 @@ static lv_obj_t *s_stock_euro_labels[3] = {0};
 static lv_obj_t *s_weather_chip = NULL;
 static lv_obj_t *s_weather_temp_label = NULL;
 static lv_obj_t *s_weather_icon_label = NULL;
-static char s_topbar_left_slots[APP_TOPBAR_LEFT_SLOTS][APP_MAX_UI_OPTION_LEN] = { "date", "", "" };
+static char s_topbar_left_slots[APP_TOPBAR_LEFT_SLOTS][APP_MAX_UI_OPTION_LEN] = {"date", "", ""};
 static bool s_topbar_weather_has_value = false;
 static bool s_topbar_stock_has_value = false;
 static char s_stock_symbol[24];
@@ -89,11 +92,11 @@ static lv_obj_t *s_settings_chip = NULL;
 static lv_obj_t *s_auxiliary_chip = NULL;
 static lv_coord_t s_clock_shift;
 static bool s_clock_24h = true;
-static lv_obj_t *s_api_chip = NULL;      /* Home Assistant chip */
-static lv_obj_t *s_mqtt_chip = NULL;     /* MQTT chip, visible while MQTT is started */
+static lv_obj_t *s_api_chip = NULL;  /* Home Assistant chip */
+static lv_obj_t *s_mqtt_chip = NULL; /* MQTT chip, visible while MQTT is started */
 static lv_obj_t *s_crash_warning = NULL;
-static lv_coord_t s_wifi_chip_w = 0;    /* the Wi-Fi chip's width as set (its box is only measured after a layout pass) */
-static lv_obj_t *s_api_icon = NULL;      /* text fallback inside s_api_chip when the glyph font is missing */
+static lv_coord_t s_wifi_chip_w = 0; /* the Wi-Fi chip's width as set (its box is only measured after a layout pass) */
+static lv_obj_t *s_api_icon = NULL;  /* text fallback inside s_api_chip when the glyph font is missing */
 static lv_obj_t *s_api_ha_glyph = NULL;
 static lv_obj_t *s_api_mqtt_glyph = NULL;
 static lv_timer_t *s_mqtt_status_timer = NULL;
@@ -109,15 +112,15 @@ static uint16_t s_nav_extra_page_index[APP_MAX_PAGES - 1] = {0};
 /* ---- Easter egg: 7 taps on the home nav button reveal a swimming Betta. */
 #if LV_USE_LOTTIE && APP_UI_BETTA_LOTTIE_ASSET
 extern const uint8_t betta_lottie_start[] asm("_binary_betta_json_start");
-extern const uint8_t betta_lottie_end[]   asm("_binary_betta_json_end");
-#define UI_BETTA_TAP_TARGET    7U
-#define UI_BETTA_TAP_WINDOW_MS 2500U
+extern const uint8_t betta_lottie_end[] asm("_binary_betta_json_end");
+#  define UI_BETTA_TAP_TARGET    7U
+#  define UI_BETTA_TAP_WINDOW_MS 2500U
 
 static lv_obj_t *s_betta_overlay = NULL;
-static lv_obj_t *s_betta_lottie  = NULL;
-static void     *s_betta_buf     = NULL;
-static uint8_t   s_betta_taps    = 0;
-static uint32_t  s_betta_last_ms = 0;
+static lv_obj_t *s_betta_lottie = NULL;
+static void *s_betta_buf = NULL;
+static uint8_t s_betta_taps = 0;
+static uint32_t s_betta_last_ms = 0;
 #endif
 
 /* Narrow (4") topbar is tightly packed: the time label's box sits right up
@@ -135,20 +138,20 @@ static uint32_t  s_betta_last_ms = 0;
 /* Right-hand status chips, from the screen edge inwards: Wi-Fi, MQTT (only while MQTT is started) and Home
  * Assistant, one chip per icon so each frame hugs its symbol. Every chip has the same width; the touch area is
  * enlarged beyond the frame (TOPBAR_CHIP_TOUCH_PAD). */
-#define TOPBAR_STATUS_CHIP_W (APP_VIEW_WIDTH < 700 ? 40 : (APP_VIEW_WIDTH < 1000 ? 52 : 60))
+#define TOPBAR_STATUS_CHIP_W  (APP_VIEW_WIDTH < 700 ? 40 : (APP_VIEW_WIDTH < 1000 ? 52 : 60))
 #define TOPBAR_WIFI_AP_CHIP_W 96 /* "AP" + symbol while the setup access point is up */
 #if defined(CONFIG_APP_PANEL_VARIANT_TAB5_1280)
 /* The Tab5 has about 294 ppi, twice the 10-inch boards' 149 ppi: a 40 px chip is only 3.5 mm tall there and the popups
  * were hard to hit. The touch area fills the whole 60 px bar (40 + 2 x 10) and is 80 px wide; the 20 px gap keeps the
  * neighbouring areas from overlapping. The frame itself stays as it was. */
-#define TOPBAR_CHIP_GAP      20
-#define TOPBAR_CHIP_TOUCH_PAD 10
+#  define TOPBAR_CHIP_GAP       20
+#  define TOPBAR_CHIP_TOUCH_PAD 10
 #else
-#define TOPBAR_CHIP_GAP      (APP_VIEW_WIDTH < 700 ? 4 : 12)
-#define TOPBAR_CHIP_TOUCH_PAD (APP_VIEW_WIDTH < 700 ? 2 : 6)
+#  define TOPBAR_CHIP_GAP       (APP_VIEW_WIDTH < 700 ? 4 : 12)
+#  define TOPBAR_CHIP_TOUCH_PAD (APP_VIEW_WIDTH < 700 ? 2 : 6)
 #endif
-#define TOPBAR_EDGE_PAD      12
-#define TOPBAR_WEATHER_X     (-(TOPBAR_EDGE_PAD + 3 * (TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP)))
+#define TOPBAR_EDGE_PAD  12
+#define TOPBAR_WEATHER_X (-(TOPBAR_EDGE_PAD + 3 * (TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP)))
 /* "Connected" color of the HA / MQTT glyphs (Material light blue 500, also
  * Home Assistant's default accent). Fixed rather than themed: it has to read
  * on both the dark and the light theme palettes. */
@@ -157,7 +160,8 @@ static uint32_t  s_betta_last_ms = 0;
 #define NAV_TEXT_FONT ui_font_role(UI_TEXT_LABEL)
 
 /* Page icons of the navigation bar (MDI glyphs in the status fonts). */
-static const struct {
+static const struct
+{
     const char *key;
     const char *glyph;
 } k_page_icons[] = {
@@ -181,14 +185,17 @@ static const struct {
 /* Icon key of a page: its own setting, else the room icon for the first page, else none. */
 static const char *ui_pages_icon_key(uint16_t index)
 {
-    if (index >= s_page_count) {
+    if (index >= s_page_count)
+    {
         return "";
     }
     const char *key = s_pages[index].icon;
-    if (strcmp(key, "none") == 0) {
+    if (strcmp(key, "none") == 0)
+    {
         return "";
     }
-    if (key[0] == '\0') {
+    if (key[0] == '\0')
+    {
         return index == 0 ? "room" : "";
     }
     return key;
@@ -199,22 +206,28 @@ static bool ui_pages_apply_nav_icon(lv_obj_t *label, uint16_t page_index)
 {
     const char *key = ui_pages_icon_key(page_index);
     const char *glyph = NULL;
-    for (size_t i = 0; i < sizeof(k_page_icons) / sizeof(k_page_icons[0]); i++) {
-        if (strcmp(k_page_icons[i].key, key) == 0) {
+    for (size_t i = 0; i < sizeof(k_page_icons) / sizeof(k_page_icons[0]); i++)
+    {
+        if (strcmp(k_page_icons[i].key, key) == 0)
+        {
             glyph = k_page_icons[i].glyph;
             break;
         }
     }
-    if (glyph == NULL) {
+    if (glyph == NULL)
+    {
         lv_label_set_text(label, "");
         lv_obj_set_hidden(label, true);
         return false;
     }
     const lv_font_t *font = APP_VIEW_WIDTH < 1000 ? mdi_font_status_20() : mdi_font_status_24();
-    if (font != NULL) {
+    if (font != NULL)
+    {
         lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
         lv_label_set_text(label, glyph);
-    } else {
+    }
+    else
+    {
         lv_obj_set_style_text_font(label, APP_FONT_SYMBOL_SMALL, LV_PART_MAIN);
         lv_label_set_text(label, APP_SYMBOL_LIST);
     }
@@ -224,7 +237,8 @@ static bool ui_pages_apply_nav_icon(lv_obj_t *label, uint16_t page_index)
 
 static void ui_pages_style_nav_button(lv_obj_t *btn, lv_obj_t *label, bool selected, bool is_home)
 {
-    if (btn == NULL || label == NULL) {
+    if (btn == NULL || label == NULL)
+    {
         return;
     }
 
@@ -247,17 +261,18 @@ static void ui_pages_style_nav_button(lv_obj_t *btn, lv_obj_t *label, bool selec
     lv_obj_set_style_bg_opa(label, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(label, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    if (is_home) {
-        lv_obj_set_style_text_color(
-            label,
-            selected ? lv_color_hex(APP_UI_COLOR_NAV_HOME_ACTIVE) : lv_color_hex(APP_UI_COLOR_NAV_HOME_IDLE),
-            LV_PART_MAIN | LV_STATE_DEFAULT);
+    if (is_home)
+    {
+        lv_obj_set_style_text_color(label,
+                                    selected ? lv_color_hex(APP_UI_COLOR_NAV_HOME_ACTIVE) : lv_color_hex(APP_UI_COLOR_NAV_HOME_IDLE),
+                                    LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_text_decor(label, LV_TEXT_DECOR_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
-    } else {
-        lv_obj_set_style_text_color(
-            label,
-            selected ? lv_color_hex(APP_UI_COLOR_NAV_TAB_ACTIVE) : lv_color_hex(APP_UI_COLOR_NAV_TAB_IDLE),
-            LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
+    else
+    {
+        lv_obj_set_style_text_color(label,
+                                    selected ? lv_color_hex(APP_UI_COLOR_NAV_TAB_ACTIVE) : lv_color_hex(APP_UI_COLOR_NAV_TAB_IDLE),
+                                    LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_text_decor(label, LV_TEXT_DECOR_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
     }
 }
@@ -267,7 +282,8 @@ static char s_nav_number[APP_MAX_PAGES][4];
 
 static void ui_pages_apply_tab_style(uint16_t selected_index)
 {
-    if (s_nav_bar == NULL || s_nav_home_button == NULL || s_nav_home_label == NULL) {
+    if (s_nav_bar == NULL || s_nav_home_button == NULL || s_nav_home_label == NULL)
+    {
         return;
     }
 
@@ -278,7 +294,8 @@ static void ui_pages_apply_tab_style(uint16_t selected_index)
      * tabs, where the shown page keeps its title and the others show their icon (or their number). The pages sit left to
      * right in their layout order, the same order the editor lists them in. */
     int title_w[NAV_MAX_TABS] = {0};
-    for (uint16_t i = 0; i < s_page_count && i < NAV_MAX_TABS; i++) {
+    for (uint16_t i = 0; i < s_page_count && i < NAV_MAX_TABS; i++)
+    {
         lv_point_t sz;
         lv_text_get_size(&sz, s_pages[i].title, NAV_TEXT_FONT, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         title_w[i] = sz.x;
@@ -290,9 +307,10 @@ static void ui_pages_apply_tab_style(uint16_t selected_index)
     lv_obj_set_scroll_dir(s_nav_bar, LV_DIR_HOR);
     nav_layout_compute(&layout, nav_width, s_page_count, selected_index, title_w);
 
-    const nav_tab_t home = layout.count > 0 ? layout.tab[0] : (nav_tab_t){.x = NAV_MARGIN, .w = NAV_HOME_MIN_W, .show_title = false};
+    const nav_tab_t home = layout.count > 0 ? layout.tab[0] : (nav_tab_t) {.x = NAV_MARGIN, .w = NAV_HOME_MIN_W, .show_title = false};
     const char *home_title = (s_page_count > 0) ? s_pages[0].title : "";
-    if (s_nav_home_title != NULL && home.show_title && home_title != NULL && home_title[0] != '\0') {
+    if (s_nav_home_title != NULL && home.show_title && home_title != NULL && home_title[0] != '\0')
+    {
         lv_label_set_text(s_nav_home_title, home_title);
         /* Width of the text (at most the room left by icon and padding), so icon and title sit together in the middle of the
          * tab like in the other tabs; a long title ends in dots at the maximum. */
@@ -301,9 +319,12 @@ static void ui_pages_apply_tab_style(uint16_t selected_index)
         lv_obj_set_height(s_nav_home_title, lv_font_get_line_height(NAV_TEXT_FONT)); /* a long title ends in dots, it does not wrap */
         lv_obj_set_hidden(s_nav_home_title, false);
         lv_obj_set_style_text_color(s_nav_home_title,
-            (selected_index == 0) ? lv_color_hex(APP_UI_COLOR_NAV_TAB_ACTIVE) : lv_color_hex(APP_UI_COLOR_NAV_TAB_IDLE),
-            LV_PART_MAIN | LV_STATE_DEFAULT);
-    } else if (s_nav_home_title != NULL) {
+                                    (selected_index == 0) ? lv_color_hex(APP_UI_COLOR_NAV_TAB_ACTIVE)
+                                                          : lv_color_hex(APP_UI_COLOR_NAV_TAB_IDLE),
+                                    LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
+    else if (s_nav_home_title != NULL)
+    {
         lv_obj_set_hidden(s_nav_home_title, true);
     }
 
@@ -315,10 +336,12 @@ static void ui_pages_apply_tab_style(uint16_t selected_index)
 
     uint16_t slot = 0;
     for (uint16_t page_index = 1; page_index < s_page_count && page_index < NAV_MAX_TABS && slot < (APP_MAX_PAGES - 1);
-         page_index++, slot++) {
+         page_index++, slot++)
+    {
         lv_obj_t *btn = s_nav_extra_buttons[slot];
         lv_obj_t *label = s_nav_extra_labels[slot];
-        if (btn == NULL || label == NULL) {
+        if (btn == NULL || label == NULL)
+        {
             continue;
         }
 
@@ -328,10 +351,13 @@ static void ui_pages_apply_tab_style(uint16_t selected_index)
         lv_obj_set_pos(btn, tab.x, nav_btn_y);
         lv_obj_t *icon = s_nav_extra_icons[slot];
         const bool with_icon = icon != NULL && ui_pages_apply_nav_icon(icon, page_index);
-        if (tab.show_title) {
+        if (tab.show_title)
+        {
             lv_label_set_text(label, s_pages[page_index].title);
-        } else if (!with_icon) {
-            snprintf(s_nav_number[slot], sizeof(s_nav_number[slot]), "%u", (unsigned)(page_index + 1U));
+        }
+        else if (!with_icon)
+        {
+            snprintf(s_nav_number[slot], sizeof(s_nav_number[slot]), "%u", (unsigned) (page_index + 1U));
             lv_label_set_text(label, s_nav_number[slot]);
         }
         /* a compact tab shows its icon alone; without an icon its number */
@@ -343,19 +369,26 @@ static void ui_pages_apply_tab_style(uint16_t selected_index)
         lv_obj_set_style_max_width(label, tab.w - 20 - (with_icon ? 32 : 0), LV_PART_MAIN);
         lv_obj_set_hidden(btn, false);
         ui_pages_style_nav_button(btn, label, (page_index == selected_index), false);
-        if (with_icon) {
+        if (with_icon)
+        {
             lv_obj_set_style_text_color(icon, lv_obj_get_style_text_color(label, LV_PART_MAIN), LV_PART_MAIN);
         }
     }
 
-    if (scroll_nav) {
+    if (scroll_nav)
+    {
         lv_obj_t *selected = selected_index == 0 ? s_nav_home_button : s_nav_extra_buttons[selected_index - 1];
-        if (selected) lv_obj_scroll_to_view(selected, LV_ANIM_OFF);
+        if (selected)
+        {
+            lv_obj_scroll_to_view(selected, LV_ANIM_OFF);
+        }
     }
 
-    for (; slot < (APP_MAX_PAGES - 1); slot++) {
+    for (; slot < (APP_MAX_PAGES - 1); slot++)
+    {
         s_nav_extra_page_index[slot] = APP_MAX_PAGES;
-        if (s_nav_extra_buttons[slot] != NULL) {
+        if (s_nav_extra_buttons[slot] != NULL)
+        {
             lv_obj_set_hidden(s_nav_extra_buttons[slot], true);
         }
     }
@@ -370,7 +403,8 @@ void ui_pages_set_stock_chip_handler(void (*handler)(void))
 
 static void ui_pages_stock_chip_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED || s_stock_chip_handler == NULL) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED || s_stock_chip_handler == NULL)
+    {
         return;
     }
     ESP_LOGI("ui_pages", "top bar chip tapped: stock");
@@ -379,7 +413,8 @@ static void ui_pages_stock_chip_event_cb(lv_event_t *event)
 
 static void ui_pages_wifi_chip_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
     ESP_LOGI("ui_pages", "top bar chip tapped: wifi");
@@ -388,7 +423,8 @@ static void ui_pages_wifi_chip_event_cb(lv_event_t *event)
 
 static void ui_pages_ha_chip_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
     ESP_LOGI("ui_pages", "top bar chip tapped: ha");
@@ -397,7 +433,8 @@ static void ui_pages_ha_chip_event_cb(lv_event_t *event)
 
 static void ui_pages_mqtt_chip_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
     ESP_LOGI("ui_pages", "top bar chip tapped: mqtt");
@@ -406,7 +443,8 @@ static void ui_pages_mqtt_chip_event_cb(lv_event_t *event)
 
 static void ui_pages_style_topbar_chip(lv_obj_t *obj)
 {
-    if (obj == NULL) {
+    if (obj == NULL)
+    {
         return;
     }
 
@@ -426,11 +464,14 @@ static void ui_pages_style_topbar_chip(lv_obj_t *obj)
 
 static bool ui_pages_topbar_slot_enabled(const char *slot)
 {
-    if (slot == NULL || slot[0] == '\0' || strcmp(slot, "none") == 0) {
+    if (slot == NULL || slot[0] == '\0' || strcmp(slot, "none") == 0)
+    {
         return false;
     }
-    for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++) {
-        if (strcmp(s_topbar_left_slots[i], slot) == 0) {
+    for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++)
+    {
+        if (strcmp(s_topbar_left_slots[i], slot) == 0)
+        {
             return true;
         }
     }
@@ -442,11 +483,12 @@ static bool ui_pages_topbar_slot_enabled(const char *slot)
  * text towards less: without the exchange suffix (".DE"), then on the 4-inch class (where 20 px is the smallest text,
  * docs/appearance.md "Panel4 readability") without the currency sign and finally the quote alone, each still at 20 px;
  * other boards go down to 16 px instead. Only when nothing fits the text is clipped. */
-typedef struct {
+typedef struct
+{
     ui_text_role_t role;
-    bool full_symbol;   /* the symbol as delivered (with its exchange suffix), else the part before the dot */
-    bool symbol;        /* the symbol at all */
-    bool euro;          /* the currency sign of a euro quote */
+    bool full_symbol; /* the symbol as delivered (with its exchange suffix), else the part before the dot */
+    bool symbol;      /* the symbol at all */
+    bool euro;        /* the currency sign of a euro quote */
 } ui_stock_variant_t;
 
 #if defined(CONFIG_APP_PANEL_VARIANT_4INCH_720) || defined(CONFIG_APP_PANEL_VARIANT_TAB5_1280)
@@ -469,43 +511,55 @@ static lv_coord_t ui_pages_apply_stock_text(lv_coord_t avail)
     char short_symbol[sizeof(s_stock_symbol)];
     strlcpy(short_symbol, s_stock_symbol, sizeof(short_symbol));
     char *dot = strchr(short_symbol, '.');
-    if (dot != NULL && dot != short_symbol) {
+    if (dot != NULL && dot != short_symbol)
+    {
         *dot = '\0';
     }
-    const int count = (int)(sizeof(k_stock_variants) / sizeof(k_stock_variants[0]));
+    const int count = (int) (sizeof(k_stock_variants) / sizeof(k_stock_variants[0]));
     char text[sizeof(s_stock_symbol) + sizeof(s_stock_value) + 2];
     lv_coord_t need = 0;
     int chosen = count - 1;
-    for (int v = 0; v < count; v++) {
+    for (int v = 0; v < count; v++)
+    {
         const ui_stock_variant_t *variant = &k_stock_variants[v];
-        if (variant->symbol) {
+        if (variant->symbol)
+        {
             snprintf(text, sizeof(text), "%s %s", variant->full_symbol ? s_stock_symbol : short_symbol, s_stock_value);
-        } else {
+        }
+        else
+        {
             snprintf(text, sizeof(text), "%s", s_stock_value);
         }
         const bool euro = s_stock_euro && variant->euro;
         lv_point_t size, euro_size = {0, 0};
         lv_text_get_size(&size, text, ui_font_role(variant->role), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (euro) {
+        if (euro)
+        {
             lv_text_get_size(&euro_size, "\xE2\x82\xAC", ui_font_role(variant->role), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         }
-        need = (lv_coord_t)(size.x + (euro ? 3 + euro_size.x : 0) + 16 + 4); /* chip padding, LVGL rounding */
-        if (need <= avail || v == count - 1) {
+        need = (lv_coord_t) (size.x + (euro ? 3 + euro_size.x : 0) + 16 + 4); /* chip padding, LVGL rounding */
+        if (need <= avail || v == count - 1)
+        {
             chosen = v;
             break;
         }
     }
     const ui_stock_variant_t *picked = &k_stock_variants[chosen];
-    if (picked->symbol) {
+    if (picked->symbol)
+    {
         snprintf(text, sizeof(text), "%s %s", picked->full_symbol ? s_stock_symbol : short_symbol, s_stock_value);
-    } else {
+    }
+    else
+    {
         snprintf(text, sizeof(text), "%s", s_stock_value);
     }
-    if (s_stock_labels[0] != NULL) {
+    if (s_stock_labels[0] != NULL)
+    {
         lv_label_set_text(s_stock_labels[0], text);
         lv_obj_set_style_text_font(s_stock_labels[0], ui_font_role(picked->role), LV_PART_MAIN);
     }
-    if (s_stock_euro_labels[0] != NULL) {
+    if (s_stock_euro_labels[0] != NULL)
+    {
         lv_obj_set_style_text_font(s_stock_euro_labels[0], ui_font_role(picked->role), LV_PART_MAIN);
         lv_obj_set_hidden(s_stock_euro_labels[0], !(s_stock_euro && picked->euro));
     }
@@ -517,13 +571,16 @@ static void ui_pages_layout_topbar_left(void)
     lv_coord_t x = 16;
     uint8_t shown = 0;
 
-    if (s_date_label != NULL) {
+    if (s_date_label != NULL)
+    {
         lv_obj_set_hidden(s_date_label, true);
     }
-    if (s_weather_chip != NULL) {
+    if (s_weather_chip != NULL)
+    {
         lv_obj_set_hidden(s_weather_chip, true);
     }
-    if (s_stock_chip != NULL) {
+    if (s_stock_chip != NULL)
+    {
         lv_obj_set_hidden(s_stock_chip, true);
     }
 
@@ -533,36 +590,48 @@ static void ui_pages_layout_topbar_left(void)
     const lv_coord_t clock_w = APP_VIEW_WIDTH < 1000 ? 88 : 180;
     const lv_coord_t limit = (APP_VIEW_WIDTH - clock_w) / 2 + s_clock_shift - 8;
 
-    for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++) {
-        if (shown >= max_shown) {
+    for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++)
+    {
+        if (shown >= max_shown)
+        {
             break;
         }
         const char *slot = s_topbar_left_slots[i];
-        if (slot[0] == '\0' || strcmp(slot, "none") == 0) {
+        if (slot[0] == '\0' || strcmp(slot, "none") == 0)
+        {
             continue;
         }
         bool repeated = false;
-        for (size_t j = 0; j < i; j++) {
+        for (size_t j = 0; j < i; j++)
+        {
             repeated = repeated || strcmp(slot, s_topbar_left_slots[j]) == 0;
         }
-        if (repeated) {
+        if (repeated)
+        {
             continue;
         }
         lv_obj_t *obj = NULL;
         lv_coord_t w = 0;
-        if (strcmp(slot, "date") == 0) {
+        if (strcmp(slot, "date") == 0)
+        {
             obj = s_date_label;
             w = APP_VIEW_WIDTH < 700 ? 116 : (APP_VIEW_WIDTH < 1000 ? 148 : 168);
-            /* A larger text step must not wrap the date into a second, clipped line (Tab5 at Largest: 32 px "28.09.2026" is wider than the slot). */
+            /* A larger text step must not wrap the date into a second, clipped line (Tab5 at Largest: 32 px "28.09.2026" is wider than the
+             * slot). */
             lv_obj_set_style_text_font(obj, ui_text_fit(lv_label_get_text(obj), ui_font_role(UI_TEXT_META), w, 56), LV_PART_MAIN);
-        } else if (strcmp(slot, "weather") == 0 && s_topbar_weather_has_value) {
+        }
+        else if (strcmp(slot, "weather") == 0 && s_topbar_weather_has_value)
+        {
             obj = s_weather_chip;
             w = APP_VIEW_WIDTH < 1000 ? 104 : 116;
-        } else if (strcmp(slot, "stock") == 0 && s_topbar_stock_has_value) {
+        }
+        else if (strcmp(slot, "stock") == 0 && s_topbar_stock_has_value)
+        {
             obj = s_stock_chip;
             w = ui_pages_apply_stock_text(limit - x);
         }
-        if (obj == NULL || x + w > limit) {
+        if (obj == NULL || x + w > limit)
+        {
             continue; /* nothing to show, or it would run into the clock */
         }
         lv_obj_set_width(obj, w);
@@ -575,31 +644,35 @@ static void ui_pages_layout_topbar_left(void)
 
 static bool ui_pages_utf8_from_codepoint(uint32_t codepoint, char out[5])
 {
-    if (out == NULL || codepoint == 0U || codepoint > 0x10FFFFU) {
+    if (out == NULL || codepoint == 0U || codepoint > 0x10FFFFU)
+    {
         return false;
     }
-    if (codepoint <= 0x7FU) {
-        out[0] = (char)codepoint;
+    if (codepoint <= 0x7FU)
+    {
+        out[0] = (char) codepoint;
         out[1] = '\0';
         return true;
     }
-    if (codepoint <= 0x7FFU) {
-        out[0] = (char)(0xC0U | ((codepoint >> 6) & 0x1FU));
-        out[1] = (char)(0x80U | (codepoint & 0x3FU));
+    if (codepoint <= 0x7FFU)
+    {
+        out[0] = (char) (0xC0U | ((codepoint >> 6) & 0x1FU));
+        out[1] = (char) (0x80U | (codepoint & 0x3FU));
         out[2] = '\0';
         return true;
     }
-    if (codepoint <= 0xFFFFU) {
-        out[0] = (char)(0xE0U | ((codepoint >> 12) & 0x0FU));
-        out[1] = (char)(0x80U | ((codepoint >> 6) & 0x3FU));
-        out[2] = (char)(0x80U | (codepoint & 0x3FU));
+    if (codepoint <= 0xFFFFU)
+    {
+        out[0] = (char) (0xE0U | ((codepoint >> 12) & 0x0FU));
+        out[1] = (char) (0x80U | ((codepoint >> 6) & 0x3FU));
+        out[2] = (char) (0x80U | (codepoint & 0x3FU));
         out[3] = '\0';
         return true;
     }
-    out[0] = (char)(0xF0U | ((codepoint >> 18) & 0x07U));
-    out[1] = (char)(0x80U | ((codepoint >> 12) & 0x3FU));
-    out[2] = (char)(0x80U | ((codepoint >> 6) & 0x3FU));
-    out[3] = (char)(0x80U | (codepoint & 0x3FU));
+    out[0] = (char) (0xF0U | ((codepoint >> 18) & 0x07U));
+    out[1] = (char) (0x80U | ((codepoint >> 12) & 0x3FU));
+    out[2] = (char) (0x80U | ((codepoint >> 6) & 0x3FU));
+    out[3] = (char) (0x80U | (codepoint & 0x3FU));
     out[4] = '\0';
     return true;
 }
@@ -616,7 +689,10 @@ static void ui_pages_betta_dismiss_cb(lv_event_t *event)
 static void ui_pages_betta_deleted(lv_event_t *event)
 {
     LV_UNUSED(event);
-    if (s_betta_lottie) lv_obj_delete(s_betta_lottie);
+    if (s_betta_lottie)
+    {
+        lv_obj_delete(s_betta_lottie);
+    }
     s_betta_overlay = NULL;
     s_betta_lottie = NULL;
     lv_free(s_betta_buf);
@@ -627,11 +703,13 @@ static void ui_pages_betta_deleted(lv_event_t *event)
 
 static void ui_pages_betta_show(void)
 {
-    if (s_betta_overlay != NULL) {
+    if (s_betta_overlay != NULL)
+    {
         return;
     }
     lv_obj_t *screen = lv_scr_act();
-    if (screen == NULL) {
+    if (screen == NULL)
+    {
         return;
     }
 
@@ -640,16 +718,19 @@ static void ui_pages_betta_show(void)
     /* ThorVG renders the lottie on the CPU. Pixel cost scales quadratically;
      * the weather tiles run smoothly at ~130 px, so keep the betta close to that
      * even though the screen is much larger. */
-    if (side > 220) {
+    if (side > 220)
+    {
         side = 220;
     }
-    if (side < 160) {
+    if (side < 160)
+    {
         side = 160;
     }
 
-    size_t buf_bytes = (size_t)side * (size_t)side * 4U + (size_t)LV_DRAW_BUF_ALIGN;
+    size_t buf_bytes = (size_t) side * (size_t) side * 4U + (size_t) LV_DRAW_BUF_ALIGN;
     s_betta_buf = lv_malloc(buf_bytes);
-    if (s_betta_buf == NULL) {
+    if (s_betta_buf == NULL)
+    {
         return;
     }
     memset(s_betta_buf, 0, buf_bytes);
@@ -667,8 +748,7 @@ static void ui_pages_betta_show(void)
 
     s_betta_lottie = lv_lottie_create(s_betta_overlay);
     lv_lottie_set_buffer(s_betta_lottie, side, side, s_betta_buf);
-    lv_lottie_set_src_data(s_betta_lottie, betta_lottie_start,
-                           (size_t)(betta_lottie_end - betta_lottie_start));
+    lv_lottie_set_src_data(s_betta_lottie, betta_lottie_start, (size_t) (betta_lottie_end - betta_lottie_start));
     lv_obj_set_size(s_betta_lottie, side, side);
     lv_obj_center(s_betta_lottie);
 
@@ -678,32 +758,37 @@ static void ui_pages_betta_show(void)
 
 static void ui_pages_betta_hide(void)
 {
-    if (s_betta_overlay != NULL) {
+    if (s_betta_overlay != NULL)
+    {
         lv_obj_del(s_betta_overlay);
         s_betta_overlay = NULL;
-        s_betta_lottie  = NULL;
+        s_betta_lottie = NULL;
     }
-    if (s_betta_buf != NULL) {
+    if (s_betta_buf != NULL)
+    {
         lv_free(s_betta_buf);
         s_betta_buf = NULL;
     }
-    s_betta_taps    = 0U;
+    s_betta_taps = 0U;
     s_betta_last_ms = 0U;
 }
 #endif
 
 /* Hidden: a double tap on the clock shows the last notification from Home Assistant again. */
 #define UI_CLOCK_DOUBLE_TAP_MS 500U
+
 static void ui_pages_clock_event_cb(lv_event_t *event)
 {
     static uint32_t last_tap_ms = 0U;
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
     const uint32_t now = lv_tick_get();
-    if (last_tap_ms != 0U && (now - last_tap_ms) <= UI_CLOCK_DOUBLE_TAP_MS) {
+    if (last_tap_ms != 0U && (now - last_tap_ms) <= UI_CLOCK_DOUBLE_TAP_MS)
+    {
         last_tap_ms = 0U;
-        (void)ui_notification_popup_show_last();
+        (void) ui_notification_popup_show_last();
         return;
     }
     last_tap_ms = now;
@@ -711,22 +796,26 @@ static void ui_pages_clock_event_cb(lv_event_t *event)
 
 static void ui_nav_home_button_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
-    if (s_page_count == 0) {
+    if (s_page_count == 0)
+    {
         return;
     }
     ui_pages_show_index(0);
 #if LV_USE_LOTTIE && APP_UI_BETTA_LOTTIE_ASSET
     /* Easter egg: count taps on the home button. */
     uint32_t now = lv_tick_get();
-    if (s_betta_last_ms != 0U && (now - s_betta_last_ms) > UI_BETTA_TAP_WINDOW_MS) {
+    if (s_betta_last_ms != 0U && (now - s_betta_last_ms) > UI_BETTA_TAP_WINDOW_MS)
+    {
         s_betta_taps = 0U;
     }
     s_betta_last_ms = now;
     s_betta_taps++;
-    if (s_betta_taps >= UI_BETTA_TAP_TARGET) {
+    if (s_betta_taps >= UI_BETTA_TAP_TARGET)
+    {
         s_betta_taps = 0U;
         ui_pages_betta_show();
     }
@@ -735,17 +824,20 @@ static void ui_nav_home_button_event_cb(lv_event_t *event)
 
 static void ui_nav_extra_button_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED)
+    {
         return;
     }
 
-    uintptr_t slot = (uintptr_t)lv_event_get_user_data(event);
-    if (slot >= (APP_MAX_PAGES - 1)) {
+    uintptr_t slot = (uintptr_t) lv_event_get_user_data(event);
+    if (slot >= (APP_MAX_PAGES - 1))
+    {
         return;
     }
 
     uint16_t page_index = s_nav_extra_page_index[slot];
-    if (page_index >= s_page_count) {
+    if (page_index >= s_page_count)
+    {
         return;
     }
     ui_pages_show_index(page_index);
@@ -762,7 +854,8 @@ static lv_color_t ui_pages_status_glyph_color(bool connected)
  * whenever the Wi-Fi chip changes width (the setup AP's "AP" text) or MQTT starts or stops. */
 static void ui_pages_layout_topbar_right(void)
 {
-    if (s_wifi_chip == NULL || s_api_chip == NULL || s_settings_chip == NULL) {
+    if (s_wifi_chip == NULL || s_api_chip == NULL || s_settings_chip == NULL)
+    {
         return;
     }
     lv_coord_t x = -TOPBAR_EDGE_PAD;
@@ -770,24 +863,30 @@ static void ui_pages_layout_topbar_right(void)
     x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
     lv_obj_align(s_wifi_chip, LV_ALIGN_RIGHT_MID, x, 0);
     x -= s_wifi_chip_w + TOPBAR_CHIP_GAP;
-    if (s_mqtt_chip != NULL && !lv_obj_is_hidden(s_mqtt_chip)) {
+    if (s_mqtt_chip != NULL && !lv_obj_is_hidden(s_mqtt_chip))
+    {
         lv_obj_align(s_mqtt_chip, LV_ALIGN_RIGHT_MID, x, 0);
         x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
     }
     lv_obj_align(s_api_chip, LV_ALIGN_RIGHT_MID, x, 0);
     lv_coord_t right_start = APP_VIEW_WIDTH + x - TOPBAR_STATUS_CHIP_W;
-    if (s_auxiliary_chip != NULL && !lv_obj_is_hidden(s_auxiliary_chip)) {
+    if (s_auxiliary_chip != NULL && !lv_obj_is_hidden(s_auxiliary_chip))
+    {
         lv_obj_update_layout(s_auxiliary_chip);
         right_start -= TOPBAR_CHIP_GAP + lv_obj_get_width(s_auxiliary_chip);
         lv_obj_set_pos(s_auxiliary_chip, right_start, (60 - lv_obj_get_height(s_auxiliary_chip)) / 2);
     }
-    if (s_crash_warning != NULL && !lv_obj_is_hidden(s_crash_warning)) {
+    if (s_crash_warning != NULL && !lv_obj_is_hidden(s_crash_warning))
+    {
         right_start -= TOPBAR_CHIP_GAP + TOPBAR_STATUS_CHIP_W;
         lv_obj_set_pos(s_crash_warning, right_start, 10);
     }
     lv_coord_t clock_w = APP_VIEW_WIDTH < 1000 ? 88 : 180;
     s_clock_shift = LV_MIN(0, right_start - 8 - (APP_VIEW_WIDTH + clock_w) / 2);
-    if (s_time_label != NULL) lv_obj_align(s_time_label, LV_ALIGN_CENTER, s_clock_shift, 0);
+    if (s_time_label != NULL)
+    {
+        lv_obj_align(s_time_label, LV_ALIGN_CENTER, s_clock_shift, 0);
+    }
     ui_pages_layout_topbar_left();
 }
 
@@ -799,7 +898,8 @@ void ui_pages_set_topbar_auxiliary(lv_obj_t *button)
 
 void ui_pages_set_alert_warning(bool visible)
 {
-    if (s_crash_warning != NULL && lv_obj_is_hidden(s_crash_warning) == visible) {
+    if (s_crash_warning != NULL && lv_obj_is_hidden(s_crash_warning) == visible)
+    {
         lv_obj_set_hidden(s_crash_warning, !visible);
         ui_pages_layout_topbar_right();
     }
@@ -810,22 +910,25 @@ void ui_pages_set_alert_warning(bool visible)
  * "off" colored while a started client is disconnected. */
 static void ui_pages_refresh_mqtt_glyph(void)
 {
-    if (s_api_mqtt_glyph == NULL || s_mqtt_chip == NULL || s_api_chip == NULL) {
+    if (s_api_mqtt_glyph == NULL || s_mqtt_chip == NULL || s_api_chip == NULL)
+    {
         return;
     }
     const bool started = mqtt_mgr_is_started();
-    if (lv_obj_is_hidden(s_mqtt_chip) == started) {
+    if (lv_obj_is_hidden(s_mqtt_chip) == started)
+    {
         lv_obj_set_hidden(s_mqtt_chip, !started);
         ui_pages_layout_topbar_right(); /* the HA chip makes room for the MQTT chip */
     }
-    if (started) {
+    if (started)
+    {
         lv_obj_set_style_text_color(s_api_mqtt_glyph, ui_pages_status_glyph_color(mqtt_mgr_is_connected()), LV_PART_MAIN);
     }
 }
 
 static void ui_pages_mqtt_status_timer_cb(lv_timer_t *timer)
 {
-    (void)timer;
+    (void) timer;
     ui_pages_refresh_mqtt_glyph();
 }
 
@@ -843,12 +946,14 @@ static lv_obj_t *ui_pages_create_status_chip(lv_obj_t *parent, lv_event_cb_t cli
     lv_obj_set_scrollable(chip, false);
     lv_obj_set_clickable(chip, true);
     lv_obj_set_ext_click_area(chip, TOPBAR_CHIP_TOUCH_PAD);
-    if (clicked) lv_obj_add_event_cb(chip, clicked, LV_EVENT_CLICKED, user_data);
+    if (clicked)
+    {
+        lv_obj_add_event_cb(chip, clicked, LV_EVENT_CLICKED, user_data);
+    }
     return chip;
 }
 
-lv_obj_t *ui_pages_create_topbar_action(lv_obj_t *parent, const char *symbol,
-    lv_event_cb_t clicked, void *user_data)
+lv_obj_t *ui_pages_create_topbar_action(lv_obj_t *parent, const char *symbol, lv_event_cb_t clicked, void *user_data)
 {
     lv_obj_t *chip = ui_pages_create_status_chip(parent, clicked, user_data);
     lv_obj_t *glyph = lv_label_create(chip);
@@ -859,11 +964,14 @@ lv_obj_t *ui_pages_create_topbar_action(lv_obj_t *parent, const char *symbol,
 }
 
 static void ui_pages_alert_clicked(lv_event_t *event)
-{ (void)event; ui_alert_center_open(); }
+{
+    (void) event;
+    ui_alert_center_open();
+}
 
 static void ui_pages_settings_clicked(lv_event_t *event)
 {
-    (void)event;
+    (void) event;
     ui_screen_settings_open();
 }
 
@@ -905,7 +1013,8 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
     lv_obj_set_hidden(s_stock_chip, true);
     lv_obj_set_clickable(s_stock_chip, true);
     lv_obj_add_event_cb(s_stock_chip, ui_pages_stock_chip_event_cb, LV_EVENT_CLICKED, NULL);
-    for (size_t i = 0; i < 3U; i++) {
+    for (size_t i = 0; i < 3U; i++)
+    {
         s_stock_rows[i] = lv_obj_create(s_stock_chip);
         lv_obj_remove_style_all(s_stock_rows[i]);
         lv_obj_set_size(s_stock_rows[i], LV_PCT(100), LV_PCT(100));
@@ -968,10 +1077,12 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
     lv_obj_align(s_weather_icon_label, LV_ALIGN_RIGHT_MID, -4, 0);
     lv_obj_set_style_text_color(s_weather_icon_label, lv_color_hex(APP_UI_COLOR_WEATHER_ICON), LV_PART_MAIN);
     const lv_font_t *weather_font = mdi_font_weather_20();
-    if (weather_font == NULL) {
+    if (weather_font == NULL)
+    {
         weather_font = mdi_font_weather_small();
     }
-    if (weather_font != NULL) {
+    if (weather_font != NULL)
+    {
         lv_obj_set_style_text_font(s_weather_icon_label, weather_font, LV_PART_MAIN);
     }
     lv_obj_set_style_text_align(s_weather_icon_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -988,7 +1099,8 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
 
     const lv_font_t *status_font = APP_VIEW_WIDTH < 1000 ? mdi_font_status_20() : mdi_font_status_24();
 
-    if (status_font != NULL) {
+    if (status_font != NULL)
+    {
         s_api_ha_glyph = lv_label_create(s_api_chip);
         lv_obj_set_style_text_font(s_api_ha_glyph, status_font, LV_PART_MAIN);
         lv_label_set_text(s_api_ha_glyph, MDI_GLYPH_HOME_ASSISTANT);
@@ -998,7 +1110,9 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
         lv_obj_set_style_text_font(s_api_mqtt_glyph, status_font, LV_PART_MAIN);
         lv_label_set_text(s_api_mqtt_glyph, MDI_GLYPH_MQTT);
         lv_obj_set_style_text_color(s_api_mqtt_glyph, ui_pages_status_glyph_color(false), LV_PART_MAIN);
-    } else {
+    }
+    else
+    {
         s_api_icon = lv_label_create(s_api_chip);
         lv_obj_set_style_text_font(s_api_icon, TOPBAR_ICON_FONT, LV_PART_MAIN);
         lv_label_set_text(s_api_icon, ui_i18n_get("topbar.ha", "HA"));
@@ -1006,7 +1120,8 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
     }
 
     ui_pages_refresh_mqtt_glyph();
-    if (s_mqtt_status_timer == NULL) {
+    if (s_mqtt_status_timer == NULL)
+    {
         s_mqtt_status_timer = lv_timer_create(ui_pages_mqtt_status_timer_cb, 2000, NULL);
     }
 
@@ -1017,7 +1132,7 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
     lv_obj_set_style_text_font(s_wifi_icon, TOPBAR_ICON_FONT, 0);
     lv_label_set_text(s_wifi_icon, APP_SYMBOL_WIFI_OFF);
     ui_pages_layout_topbar_right();
-    (void)ui_license_warning_attach(s_topbar, s_time_label, APP_CONTENT_BOX_Y);
+    (void) ui_license_warning_attach(s_topbar, s_time_label, APP_CONTENT_BOX_Y);
 }
 
 static void ui_pages_create_nav(lv_obj_t *screen)
@@ -1057,13 +1172,14 @@ static void ui_pages_create_nav(lv_obj_t *screen)
     lv_label_set_long_mode(s_nav_home_title, LV_LABEL_LONG_DOT);
     lv_obj_set_hidden(s_nav_home_title, true);
 
-    for (uint16_t i = 0; i < (APP_MAX_PAGES - 1); i++) {
+    for (uint16_t i = 0; i < (APP_MAX_PAGES - 1); i++)
+    {
         lv_obj_t *btn = lv_obj_create(s_nav_bar);
         lv_obj_remove_style_all(btn);
         lv_obj_set_ext_click_area(btn, 10);
         lv_obj_set_clickable(btn, true);
         lv_obj_set_scrollable(btn, false);
-        lv_obj_add_event_cb(btn, ui_nav_extra_button_event_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+        lv_obj_add_event_cb(btn, ui_nav_extra_button_event_cb, LV_EVENT_CLICKED, (void *) (uintptr_t) i);
 
         lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1111,7 +1227,8 @@ void ui_pages_init(void)
     s_weather_temp_label = NULL;
     s_weather_icon_label = NULL;
     strlcpy(s_topbar_left_slots[0], "date", sizeof(s_topbar_left_slots[0]));
-    for (size_t i = 1; i < APP_TOPBAR_LEFT_SLOTS; i++) {
+    for (size_t i = 1; i < APP_TOPBAR_LEFT_SLOTS; i++)
+    {
         s_topbar_left_slots[i][0] = '\0';
     }
     s_topbar_weather_has_value = false;
@@ -1124,7 +1241,8 @@ void ui_pages_init(void)
     s_auxiliary_chip = NULL;
     s_api_ha_glyph = NULL;
     s_api_mqtt_glyph = NULL;
-    if (s_mqtt_status_timer != NULL) {
+    if (s_mqtt_status_timer != NULL)
+    {
         lv_timer_delete(s_mqtt_status_timer);
         s_mqtt_status_timer = NULL;
     }
@@ -1196,7 +1314,8 @@ void ui_pages_reset(void)
 
 lv_obj_t *ui_pages_add(const char *page_id, const char *title)
 {
-    if (s_page_count >= APP_MAX_PAGES || page_id == NULL || page_id[0] == '\0' || s_content_box == NULL) {
+    if (s_page_count >= APP_MAX_PAGES || page_id == NULL || page_id[0] == '\0' || s_content_box == NULL)
+    {
         return NULL;
     }
 
@@ -1218,24 +1337,32 @@ lv_obj_t *ui_pages_add(const char *page_id, const char *title)
     s_pages[index].container = container;
 
     s_page_count++;
-    if (s_default_clock) { lv_obj_delete(s_default_clock); s_default_clock = NULL; }
-    ui_pages_apply_tab_style((uint16_t)(s_current_index >= 0 ? s_current_index : 0));
+    if (s_default_clock)
+    {
+        lv_obj_delete(s_default_clock);
+        s_default_clock = NULL;
+    }
+    ui_pages_apply_tab_style((uint16_t) (s_current_index >= 0 ? s_current_index : 0));
     return container;
 }
 
 lv_obj_t *ui_pages_show_default(void)
 {
     if (s_page_count == 0 && s_content_box && !s_default_clock)
+    {
         s_default_clock = ui_flip_clock_create(s_content_box, s_clock_24h);
+    }
     return s_default_clock;
 }
 
 void ui_pages_set_icon(const char *page_id, const char *icon_key)
 {
-    for (uint16_t i = 0; i < s_page_count; i++) {
-        if (page_id != NULL && strncmp(page_id, s_pages[i].id, APP_MAX_PAGE_ID_LEN) == 0) {
+    for (uint16_t i = 0; i < s_page_count; i++)
+    {
+        if (page_id != NULL && strncmp(page_id, s_pages[i].id, APP_MAX_PAGE_ID_LEN) == 0)
+        {
             snprintf(s_pages[i].icon, sizeof(s_pages[i].icon), "%s", icon_key != NULL ? icon_key : "");
-            ui_pages_apply_tab_style((uint16_t)(s_current_index >= 0 ? s_current_index : 0));
+            ui_pages_apply_tab_style((uint16_t) (s_current_index >= 0 ? s_current_index : 0));
             return;
         }
     }
@@ -1247,13 +1374,17 @@ static char s_switch_page[APP_MAX_PAGE_ID_LEN];
 
 static void ui_pages_refr_finish_cb(lv_event_t *e)
 {
-    (void)e;
+    (void) e;
     /* Every finished refresh within 700 ms of a switch: the last one is when the page is complete. */
-    if (s_switch_us != 0) {
-        const int ms = (int)((esp_timer_get_time() - s_switch_us) / 1000);
-        if (ms > 700) {
+    if (s_switch_us != 0)
+    {
+        const int ms = (int) ((esp_timer_get_time() - s_switch_us) / 1000);
+        if (ms > 700)
+        {
             s_switch_us = 0;
-        } else {
+        }
+        else
+        {
             ESP_LOGI("ui_pages", "page %s: frame done %d ms after the switch", s_switch_page, ms);
         }
     }
@@ -1261,29 +1392,42 @@ static void ui_pages_refr_finish_cb(lv_event_t *e)
 
 bool ui_pages_show_index(uint16_t index)
 {
-    if (index >= s_page_count) {
+    if (index >= s_page_count)
+    {
         return false;
     }
 
-    if (s_current_index == (int16_t)index) return true;
+    if (s_current_index == (int16_t) index)
+    {
+        return true;
+    }
     const bool animate = s_current_index >= 0;
     ui_transition_finish();
-    for (uint16_t i = 0; i < s_page_count; i++) {
-        if (s_pages[i].container == NULL) {
+    for (uint16_t i = 0; i < s_page_count; i++)
+    {
+        if (s_pages[i].container == NULL)
+        {
             continue;
         }
-        if (i == index) {
+        if (i == index)
+        {
             lv_obj_set_hidden(s_pages[i].container, false);
-        } else {
+        }
+        else
+        {
             lv_obj_set_hidden(s_pages[i].container, true);
         }
     }
-    s_current_index = (int16_t)index;
-    if (animate) ui_transition_page_enter(s_pages[index].container);
+    s_current_index = (int16_t) index;
+    if (animate)
+    {
+        ui_transition_page_enter(s_pages[index].container);
+    }
     {
         static bool s_refr_cb_added = false;
         lv_display_t *disp = lv_display_get_default();
-        if (!s_refr_cb_added && disp != NULL) {
+        if (!s_refr_cb_added && disp != NULL)
+        {
             lv_display_add_event_cb(disp, ui_pages_refr_finish_cb, LV_EVENT_REFR_READY, NULL);
             s_refr_cb_added = true;
         }
@@ -1291,7 +1435,8 @@ bool ui_pages_show_index(uint16_t index)
         s_switch_us = esp_timer_get_time();
     }
     ui_pages_apply_tab_style(index);
-    if (s_show_cb != NULL) {
+    if (s_show_cb != NULL)
+    {
         s_show_cb(s_pages[index].id, index);
     }
     return true;
@@ -1299,11 +1444,14 @@ bool ui_pages_show_index(uint16_t index)
 
 bool ui_pages_show(const char *page_id)
 {
-    if (page_id == NULL) {
+    if (page_id == NULL)
+    {
         return false;
     }
-    for (uint16_t i = 0; i < s_page_count; i++) {
-        if (strncmp(page_id, s_pages[i].id, APP_MAX_PAGE_ID_LEN) == 0) {
+    for (uint16_t i = 0; i < s_page_count; i++)
+    {
+        if (strncmp(page_id, s_pages[i].id, APP_MAX_PAGE_ID_LEN) == 0)
+        {
             return ui_pages_show_index(i);
         }
     }
@@ -1312,16 +1460,18 @@ bool ui_pages_show(const char *page_id)
 
 bool ui_pages_next(void)
 {
-    if (s_page_count == 0) {
+    if (s_page_count == 0)
+    {
         return false;
     }
-    uint16_t next = (uint16_t)(((s_current_index < 0 ? 0 : s_current_index) + 1) % s_page_count);
+    uint16_t next = (uint16_t) (((s_current_index < 0 ? 0 : s_current_index) + 1) % s_page_count);
     return ui_pages_show_index(next);
 }
 
 const char *ui_pages_current_id(void)
 {
-    if (s_current_index < 0 || (uint16_t)s_current_index >= s_page_count) {
+    if (s_current_index < 0 || (uint16_t) s_current_index >= s_page_count)
+    {
         return "";
     }
     return s_pages[s_current_index].id;
@@ -1341,65 +1491,78 @@ static bool s_wifi_show_signal = false;
 
 static const char *ui_pages_wifi_signal_symbol(int level)
 {
-    switch (level) {
-    case WIFI_SIGNAL_WEAK:
-        return APP_SYMBOL_WIFI_WEAK;
-    case WIFI_SIGNAL_MEDIUM:
-        return APP_SYMBOL_WIFI_MEDIUM;
-    default:
-        return APP_SYMBOL_WIFI_STRONG; /* also before the first reading */
+    switch (level)
+    {
+        case WIFI_SIGNAL_WEAK:
+            return APP_SYMBOL_WIFI_WEAK;
+        case WIFI_SIGNAL_MEDIUM:
+            return APP_SYMBOL_WIFI_MEDIUM;
+        default:
+            return APP_SYMBOL_WIFI_STRONG; /* also before the first reading */
     }
 }
 
 static void ui_pages_wifi_signal_timer_cb(lv_timer_t *timer)
 {
-    (void)timer;
-    if (!s_wifi_show_signal || s_wifi_icon == NULL) {
+    (void) timer;
+    if (!s_wifi_show_signal || s_wifi_icon == NULL)
+    {
         return;
     }
     int8_t rssi = 0;
-    if (wifi_mgr_try_get_sta_rssi(&rssi) != ESP_OK) {
+    if (wifi_mgr_try_get_sta_rssi(&rssi) != ESP_OK)
+    {
         return;
     }
     const int level = wifi_signal_level(rssi, s_wifi_signal_level);
-    if (level != s_wifi_signal_level) {
+    if (level != s_wifi_signal_level)
+    {
         s_wifi_signal_level = level;
         lv_label_set_text(s_wifi_icon, ui_pages_wifi_signal_symbol(level));
     }
 }
 
-void ui_pages_set_topbar_status(
-    bool wifi_connected, bool wifi_setup_ap_active, bool api_connected, bool api_initial_sync_done)
+void ui_pages_set_topbar_status(bool wifi_connected, bool wifi_setup_ap_active, bool api_connected, bool api_initial_sync_done)
 {
     ui_conn_popup_set_api_status(api_connected, api_initial_sync_done);
     lv_color_t on = lv_color_hex(APP_UI_COLOR_TOPBAR_STATUS_ON);
     lv_color_t off = lv_color_hex(APP_UI_COLOR_TOPBAR_STATUS_OFF);
 
-    if (s_wifi_icon != NULL) {
+    if (s_wifi_icon != NULL)
+    {
         char wifi_text[32] = {0};
         snprintf(wifi_text, sizeof(wifi_text), "%s", APP_SYMBOL_WIFI_OFF);
         lv_color_t wifi_color = off;
-        if (net_mgr_uses_ethernet()) {
+        if (net_mgr_uses_ethernet())
+        {
             snprintf(wifi_text, sizeof(wifi_text), "ETH");
             wifi_color = ui_pages_status_glyph_color(true);
-        } else if (wifi_setup_ap_active) {
+        }
+        else if (wifi_setup_ap_active)
+        {
             snprintf(wifi_text, sizeof(wifi_text), "%s %s", ui_i18n_get("topbar.ap", "AP"), APP_SYMBOL_WIFI);
             wifi_color = on;
-        } else if (wifi_connected) {
+        }
+        else if (wifi_connected)
+        {
             /* Same blue as the Home Assistant/MQTT glyphs once actually joined to a network,
              * not just the neutral "on" gray -- matches ui_pages_status_glyph_color() below. */
-            if (!s_wifi_show_signal) {
+            if (!s_wifi_show_signal)
+            {
                 s_wifi_signal_level = WIFI_SIGNAL_UNKNOWN; /* a new connection: no reading yet */
             }
             snprintf(wifi_text, sizeof(wifi_text), "%s", ui_pages_wifi_signal_symbol(s_wifi_signal_level));
             wifi_color = ui_pages_status_glyph_color(true);
         }
         const bool show_signal = wifi_connected && !wifi_setup_ap_active && !net_mgr_uses_ethernet();
-        if (show_signal && !s_wifi_show_signal) {
-            if (s_wifi_signal_timer == NULL) {
+        if (show_signal && !s_wifi_show_signal)
+        {
+            if (s_wifi_signal_timer == NULL)
+            {
                 s_wifi_signal_timer = lv_timer_create(ui_pages_wifi_signal_timer_cb, TOPBAR_WIFI_SIGNAL_POLL_MS, NULL);
             }
-            if (s_wifi_signal_timer != NULL) {
+            if (s_wifi_signal_timer != NULL)
+            {
                 lv_timer_ready(s_wifi_signal_timer); /* first reading right after connecting */
             }
         }
@@ -1408,7 +1571,8 @@ void ui_pages_set_topbar_status(
         lv_label_set_text(s_wifi_icon, wifi_text);
         lv_obj_set_style_text_color(s_wifi_icon, wifi_color, LV_PART_MAIN);
         const lv_coord_t wifi_w = (wifi_setup_ap_active || net_mgr_uses_ethernet()) ? TOPBAR_WIFI_AP_CHIP_W : TOPBAR_STATUS_CHIP_W;
-        if (s_wifi_chip_w != wifi_w) {
+        if (s_wifi_chip_w != wifi_w)
+        {
             s_wifi_chip_w = wifi_w;
             lv_obj_set_width(s_wifi_chip, wifi_w);
             ui_pages_layout_topbar_right();
@@ -1419,11 +1583,13 @@ void ui_pages_set_topbar_status(
      * blue. Otherwise the "off" gray. */
     const lv_color_t api_color = ui_pages_status_glyph_color(api_connected);
     const lv_opa_t api_opa = (api_connected && !api_initial_sync_done) ? LV_OPA_60 : LV_OPA_COVER;
-    if (s_api_ha_glyph != NULL) {
+    if (s_api_ha_glyph != NULL)
+    {
         lv_obj_set_style_text_color(s_api_ha_glyph, api_color, LV_PART_MAIN);
         lv_obj_set_style_text_opa(s_api_ha_glyph, api_opa, LV_PART_MAIN);
     }
-    if (s_api_icon != NULL) {
+    if (s_api_icon != NULL)
+    {
         lv_obj_set_style_text_color(s_api_icon, api_color, LV_PART_MAIN);
         lv_obj_set_style_text_opa(s_api_icon, api_opa, LV_PART_MAIN);
     }
@@ -1433,7 +1599,8 @@ void ui_pages_set_topbar_status(
 void ui_pages_set_topbar_left_slots(const char *slot_1, const char *slot_2, const char *slot_3)
 {
     const char *slots[APP_TOPBAR_LEFT_SLOTS] = {slot_1, slot_2, slot_3};
-    for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++) {
+    for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++)
+    {
         snprintf(s_topbar_left_slots[i], sizeof(s_topbar_left_slots[i]), "%s", slots[i] != NULL ? slots[i] : "");
     }
     ui_pages_layout_topbar_left();
@@ -1447,7 +1614,8 @@ void ui_pages_set_clock_24h(bool format_24h)
 
 void ui_pages_set_topbar_datetime(const struct tm *timeinfo)
 {
-    if (timeinfo == NULL) {
+    if (timeinfo == NULL)
+    {
         return;
     }
 
@@ -1456,12 +1624,14 @@ void ui_pages_set_topbar_datetime(const struct tm *timeinfo)
     panel_date_from_tm(date_buf, sizeof(date_buf), timeinfo, PANEL_DATE_FULL);
     strftime(time_buf, sizeof(time_buf), s_clock_24h ? "%H:%M" : "%I:%M %p", timeinfo);
 
-    if (s_date_label != NULL) {
+    if (s_date_label != NULL)
+    {
         lv_label_set_text(s_date_label, date_buf);
     }
-    if (s_time_label != NULL) {
-        lv_obj_set_style_text_font(s_time_label, ui_text_fit(time_buf, ui_font_role(UI_TEXT_VALUE),
-            APP_VIEW_WIDTH < 1000 ? 88 : 180, APP_CONTENT_BOX_Y - 8), 0);
+    if (s_time_label != NULL)
+    {
+        lv_obj_set_style_text_font(
+            s_time_label, ui_text_fit(time_buf, ui_font_role(UI_TEXT_VALUE), APP_VIEW_WIDTH < 1000 ? 88 : 180, APP_CONTENT_BOX_Y - 8), 0);
         lv_label_set_text(s_time_label, time_buf);
     }
     ui_pages_layout_topbar_left();
@@ -1469,11 +1639,13 @@ void ui_pages_set_topbar_datetime(const struct tm *timeinfo)
 
 void ui_pages_set_topbar_weather(bool visible, float temperature, const char *unit, uint32_t icon_codepoint)
 {
-    (void)unit;
-    if (s_weather_chip == NULL || s_weather_temp_label == NULL || s_weather_icon_label == NULL) {
+    (void) unit;
+    if (s_weather_chip == NULL || s_weather_temp_label == NULL || s_weather_icon_label == NULL)
+    {
         return;
     }
-    if (!visible || !ui_pages_topbar_slot_enabled("weather")) {
+    if (!visible || !ui_pages_topbar_slot_enabled("weather"))
+    {
         s_topbar_weather_has_value = false;
         ui_pages_layout_topbar_left();
         return;
@@ -1481,13 +1653,16 @@ void ui_pages_set_topbar_weather(bool visible, float temperature, const char *un
 
     char temp_text[16] = {0};
     /* Trailing space: the label is right aligned, so it keeps the temperature off the icon. */
-    snprintf(temp_text, sizeof(temp_text), "%.0f\xC2\xB0 ", (double)temperature);
+    snprintf(temp_text, sizeof(temp_text), "%.0f\xC2\xB0 ", (double) temperature);
     lv_label_set_text(s_weather_temp_label, temp_text);
 
     char icon_text[5] = {0};
-    if (ui_pages_utf8_from_codepoint(icon_codepoint, icon_text)) {
+    if (ui_pages_utf8_from_codepoint(icon_codepoint, icon_text))
+    {
         lv_label_set_text(s_weather_icon_label, icon_text);
-    } else {
+    }
+    else
+    {
         lv_label_set_text(s_weather_icon_label, "");
     }
     s_topbar_weather_has_value = true;
@@ -1496,10 +1671,12 @@ void ui_pages_set_topbar_weather(bool visible, float temperature, const char *un
 
 void ui_pages_set_topbar_stocks(const ui_pages_stock_item_t *items, size_t count)
 {
-    if (s_stock_chip == NULL) {
+    if (s_stock_chip == NULL)
+    {
         return;
     }
-    if (items == NULL || count == 0 || !ui_pages_topbar_slot_enabled("stock")) {
+    if (items == NULL || count == 0 || !ui_pages_topbar_slot_enabled("stock"))
+    {
         s_topbar_stock_has_value = false;
         ui_pages_layout_topbar_left();
         return;
@@ -1507,42 +1684,57 @@ void ui_pages_set_topbar_stocks(const ui_pages_stock_item_t *items, size_t count
 
     size_t visible_count = 0;
     size_t max_items = 1U;
-    for (size_t i = 0; i < 3U; i++) {
-        if (s_stock_labels[i] == NULL) {
+    for (size_t i = 0; i < 3U; i++)
+    {
+        if (s_stock_labels[i] == NULL)
+        {
             continue;
         }
-        if (i < max_items && i < count && items[i].symbol[0] != '\0' && items[i].value[0] != '\0') {
+        if (i < max_items && i < count && items[i].symbol[0] != '\0' && items[i].value[0] != '\0')
+        {
             strlcpy(s_stock_symbol, items[i].symbol, sizeof(s_stock_symbol));
             strlcpy(s_stock_value, items[i].value, sizeof(s_stock_value));
             s_stock_euro = items[i].value_is_euro;
             lv_label_set_text_fmt(s_stock_labels[i], "%s %s", s_stock_symbol, s_stock_value); /* refitted by the layout */
-            if (s_stock_rows[i] != NULL) {
+            if (s_stock_rows[i] != NULL)
+            {
                 lv_obj_set_hidden(s_stock_rows[i], false);
             }
             lv_obj_set_hidden(s_stock_labels[i], false);
-            if (s_stock_euro_labels[i] != NULL) {
-                if (items[i].value_is_euro) {
+            if (s_stock_euro_labels[i] != NULL)
+            {
+                if (items[i].value_is_euro)
+                {
                     lv_obj_set_hidden(s_stock_euro_labels[i], false);
-                } else {
+                }
+                else
+                {
                     lv_obj_set_hidden(s_stock_euro_labels[i], true);
                 }
             }
             visible_count++;
-        } else {
+        }
+        else
+        {
             lv_label_set_text(s_stock_labels[i], "");
-            if (s_stock_rows[i] != NULL) {
+            if (s_stock_rows[i] != NULL)
+            {
                 lv_obj_set_hidden(s_stock_rows[i], true);
             }
             lv_obj_set_hidden(s_stock_labels[i], true);
-            if (s_stock_euro_labels[i] != NULL) {
+            if (s_stock_euro_labels[i] != NULL)
+            {
                 lv_obj_set_hidden(s_stock_euro_labels[i], true);
             }
         }
     }
 
-    if (visible_count == 0) {
+    if (visible_count == 0)
+    {
         s_topbar_stock_has_value = false;
-    } else {
+    }
+    else
+    {
         s_topbar_stock_has_value = true;
     }
     ui_pages_layout_topbar_left();

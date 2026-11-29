@@ -13,8 +13,10 @@
 #include <string.h>
 #include <unistd.h>
 
+/** @brief Maximum destination path length in bytes, excluding the suffix and terminator. */
 #define ATOMIC_FILE_PATH_MAX 160
-#define ATOMIC_FILE_SUFFIX   ".tmp"
+/** @brief Sibling file suffix; interrupted writes stay out of JSON file listings. */
+#define ATOMIC_FILE_SUFFIX ".tmp"
 
 esp_err_t atomic_file_write_locked(const char *path, const void *data, size_t len)
 {

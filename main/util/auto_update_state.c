@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/** @brief Keep stored tags NUL-terminated; a NULL tag is stored as empty. */
 static void copy_tag(char out[AUTO_UPDATE_TAG_LEN], const char *tag)
 {
     snprintf(out, AUTO_UPDATE_TAG_LEN, "%s", tag != NULL ? tag : "");

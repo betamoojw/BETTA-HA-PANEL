@@ -8,6 +8,7 @@
 #include "esp_attr.h"
 #include "esp_system.h"
 
+/** @brief Single RTC slot consumed and cleared at boot, even if the reset was not a panic. */
 static RTC_NOINIT_ATTR coredump_diagnostic_marker_t s_marker;
 
 void coredump_diagnostics_mark(const coredump_diagnostic_t *data)

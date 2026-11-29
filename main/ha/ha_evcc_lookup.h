@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
  * Bounded evcc config-entry/related/get_entries lookup. HA-task-owned requests; HTTP only requests a restart. */
+/** @file
+ * @brief Resolve evcc loadpoint and site bindings from integration registry entries.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -19,13 +22,16 @@ void ha_evcc_lookup_request(void);
 void ha_evcc_lookup_cancel(void);
 /* HA task: whether a request is waiting to be sent. */
 bool ha_evcc_lookup_is_due(int64_t now_ms);
-/* HA task: the next request with msg_id, or NULL when nothing is due (the caller deletes it). */
+/** @return On the HA task, a caller-owned request tagged with msg_id, or NULL when not due. */
 cJSON *ha_evcc_lookup_next_request(uint32_t msg_id, int64_t now_ms);
 /* HA task: forgets the request of a failed send. */
 void ha_evcc_lookup_send_failed(void);
-/* HA task: stores an answer; false if msg_id is not ours. */
+/** @brief Apply a result on the HA task only if its ID matches the pending request.
+ * @return False for an unrelated ID.
+ */
 bool ha_evcc_lookup_handle_result(uint32_t msg_id, bool success, const cJSON *result);
 
-/* Any task: {"status":"idle|pending|ready|error","loadpoints":[{"id","name","entities":{<layout key>:<entity id>}}]}.
- * Caller frees with cJSON_free(); NULL without memory. */
+/** @return A copied JSON snapshot of the lookup status and loadpoint bindings, or NULL on allocation failure.
+ * @note Callable from any task. Release the returned string with cJSON_free().
+ */
 char *ha_evcc_lookup_json(void);

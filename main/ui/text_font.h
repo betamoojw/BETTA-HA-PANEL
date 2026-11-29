@@ -15,6 +15,9 @@
  * font (its glyphs show as the placeholder box). None of them returns NULL, and a key that was created before keeps its instance.
  * ui_font_emoji_for_text() may return NULL: a text font without the emoji fallback is valid. ui_fonts_stats() counts both causes.
  */
+/** @file
+ * @brief Cache LVGL fonts, compose fallback faces, and resolve semantic roles in nested tile contexts.
+ */
 #pragma once
 
 #include "lvgl.h"
@@ -23,7 +26,7 @@
 
 #define UI_FONT_MAX_INSTANCES 96
 
-/* User step 0 (Standard), 1 (Larger), 2 (Largest); applies to fonts requested after the call, so rebuild the UI after changing it. */
+/** @brief Set the user text step for future font requests; rebuild to update existing labels. */
 void ui_fonts_set_user_step(int step);
 int ui_fonts_user_step(void);
 
@@ -31,23 +34,34 @@ int ui_fonts_user_step(void);
 void ui_fonts_set_board(text_board_t board);
 text_board_t ui_fonts_board(void);
 
-/* A widget builds and updates its text inside a tile context: the size of the tile caps how far its text may grow
+/** @brief Start a tile font context, capping role growth to the tile's measured space.
+ *
+ * A widget builds and updates its text inside a tile context: the size of the tile caps how far its text may grow
  * (text_scale_tile_cap), so a tile that is too small keeps a smaller text instead of overlapping. The widget factory sets the
- * context around every widget callback; popups, the bars and pages outside a tile are not capped. ui_fonts_set_cap_override(n)
- * forces the cap of every tile (-1..TEXT_TILE_CAP_NONE) for calibration and tests; -2 turns it off.
- * Cap -1 is the S3's compact base size and must remain independently testable. */
+ * context around widget callbacks; popups, bars and pages outside a tile are not capped.
+ *
+ * @param widget_type Type used to select the measured cap.
+ * @param w Tile width in pixels.
+ * @param h Tile height in pixels.
+ * @note Pair every call with ui_fonts_tile_end().
+ */
 void ui_fonts_tile_begin(const char *widget_type, int w, int h);
+/** @brief Restore the surrounding font context after the tile callback. */
 void ui_fonts_tile_end(void);
+/** @brief Force tile caps for calibration or tests, from -1 (compact base) to TEXT_TILE_CAP_NONE.
+ * @note A value below -1 disables the override.
+ */
 void ui_fonts_set_cap_override(int cap);
 
-/* Effective size of a role on this board at the current user step (and the tile cap, if a tile context is open); 0 for UI_TEXT_UNASSIGNED. */
+/* Effective size of a role on this board at the current user step (and the tile cap, if a tile context is open); 0 for UI_TEXT_UNASSIGNED.
+ */
 int ui_fonts_role_px(ui_text_role_t role);
 
 /* Text font of a role, or of an explicit pixel size (the fitting uses sizes between the board floor and the preferred size). */
 const lv_font_t *ui_font_role(ui_text_role_t role);
 const lv_font_t *ui_font_text_px(int px);
 
-/* Poppins Bold at the base text font's size/metrics. On budget/OOM, retain base. */
+/** @return Borrowed Poppins Bold with the base font's size and metrics, or base if unavailable. */
 const lv_font_t *ui_font_emphasis(const lv_font_t *base);
 
 /* Pixel size of a text font made by the manager, 0 for any other font (the probe included). */
@@ -67,10 +81,11 @@ const lv_font_t *ui_font_clock(int max_width, int max_height, bool format_24h, b
 /* Local, verified extended CJK for free-form speech/replies; base until installed. */
 const lv_font_t *ui_font_reply(const lv_font_t *base);
 
-/* A shared measuring font for the fitting: no glyph cache, resized per call, valid until the next probe call. Never draw with it. */
+/** @return Shared measuring font valid only until the next probe call. Never attach it to a label. */
 const lv_font_t *ui_font_probe(int px);
 
-typedef struct {
+typedef struct
+{
     int instances;       /* live fonts, all families */
     int budget_hits;     /* requests answered by a nearest existing size because the instance budget was reached */
     int create_failures; /* lv_tiny_ttf could not create a font (out of memory or a bad font) */

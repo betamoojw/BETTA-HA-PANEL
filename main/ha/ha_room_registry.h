@@ -6,6 +6,9 @@
  * only state and parsing; ha_client.c sends the WebSocket requests. Not thread-safe on its own:
  * every call must hold the caller's lock (ha_client's mutex).
  */
+/** @file
+ * @brief Cache Home Assistant areas and floors for room discovery and house dashboards.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -20,14 +23,19 @@
 void ha_room_registry_request(void);
 /* True while a request is asked for but not sent yet. */
 bool ha_room_registry_is_due(void);
-/* Marks both requests as sent and clears the due flag in one step; false without memory. */
+/** @brief Record both pending registry requests together at monotonic now_ms.
+ * @return False when the registry storage cannot be allocated.
+ */
 bool ha_room_registry_begin(uint32_t area_req_id, uint32_t floor_req_id, int64_t now_ms);
 /* Forgets the requests of a failed send. */
 void ha_room_registry_cancel(void);
-/* Stores an area_registry/floor_registry answer; false if msg_id is not one of ours. */
+/** @brief Apply the area or floor response matching a pending ID.
+ * @return False when the ID is no longer tracked by either request slot.
+ */
 bool ha_room_registry_handle_result(uint32_t msg_id, bool success, const cJSON *result);
-/* For the areas-only editor call: asks for a read when there are no areas yet or refresh is
- * set and nothing is under way; returns whether an answer is still to come. */
+/** @brief Schedule area discovery when connected, idle, and missing data or explicitly refreshed.
+ * @return Whether an answer is still pending.
+ */
 bool ha_room_registry_poll(bool connected, bool refresh, int64_t now_ms);
 bool ha_room_registry_has_areas(void);
 /* Adds "areas": [{name, temperature_entity_id, humidity_entity_id, floor, floor_level?}] to root. */

@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723
  */
+/** @file
+ * @brief Compare wrapped model revisions when deciding whether a delivered event satisfies recovery work.
+ */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef struct {
+typedef struct
+{
     uint32_t revision;
     bool valid;
 } ui_applied_state_t;

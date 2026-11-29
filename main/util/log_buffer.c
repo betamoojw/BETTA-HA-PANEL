@@ -14,15 +14,21 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 
+/** @brief PSRAM capacity for recent log bytes, independent of the per-call capture limit. */
 #define LOG_BUFFER_BYTES (32 * 1024)
-#define LOG_LINE_MAX     256
+/** @brief Per-call capture capacity including the terminator; console output is not truncated here. */
+#define LOG_LINE_MAX 256
 
+/** @brief Allocated before the capture hook is installed; NULL when capture is unavailable. */
 static char *s_buf = NULL;
-static size_t s_head = 0; /* next write position */
-static size_t s_len = 0;  /* valid bytes, at most LOG_BUFFER_BYTES */
+static size_t s_head = 0; /**< Next write position, not the position of the oldest retained byte. */
+static size_t s_len = 0;  /**< Valid bytes, capped at LOG_BUFFER_BYTES. */
+/** @brief Protect the bytes and ring positions together during appends and reads. */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
+/** @brief Console writer displaced by the capture hook; NULL falls back to vprintf(). */
 static vprintf_like_t s_prev_vprintf = NULL;
 
+/** @brief Append captured bytes and discard the oldest bytes once the ring is full. */
 static void append(const char *data, size_t n)
 {
     portENTER_CRITICAL(&s_lock);
@@ -39,6 +45,7 @@ static void append(const char *data, size_t n)
     portEXIT_CRITICAL(&s_lock);
 }
 
+/** @brief Capture a bounded copy without ANSI color escapes and forward the original arguments. */
 static int log_vprintf(const char *fmt, va_list args)
 {
     va_list copy;

@@ -18,7 +18,11 @@ typedef struct
     esp_err_t error;    /**< Latest sensor read or initialization status. */
 } chip_temperature_snapshot_t;
 
-/** @brief Initialize sampling at boot; the caller must not block startup on diagnostic failure. */
+/** @brief Initialize sampling at boot; the caller must not block startup on diagnostic failure.
+ * @return ESP_OK when the sensor and periodic timer were started, or an initialization error.
+ * @note Successful initialization does not guarantee a successful first reading.
+ *       Check the available flag from chip_temperature_snapshot().
+ */
 esp_err_t chip_temperature_init(void);
 /** @return The cached status and value without reading the hardware. */
 chip_temperature_snapshot_t chip_temperature_snapshot(void);

@@ -15,10 +15,10 @@
 /** @brief Running digest state and partial block for one stream. */
 typedef struct
 {
-    uint32_t state[8];
-    uint64_t length; /**< Total input bytes before final padding. */
-    uint8_t block[64];
-    size_t block_len;
+    uint32_t state[8]; /**< Running compression state, serialized in big-endian order at finalization. */
+    uint64_t length;   /**< Total input bytes before final padding. */
+    uint8_t block[64]; /**< Holds the incomplete message block between updates. */
+    size_t block_len;  /**< Input bytes buffered in block, excluding any already compressed. */
 } sha256_soft_t;
 
 /** @brief Initialize a caller-owned context for a new stream. */

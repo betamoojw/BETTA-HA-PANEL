@@ -9,20 +9,25 @@
  * and the previous close describe the price of the state. A missing change is derived from a valid previous close, never
  * assumed to be zero.
  */
+/** @file
+ * @brief Parse market quote state and attributes into display values and price changes.
+ */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum {
+typedef enum
+{
     HA_QUOTE_PROVIDER_PENDING = 0, /* the registry has not answered yet */
     HA_QUOTE_PROVIDER_FAILED,      /* the registry lookup failed or timed out */
     HA_QUOTE_PROVIDER_UNSUPPORTED, /* another integration: not a quote this widget reads */
     HA_QUOTE_PROVIDER_EASY_STOCK,
 } ha_quote_provider_t;
 
-typedef enum {
+typedef enum
+{
     HA_QUOTE_MARKET_UNKNOWN = 0,
     HA_QUOTE_MARKET_OPEN,
     HA_QUOTE_MARKET_PRE,
@@ -31,27 +36,28 @@ typedef enum {
 } ha_quote_market_t;
 
 #define HA_QUOTE_CURRENCY_LEN 8
-#define HA_QUOTE_SYMBOL_LEN 24
-#define HA_QUOTE_NAME_LEN 64
+#define HA_QUOTE_SYMBOL_LEN   24
+#define HA_QUOTE_NAME_LEN     64
 
-typedef struct ha_quote {
-    bool available;                     /* the state is a finite price */
+typedef struct ha_quote
+{
+    bool available; /* the state is a finite price */
     double price;
-    int price_decimals;                 /* digits after the point in the state (source precision), 0 .. 18 */
+    int price_decimals;                   /* digits after the point in the state (source precision), 0 .. 18 */
     char currency[HA_QUOTE_CURRENCY_LEN]; /* "EUR", "USD", "GBp" (pence, kept as it is) or "" */
     bool has_change;
-    double change;                      /* last session, in the currency of the price */
+    double change; /* last session, in the currency of the price */
     bool has_change_pct;
     double change_pct;
     bool has_prev_close;
     double prev_close;
     char symbol[HA_QUOTE_SYMBOL_LEN];
-    char name[HA_QUOTE_NAME_LEN];       /* friendly_name: the short name for a list */
-    char long_name[HA_QUOTE_NAME_LEN];  /* Easy Stock long_name ("... UCITS ETF USD Acc") */
+    char name[HA_QUOTE_NAME_LEN];      /* friendly_name: the short name for a list */
+    char long_name[HA_QUOTE_NAME_LEN]; /* Easy Stock long_name ("... UCITS ETF USD Acc") */
     ha_quote_market_t market;
-    bool has_live;                      /* price_is_live */
+    bool has_live; /* price_is_live */
     bool price_is_live;
-    bool has_traded_today;              /* absent stays unknown, not false */
+    bool has_traded_today; /* absent stays unknown, not false */
     bool traded_today;
 } ha_quote_t;
 

@@ -21,6 +21,7 @@
 #include "net/net_mgr.h"
 #include "util/ota_health.h"
 
+/** @brief Delay in milliseconds between health checks for the pending image. */
 #define OTA_VALIDATE_POLL_MS    5000
 #define OTA_VALIDATE_TASK_STACK 4096
 
@@ -82,6 +83,11 @@ bool ota_validate_bootloader_info(uint32_t *version, char *built, size_t built_l
     return true;
 }
 
+/** @brief Wait for readiness before attempting confirmation of the running image.
+ *
+ * Once healthy, the task attempts confirmation once, runs the deferred
+ * C6 update path and exits without retrying the confirmation.
+ */
 static void ota_validate_task(void *arg)
 {
     (void) arg;

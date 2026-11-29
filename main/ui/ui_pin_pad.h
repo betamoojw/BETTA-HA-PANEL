@@ -6,6 +6,9 @@
  * memory and is wiped when it closes; nothing is stored or logged. Tapping OK reports the code and
  * closes the popup; tapping outside or the close button just closes it.
  */
+/** @file
+ * @brief Collect a numeric PIN on the top layer and keep the code within the dialog lifetime.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -15,18 +18,22 @@
 
 #define UI_PIN_PAD_MAX_LEN 12
 
-typedef struct {
+typedef struct
+{
     const char *title;
-    /* OK was tapped with at least one digit entered; the popup closes itself afterwards. */
+    /** @brief Receive a nonempty code on OK; consume it within this callback. */
     void (*submit)(void *user, const char *code);
-    /* The popup is gone (submitted, dismissed or deleted with the screen): drop the handle. */
+    /** @brief Clear the stored handle when the popup is deleted, regardless of how it closed. */
     void (*closed)(void *user);
     void *user;
     /* Larger keys and spacing, as far as the screen's height allows. */
     bool roomy;
 } ui_pin_pad_cfg_t;
 
-/* Opens the popup; NULL when memory is short. */
+/** @brief Open the top-layer PIN pad.
+ * @pre Use from the UI task or with the display lock held.
+ * @return A view handle valid until the closed callback, or NULL on allocation failure.
+ */
 lv_obj_t *ui_pin_pad_open(const ui_pin_pad_cfg_t *cfg);
-/* Closes a popup returned by ui_pin_pad_open() (its `closed` callback runs). */
+/** @brief Delete the popup synchronously; its delete handler notifies the owner and wipes the code. */
 void ui_pin_pad_close(lv_obj_t *pad);

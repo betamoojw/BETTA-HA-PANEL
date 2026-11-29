@@ -20,10 +20,12 @@
 #define AUTO_UPDATE_IDLE_MIN_S 600
 /** @brief Minimum Wi-Fi RSSI in dBm when there is no usable wired connection. */
 #define AUTO_UPDATE_MIN_RSSI_DBM (-75)
-/* TLS download headroom in bytes, in addition to the running dashboard. */
-#define AUTO_UPDATE_MIN_FREE_INTERNAL    (120U * 1024U)
+/** @brief Minimum total free internal heap for a TLS download, in bytes. */
+#define AUTO_UPDATE_MIN_FREE_INTERNAL (120U * 1024U)
+/** @brief Minimum contiguous free internal block, independent of the total free heap. */
 #define AUTO_UPDATE_MIN_LARGEST_INTERNAL (60U * 1024U)
-#define AUTO_UPDATE_MIN_FREE_PSRAM       (4U * 1024U * 1024U)
+/** @brief Minimum available PSRAM for the download, in bytes. */
+#define AUTO_UPDATE_MIN_FREE_PSRAM (4U * 1024U * 1024U)
 
 /** @brief Scheduler outcomes, including the storage outcome supplied by the caller. */
 typedef enum
@@ -52,32 +54,40 @@ typedef enum
  */
 typedef struct
 {
-    bool enabled;             /* the "Install updates automatically" setting */
-    bool update_available;    /* the update check found a newer release (it already follows "Include pre-releases") */
-    bool sha256_known;        /* that release has a SHA-256 digest */
-    bool bootloader_rollback; /* /api/version bootloader.rollback */
-    bool tried_today;         /* the last attempt was on today's date */
-    bool busy;                /* an OTA install is running */
-    bool safe_mode;
-    bool time_valid;
-    int local_minute_of_day; /**< 0 through 1439 in the panel's time zone. */
-    int start_offset_min;    /**< Daily start offset from auto_update_start_offset_min(). */
-    int64_t idle_s;          /**< Seconds since the last touch or editor request. */
-    bool wifi_connected;
-    bool ethernet_connected; /**< A usable wired IP bypasses the Wi-Fi requirement. */
-    int rssi_dbm;            /**< Signal strength; only checked for an active Wi-Fi link. */
-    size_t free_internal;
-    size_t largest_internal;
-    size_t free_psram;
-    const char *release_tag; /* the release found, "v0.9.0-rc4" */
-    const char *blocked_tag; /* a version that was installed and rolled back, "" for none */
+    bool enabled;             /**< The "Install updates automatically" setting. */
+    bool update_available;    /**< The update check found a newer release after applying the prerelease preference. */
+    bool sha256_known;        /**< A download digest is available for that release. */
+    bool bootloader_rollback; /**< The bootloader in flash supports rollback. */
+    bool tried_today;         /**< An attempt was already recorded on this local calendar day. */
+    bool busy;                /**< Another OTA operation is active or the running image is still pending verification. */
+    bool safe_mode;           /**< This boot selected the built-in layout after a crash loop. */
+    bool time_valid;          /**< The wall clock is set and local_minute_of_day can be used. */
+    int local_minute_of_day;  /**< 0 through 1439 in the panel's time zone. */
+    int start_offset_min;     /**< Daily start offset from auto_update_start_offset_min(). */
+    int64_t idle_s;           /**< Seconds since the last touch or editor request. */
+    bool wifi_connected;      /**< The panel has a station connection. */
+    bool ethernet_connected;  /**< Skip the Wi-Fi checks when Ethernet is the active connection. */
+    int rssi_dbm;             /**< Station signal strength, checked only on the Wi-Fi path. */
+    size_t free_internal;     /**< Total available internal heap. */
+    size_t largest_internal;  /**< Largest single available internal heap block. */
+    size_t free_psram;        /**< Total available PSRAM. */
+    const char *release_tag;  /**< Exact candidate release tag, or NULL to skip the blocked-tag comparison. */
+    const char *blocked_tag;  /**< Release to skip after rollback, or NULL or empty when no tag is blocked. */
 } auto_update_input_t;
 
-/** @return The first unmet condition, or AUTO_UPDATE_GO. A NULL snapshot is disabled. */
+/** @brief Evaluate the current snapshot without modifying or persisting it.
+ * @return The first unmet condition, or AUTO_UPDATE_GO. A NULL snapshot is disabled.
+ * @note AUTO_UPDATE_GO does not start an update. The scheduler records the
+ *       attempt durably before starting installation.
+ */
 auto_update_decision_t auto_update_decide(const auto_update_input_t *in);
 
 /** @return A stable status name for logs and `/api/ota/status`, such as `wait_activity`. */
 const char *auto_update_decision_name(auto_update_decision_t decision);
 
-/** @return A deterministic minute from 0 through 59, mixed from the device and local day. */
+/** @brief Spread attempts across the local install window without a random seed.
+ * @param device_salt Stable per-device input supplied by the scheduler.
+ * @param day_number Day number in the panel's local calendar.
+ * @return A deterministic offset from 0 through 59 minutes into the window.
+ */
 int auto_update_start_offset_min(uint32_t device_salt, int32_t day_number);

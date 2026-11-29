@@ -8,6 +8,7 @@
 
 #include <stddef.h>
 
+/** @return A hexadecimal digit value, or -1 so malformed escapes remain undecoded. */
 static int hex_value(char c)
 {
     if (c >= '0' && c <= '9')

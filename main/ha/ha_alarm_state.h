@@ -4,6 +4,9 @@
  * An alarm_control_panel entity's state, the actions its tile offers and when they need a code,
  * without LVGL. Pure C, host tested.
  */
+/** @file
+ * @brief Derive alarm state, supported arming actions, and code requirements without transport or LVGL.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -11,7 +14,8 @@
 
 struct cJSON;
 
-typedef enum {
+typedef enum
+{
     HA_ALARM_UNKNOWN = 0, /* unknown, unavailable or an unrecognised state */
     HA_ALARM_DISARMED,
     HA_ALARM_ARMED_HOME,
@@ -25,7 +29,8 @@ typedef enum {
     HA_ALARM_TRIGGERED,
 } ha_alarm_state_t;
 
-typedef enum {
+typedef enum
+{
     HA_ALARM_ACTION_DISARM = 0,
     HA_ALARM_ACTION_ARM_HOME,
     HA_ALARM_ACTION_ARM_AWAY,
@@ -35,7 +40,8 @@ typedef enum {
     HA_ALARM_ACTION_COUNT,
 } ha_alarm_action_t;
 
-typedef enum {
+typedef enum
+{
     HA_ALARM_CODE_NONE = 0, /* no code needed */
     HA_ALARM_CODE_NUMBER,   /* code_format "number": digits only */
     HA_ALARM_CODE_TEXT,     /* code_format "text": any characters */

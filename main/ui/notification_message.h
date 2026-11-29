@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- see docs/release-notes.md
  */
+/** @file
+ * @brief Keep plain notification text on a label and use spans only when emphasis needs them.
+ */
 #pragma once
 #include "lvgl.h"
 

@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
+/** @file
+ * @brief Create themed native dialog surfaces and readable labels with shared close-button geometry.
+ */
 #include "ui/ui_popup.h"
 
 #include "ui/fonts/app_symbols.h"
@@ -27,19 +30,30 @@ lv_obj_t *ui_popup_label_create(lv_obj_t *parent, const char *text, ui_popup_lab
     ui_text_role_t font_role = UI_TEXT_LABEL;
     bool muted = false;
     bool essential = true;
-    switch (role) {
-    case UI_POPUP_LABEL_TITLE: essential = false; break;
-    case UI_POPUP_LABEL_BODY: break;
-    case UI_POPUP_LABEL_CAPTION: muted = true; break;
-    case UI_POPUP_LABEL_HINT: font_role = UI_TEXT_META; muted = true; break;
-    case UI_POPUP_LABEL_VALUE: font_role = UI_TEXT_VALUE; break;
+    switch (role)
+    {
+        case UI_POPUP_LABEL_TITLE:
+            essential = false;
+            break;
+        case UI_POPUP_LABEL_BODY:
+            break;
+        case UI_POPUP_LABEL_CAPTION:
+            muted = true;
+            break;
+        case UI_POPUP_LABEL_HINT:
+            font_role = UI_TEXT_META;
+            muted = true;
+            break;
+        case UI_POPUP_LABEL_VALUE:
+            font_role = UI_TEXT_VALUE;
+            break;
     }
     lv_obj_t *label = lv_label_create(parent);
     lv_label_set_text(label, text != NULL ? text : "");
     ui_text_set(label, font_role, essential);
-    lv_obj_set_style_text_color(label, muted ? theme_default_color_text_muted() : theme_default_color_text_primary(),
-                               LV_PART_MAIN);
-    if (role == UI_POPUP_LABEL_TITLE || role == UI_POPUP_LABEL_CAPTION || role == UI_POPUP_LABEL_VALUE) {
+    lv_obj_set_style_text_color(label, muted ? theme_default_color_text_muted() : theme_default_color_text_primary(), LV_PART_MAIN);
+    if (role == UI_POPUP_LABEL_TITLE || role == UI_POPUP_LABEL_CAPTION || role == UI_POPUP_LABEL_VALUE)
+    {
         lv_label_set_long_mode(label, role == UI_POPUP_LABEL_TITLE ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_CLIP);
         lv_obj_set_height(label, lv_font_get_line_height(ui_font_role(font_role)));
     }
@@ -66,12 +80,13 @@ lv_obj_t *ui_popup_close_button(lv_obj_t *parent, lv_color_t bg, lv_event_cb_t c
 
 void ui_popup_style_frame(lv_obj_t *card)
 {
-    if (card == NULL) {
+    if (card == NULL)
+    {
         return;
     }
     lv_obj_set_style_text_color(card, theme_default_color_text_primary(), LV_PART_MAIN);
     lv_obj_set_style_border_width(card, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(card,
-        lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CONTENT_BG), 110), LV_PART_MAIN);
+    lv_obj_set_style_border_color(card, lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CONTENT_BG), 110),
+                                  LV_PART_MAIN);
     lv_obj_set_style_border_opa(card, LV_OPA_COVER, LV_PART_MAIN);
 }

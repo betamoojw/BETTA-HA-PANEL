@@ -12,8 +12,11 @@
 #include "util/boot_guard.h"
 #include "util/log_tags.h"
 
+/** @brief Crash history carried across warm resets and cleared after stable uptime. */
 static RTC_NOINIT_ATTR boot_guard_state_t s_state;
+/** @brief Boot classification retained even after the initial layout choice has been consumed. */
 static bool s_safe_boot = false;
+/** @brief One-shot request for the initial layout load only. */
 static bool s_safe_layout_pending = false;
 
 /** @brief Mark this run stable so an isolated later crash cannot extend an early crash streak. */

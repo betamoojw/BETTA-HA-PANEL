@@ -4,15 +4,19 @@
  * The options of a select / input_select entity, read from its attributes_json, and the service
  * that picks one. Pure C, host tested; used by the select tile.
  */
+/** @file
+ * @brief Read selectable options and build the service data for an exact option value.
+ */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #define HA_SELECT_MAX_OPTIONS 24
-#define HA_SELECT_OPTION_LEN 48
+#define HA_SELECT_OPTION_LEN  48
 
-typedef struct {
+typedef struct
+{
     char option[HA_SELECT_MAX_OPTIONS][HA_SELECT_OPTION_LEN];
     size_t count;
     /* The attributes had no usable "options" list (e.g. dropped because the attributes were too

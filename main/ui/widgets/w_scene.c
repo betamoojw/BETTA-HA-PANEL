@@ -7,6 +7,9 @@
  * cptkirki/BETTA-HA-PANEL issue 8; the flash follows the trigger card idea of
  * jtenniswood/espcontrol (nothing copied).
  */
+/** @file
+ * @brief Trigger momentary scene, script, or button actions without inventing a persistent on state.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdbool.h>
@@ -23,7 +26,8 @@
 #include "ui/ui_i18n.h"
 #include "ui/ui_memory.h"
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     lv_obj_t *card;
     lv_obj_t *circle;
@@ -36,30 +40,42 @@ typedef struct {
 
 static void scene_flash_exec(void *var, int32_t v)
 {
-    lv_obj_t *card = (lv_obj_t *)var;
-    lv_obj_set_style_bg_color(card, lv_color_mix(lv_color_lighten(lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 24), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), (uint8_t)v), LV_PART_MAIN);
+    lv_obj_t *card = (lv_obj_t *) var;
+    lv_obj_set_style_bg_color(
+        card,
+        lv_color_mix(lv_color_lighten(lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 24), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), (uint8_t) v),
+        LV_PART_MAIN);
 }
 
 static void scene_clicked_cb(lv_event_t *event)
 {
-    w_scene_ctx_t *ctx = (w_scene_ctx_t *)lv_event_get_user_data(event);
-    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable) {
+    w_scene_ctx_t *ctx = (w_scene_ctx_t *) lv_event_get_user_data(event);
+    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable)
+    {
         return;
     }
-    if (knx_binding_id(ctx->entity_id)) {
-        if (knx_widget_control(ctx->entity_id, KNX_SEND_VALUE, 0, ctx->preset) != ESP_OK) return;
-    } else {
+    if (knx_binding_id(ctx->entity_id))
+    {
+        if (knx_widget_control(ctx->entity_id, KNX_SEND_VALUE, 0, ctx->preset) != ESP_OK)
+        {
+            return;
+        }
+    }
+    else
+    {
         const char *dot = strchr(ctx->entity_id, '.');
-        if (dot == NULL) {
+        if (dot == NULL)
+        {
             return;
         }
         char domain[16];
-        snprintf(domain, sizeof(domain), "%.*s", (int)(dot - ctx->entity_id) < 15 ? (int)(dot - ctx->entity_id) : 15, ctx->entity_id);
-        const char *service = strcmp(domain, "button") == 0 || strcmp(domain, "input_button") == 0 ? "press"
-                              : (strcmp(domain, "lock") == 0 ? "unlock" : "turn_on");
+        snprintf(domain, sizeof(domain), "%.*s", (int) (dot - ctx->entity_id) < 15 ? (int) (dot - ctx->entity_id) : 15, ctx->entity_id);
+        const char *service = strcmp(domain, "button") == 0 || strcmp(domain, "input_button") == 0
+                                  ? "press"
+                                  : (strcmp(domain, "lock") == 0 ? "unlock" : "turn_on");
         char payload[APP_MAX_ENTITY_ID_LEN + 24];
         snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\"}", ctx->entity_id);
-        (void)ha_client_call_service(domain, service, payload);
+        (void) ha_client_call_service(domain, service, payload);
     }
 
     lv_anim_t a;
@@ -77,15 +93,24 @@ static void scene_layout(w_scene_ctx_t *ctx)
     const lv_coord_t w = lv_obj_get_width(ctx->card);
     const lv_coord_t h = lv_obj_get_height(ctx->card);
     lv_coord_t side = h - 28;
-    if (side > 48) side = 48;
-    if (side < 26) side = 26;
+    if (side > 48)
+    {
+        side = 48;
+    }
+    if (side < 26)
+    {
+        side = 26;
+    }
     const lv_coord_t pad = 14;
     lv_obj_set_size(ctx->circle, side, side);
     lv_obj_set_pos(ctx->circle, pad, (h - side) / 2);
     lv_obj_center(ctx->glyph);
     const lv_coord_t text_x = pad + side + 14;
     lv_coord_t text_w = w - text_x - pad;
-    if (text_w < 40) text_w = 40;
+    if (text_w < 40)
+    {
+        text_w = 40;
+    }
     const lv_coord_t title_h = ui_widget_name_height(ctx->title, ui_font_role(UI_TEXT_META));
     const lv_coord_t kind_h = lv_font_get_line_height(ui_font_role(UI_TEXT_META));
     const lv_coord_t top = (h - (title_h + ui_widget_name_gap(ctx->title, 2) + kind_h)) / 2;
@@ -97,38 +122,54 @@ static void scene_layout(w_scene_ctx_t *ctx)
 
 static void scene_event_cb(lv_event_t *event)
 {
-    w_scene_ctx_t *ctx = (w_scene_ctx_t *)lv_event_get_user_data(event);
-    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
+    w_scene_ctx_t *ctx = (w_scene_ctx_t *) lv_event_get_user_data(event);
+    if (lv_event_get_code(event) == LV_EVENT_DELETE)
+    {
         lv_anim_delete(lv_event_get_target(event), scene_flash_exec);
         free(ctx);
-    } else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED && ctx != NULL) {
+    }
+    else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED && ctx != NULL)
+    {
         scene_layout(ctx);
     }
 }
 
 static const char *scene_kind_text(const char *entity_id)
 {
-    if (knx_binding_id(entity_id)) return "KNX";
-    if (strncmp(entity_id, "script.", 7) == 0) return ui_i18n_get("scene.script", "Script");
-    if (strncmp(entity_id, "button.", 7) == 0 || strncmp(entity_id, "input_button.", 12) == 0) {
+    if (knx_binding_id(entity_id))
+    {
+        return "KNX";
+    }
+    if (strncmp(entity_id, "script.", 7) == 0)
+    {
+        return ui_i18n_get("scene.script", "Script");
+    }
+    if (strncmp(entity_id, "button.", 7) == 0 || strncmp(entity_id, "input_button.", 12) == 0)
+    {
         return ui_i18n_get("scene.button", "Button");
     }
-    if (strncmp(entity_id, "lock.", 5) == 0) return ui_i18n_get("scene.lock", "Unlock");
+    if (strncmp(entity_id, "lock.", 5) == 0)
+    {
+        return ui_i18n_get("scene.lock", "Unlock");
+    }
     return ui_i18n_get("scene.scene", "Scene");
 }
 
 esp_err_t w_scene_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
     size_t preset_size = def->knx.preset ? strlen(def->knx.preset) + 1 : 0;
     w_scene_ctx_t *ctx = ui_calloc_prefer_psram(1, sizeof(*ctx) + preset_size);
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
     strlcpy(ctx->entity_id, def->entity_id, sizeof(ctx->entity_id));
-    if (preset_size) {
+    if (preset_size)
+    {
         memcpy(ctx->preset, def->knx.preset, preset_size);
         out_instance->knx_write_value = ctx->preset;
     }
@@ -186,26 +227,32 @@ esp_err_t w_scene_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget
 
 void w_scene_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) {
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
         return;
     }
-    w_scene_ctx_t *ctx = (w_scene_ctx_t *)instance->ctx;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    w_scene_ctx_t *ctx = (w_scene_ctx_t *) instance->ctx;
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
         return;
     }
     bool knx = knx_binding_id(ctx->entity_id) != NULL;
     bool has_feedback = knx && state->attributes_json[0] != '\0';
     ctx->unavailable = !has_feedback && (state->state[0] == '\0' || strcmp(state->state, "unavailable") == 0);
-    if (knx) lv_label_set_text(ctx->kind, has_feedback ? state->state : "KNX");
+    if (knx)
+    {
+        lv_label_set_text(ctx->kind, has_feedback ? state->state : "KNX");
+    }
     ui_style_action_button(ctx->circle, ctx->glyph, UI_CONTROL_ACTION, !ctx->unavailable);
 }
 
 void w_scene_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_scene_ctx_t *ctx = (w_scene_ctx_t *)instance->ctx;
+    w_scene_ctx_t *ctx = (w_scene_ctx_t *) instance->ctx;
     ctx->unavailable = true;
     ui_style_action_button(ctx->circle, ctx->glyph, UI_CONTROL_ACTION, false);
 }

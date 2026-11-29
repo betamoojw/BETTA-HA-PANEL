@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  */
+/** @file
+ * @brief Manage the startup and provisioning overlay, including progress, status lines, and deferred dismissal.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -8,17 +11,28 @@
 
 #include "esp_err.h"
 
-/* Add an optional status line before the first refresh of a new splash. */
+/** @brief Show the splash, acquiring the display lock with a bounded wait.
+ * @param initial_status Optional borrowed line to copy when creating a new splash.
+ * @return ESP_OK for a new or already visible splash, or an error if it could not be shown.
+ */
 esp_err_t ui_boot_splash_show(const char *initial_status);
-/* Mark a persistent provisioning screen; applied by its LVGL timer. */
+/** @brief Mark a persistent provisioning screen for the next LVGL timer update. */
 void ui_boot_splash_set_setup(void);
+/** @brief Copy a nonempty title when the splash is visible and the display lock is available. */
 void ui_boot_splash_set_title(const char *title_text);
+/** @brief Clear the status history of a visible splash. */
 void ui_boot_splash_clear_status(void);
+/** @brief Copy a nonempty line into the status history, discarding the oldest line when full. */
 void ui_boot_splash_set_status(const char *status_text);
+/** @brief Set alignment and horizontal offset in pixels; an invalid width keeps the current width. */
 void ui_boot_splash_set_status_layout(bool centered, uint16_t width, int16_t x_offset);
+/** @brief Change only the horizontal offset, in pixels. */
 void ui_boot_splash_set_status_x_offset(int16_t x_offset);
+/** @brief Switch to manual progress, clamped to 100%, without disabling deferred dismissal. */
 void ui_boot_splash_set_progress(uint8_t progress_percent);
-/* Dismiss the splash on the LVGL task after its minimum display time. */
+/** @brief Request dismissal on the LVGL task, allowing the minimum show time to elapse. */
 void ui_boot_splash_request_hide(void);
-/* Attempt dismissal before returning when showing a coprocessor update result. */
+/** @brief Attempt synchronous dismissal without holding the display lock during the minimum-show wait.
+ * @note If the display lock remains busy, dismissal is left to the splash timer.
+ */
 void ui_boot_splash_hide(void);

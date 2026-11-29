@@ -10,11 +10,14 @@
  *   `raw_today` + `raw_tomorrow` items {start (ISO 8601 with a zone), value}
  *                                (the Nord Pool custom component, Energy Price Forecast; raw units are converted to EUR/kWh;
  *                                 `raw_forecast` beyond tomorrow is not read)
- * The list becomes a regular grid (first start, interval, one price per slot, gaps stay missing) that is small enough for the model's attribute
- * buffer: {"pf":{"v":2,"s":<first start, epoch s>,"d":<interval s>,"p":[<price step>|null,...]}}. The prices are in 1e-5 EUR/kWh and stored as the
- * step from the previous priced slot (the first one from 0): a day-ahead curve moves a few hundred units per slot, an absolute price needs five
- * digits, so the steps keep two days of quarter-hour prices well inside 1279 bytes.
- * Day boundaries come from the C library time zone (TZ), like the Recorder statistics.
+ * The list becomes a regular grid (first start, interval, one price per slot, gaps stay missing) that is small enough for the model's
+ * attribute buffer: {"pf":{"v":2,"s":<first start, epoch s>,"d":<interval s>,"p":[<price step>|null,...]}}. The prices are in 1e-5 EUR/kWh
+ * and stored as the step from the previous priced slot (the first one from 0): a day-ahead curve moves a few hundred units per slot, an
+ * absolute price needs five digits, so the steps keep two days of quarter-hour prices well inside 1279 bytes. Day boundaries come from the
+ * C library time zone (TZ), like the Recorder statistics.
+ */
+/** @file
+ * @brief Normalize supported electricity price lists and preserve interval boundaries in compact JSON.
  */
 #pragma once
 
@@ -25,32 +28,35 @@
 #include "cJSON.h"
 
 /* Two local days of quarter-hour slots are 192 (188 on a spring and 196 on an autumn day change); keep a little headroom. */
-#define HA_PRICE_MAX_SLOTS 200
-#define HA_PRICE_MAX_ITEMS 400   /* source items looked at; a longer list is rejected, never truncated */
-#define HA_PRICE_MISSING INT32_MIN
-#define HA_PRICE_SCALE 100000    /* stored unit: 1e-5 EUR/kWh, covers every observed market value exactly */
+#define HA_PRICE_MAX_SLOTS      200
+#define HA_PRICE_MAX_ITEMS      400 /* source items looked at; a longer list is rejected, never truncated */
+#define HA_PRICE_MISSING        INT32_MIN
+#define HA_PRICE_SCALE          100000 /* stored unit: 1e-5 EUR/kWh, covers every observed market value exactly */
 #define HA_PRICE_MIN_INTERVAL_S 300
 #define HA_PRICE_MAX_INTERVAL_S 7200
-#define HA_PRICE_CHEAP_MIN_S 3600
+#define HA_PRICE_CHEAP_MIN_S    3600
 /* At most one window per slot, including windows split at local midnight. No accepted list can exhaust this bound. */
 #define HA_PRICE_MAX_WINDOWS HA_PRICE_MAX_SLOTS
 
-typedef struct {
-    int64_t start_s;                    /* UTC epoch seconds of slot 0 */
-    int32_t interval_s;                 /* slot length */
-    uint16_t count;                     /* slots, 0 = no series */
-    int32_t price[HA_PRICE_MAX_SLOTS];  /* scaled price, HA_PRICE_MISSING for a gap */
+typedef struct
+{
+    int64_t start_s;                   /* UTC epoch seconds of slot 0 */
+    int32_t interval_s;                /* slot length */
+    uint16_t count;                    /* slots, 0 = no series */
+    int32_t price[HA_PRICE_MAX_SLOTS]; /* scaled price, HA_PRICE_MISSING for a gap */
 } ha_price_series_t;
 
-typedef struct {
+typedef struct
+{
     int64_t start_s;
     int64_t end_s;
 } ha_price_window_t;
 
-typedef struct {
-    bool valid;      /* at least one priced slot */
-    int priced;      /* priced slots */
-    double min;      /* EUR/kWh */
+typedef struct
+{
+    bool valid; /* at least one priced slot */
+    int priced; /* priced slots */
+    double min; /* EUR/kWh */
     double max;
     double avg;
 } ha_price_stats_t;
@@ -58,24 +64,36 @@ typedef struct {
 /* True when attrs has a `data` list whose first item has a known time key and a known price key (cheap check, no allocation). */
 bool ha_price_series_detect(const cJSON *attrs);
 
-/* Reads the list into a regular grid. False for anything that cannot be represented exactly: fewer than two items, more than
+/** @brief Read the list into a regular price grid without inventing intervals.
+ *
+ * Returns false for anything that cannot be represented exactly: fewer than two items, more than
  * HA_PRICE_MAX_ITEMS items or HA_PRICE_MAX_SLOTS slots, an interval outside 5 minutes..2 hours, a start that does not sit on the grid,
  * two different prices in one slot, a non-numeric or not finite price or a start time that is not strict ISO 8601 with a zone.
  * Explicit end_time/end durations must agree and define the grid; without them it is inferred from the starts.
- * Raw lists require a recognized EUR/cent unit per Wh, kWh or MWh; an explicit currency other than EUR is rejected. */
+ * Raw lists require a recognized EUR/cent unit per Wh, kWh or MWh; an explicit currency other than EUR is rejected.
+ */
 bool ha_price_series_from_attrs(const cJSON *attrs, ha_price_series_t *out);
 
-/* Strict ISO 8601 "YYYY-MM-DDTHH:MM:SS[.fff](Z|+hh:mm|-hh:mm)": real calendar dates, a mandatory zone, nothing after it. */
+/** @brief Parse a calendar-valid ISO 8601 timestamp with an explicit zone and no trailing text.
+ * @return True with the UTC epoch in seconds.
+ */
 bool ha_price_parse_iso_strict(const char *text, int64_t *epoch_s);
 
-/* The model's attribute JSON, {"pf":{...}} only. False when it does not fit in cap bytes including the NUL. */
+/** @brief Write the compact price field to the model's attributes buffer.
+ * @return False when it cannot fit in cap bytes, including the terminator.
+ */
 bool ha_price_series_to_json(const ha_price_series_t *series, char *out, size_t cap);
 /* Reads attributes_json written by ha_price_series_to_json (other keys are ignored). */
 bool ha_price_series_from_json(const char *attributes_json, ha_price_series_t *out);
 
-/* Averages whole hours of a series whose slots are shorter (15 or 30 minutes) into hourly slots: the last resort when the quarter-hour steps
- * do not fit the attribute budget. A group with a missing slot stays missing, a partial group at the end is dropped; nothing is invented. False when
- * the series is not shorter than an hour, does not divide it or starts off the hour. */
+/** @brief Average and preserve only complete hours when subhourly slots do not fit the attribute budget.
+ *
+ * Use a subhourly interval that divides an hour evenly and starts on an
+ * hour boundary. A group with a missing slot stays missing, and a partial
+ * group at the end is dropped.
+ *
+ * @return True when the series could be reduced to at least one full hour.
+ */
 bool ha_price_series_to_hourly(const ha_price_series_t *series, ha_price_series_t *out);
 
 /* Slot containing t, or -1 outside the series. */
@@ -92,8 +110,8 @@ int ha_price_cent(int32_t scaled);
 /* The card's average of a day: the mean of the prices rounded to a tenth of a cent, rounded to a whole cent. NAN without a priced slot. */
 double ha_price_average_cent(const ha_price_series_t *series, int first, int count);
 
-/* Cheap windows, evaluated per local day on prices rounded to 0.001 EUR/kWh like the card: relative price (p - min) / (max - min, 1 when equal), threshold = the value at index
- * floor(0.25 * (n - 1)) of the sorted relative prices, every slot at or below it is cheap (ties included, so an equal-price day is cheap all
- * day), neighbouring cheap slots without a gap form a window. Only windows that are not over at now_s and last at least one hour are
- * returned, oldest first. */
+/* Cheap windows, evaluated per local day on prices rounded to 0.001 EUR/kWh like the card: relative price (p - min) / (max - min, 1 when
+ * equal), threshold = the value at index floor(0.25 * (n - 1)) of the sorted relative prices, every slot at or below it is cheap (ties
+ * included, so an equal-price day is cheap all day), neighbouring cheap slots without a gap form a window. Only windows that are not over
+ * at now_s and last at least one hour are returned, oldest first. */
 size_t ha_price_cheap_windows(const ha_price_series_t *series, int64_t now_s, ha_price_window_t *out, size_t max);

@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
+/** @file
+ * @brief Render configured sensors through reusable rows that share the single-sensor state path.
+ */
 #pragma once
 #include "ui/ui_widget_factory.h"
 

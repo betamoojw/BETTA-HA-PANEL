@@ -6,6 +6,9 @@
  * and the "room" pseudo domain (room cards and the room import). Pure C, host tested; ha_client.c
  * uses these for its filters and builds the Jinja discovery templates from the same lists.
  */
+/** @file
+ * @brief Share the supported entity discovery domains between query generation and result filtering.
+ */
 #pragma once
 
 #include <stdbool.h>

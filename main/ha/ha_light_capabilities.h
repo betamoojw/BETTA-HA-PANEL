@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
  */
+/** @file
+ * @brief Derive light controls and attribute metadata from reported modes and supported features.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -8,7 +11,8 @@
 
 #include "ha/ha_model.h"
 
-typedef struct {
+typedef struct
+{
     bool is_light;
     bool can_turn_on_off;
     bool can_dim;

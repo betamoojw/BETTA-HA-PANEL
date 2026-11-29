@@ -12,14 +12,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define BOOT_GUARD_MAGIC       0xB007C0DEu
+/** @brief Recognize the crash-counter layout before using retained RTC bytes. */
+#define BOOT_GUARD_MAGIC 0xB007C0DEu
+/** @brief Consecutive unstable crashes required to select the built-in layout. */
 #define BOOT_GUARD_MAX_CRASHES 3
-#define BOOT_GUARD_STABLE_S    60
+/** @brief Uptime in seconds after which the current boot clears the crash streak. */
+#define BOOT_GUARD_STABLE_S 60
 
 /** @brief Crash counter and stability flag retained between boots. */
 typedef struct
 {
-    uint32_t magic;
+    uint32_t magic;   /**< Layout marker checked independently of the reset reason. */
     uint32_t crashes; /**< Consecutive crashes before the stability timer elapsed. */
     uint32_t stable;  /**< The run that wrote this state reached the stability threshold. */
 } boot_guard_state_t;

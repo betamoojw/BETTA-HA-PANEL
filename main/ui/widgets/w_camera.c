@@ -4,6 +4,9 @@
  * Camera tile: snapshots by default, with an optional MJPEG feed and full-screen
  * view. Both transports yield to the Home Assistant connection.
  */
+/** @file
+ * @brief Switch the camera tile between snapshots, MJPEG, and a shared full-screen feed.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <stdbool.h>
@@ -32,9 +35,10 @@
 /* The shared fetcher may drop a queued request without calling back (its queue is short, other tiles fetch pictures too).
  * A request unanswered for this long is forgotten, otherwise the tile would wait for it forever. */
 #define CAMERA_INFLIGHT_TIMEOUT_MS 30000
-#define CAMERA_URL_LEN 256
+#define CAMERA_URL_LEN             256
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     char url[CAMERA_URL_LEN];
     lv_obj_t *card;
@@ -62,9 +66,10 @@ static int64_t camera_now_ms(void)
 
 static void camera_release(w_camera_ctx_t *ctx)
 {
-    if (ctx->dsc.data != NULL) {
+    if (ctx->dsc.data != NULL)
+    {
         lv_image_cache_drop(&ctx->dsc);
-        heap_caps_free((void *)ctx->dsc.data);
+        heap_caps_free((void *) ctx->dsc.data);
         ctx->dsc.data = NULL;
         ctx->dsc.data_size = 0;
     }
@@ -75,7 +80,10 @@ static void camera_layout(w_camera_ctx_t *ctx)
     lv_obj_update_layout(ctx->card);
     const lv_coord_t w = lv_obj_get_width(ctx->card);
     const lv_coord_t h = lv_obj_get_height(ctx->card);
-    if (ctx->feed) lv_obj_set_size(ctx->feed, w, h);
+    if (ctx->feed)
+    {
+        lv_obj_set_size(ctx->feed, w, h);
+    }
     const lv_coord_t strip_h = lv_font_get_line_height(ui_font_role(UI_TEXT_META)) + 12;
     lv_obj_set_hidden(ctx->strip, !ui_widget_name_enabled(ctx->title));
     lv_obj_set_size(ctx->strip, w, strip_h);
@@ -84,20 +92,26 @@ static void camera_layout(w_camera_ctx_t *ctx)
     lv_obj_align(ctx->title, LV_ALIGN_LEFT_MID, 12, 0);
     const lv_coord_t content_h = h - (ui_widget_name_enabled(ctx->title) ? strip_h : 0);
     lv_obj_set_width(ctx->placeholder, w - 24);
-    if (ctx->unavailable || ctx->picture_failed) {
-        lv_obj_set_style_text_font(ctx->placeholder, ui_text_fit(lv_label_get_text(ctx->placeholder),
-            ui_font_role(UI_TEXT_META), w - 24, content_h), LV_PART_MAIN);
+    if (ctx->unavailable || ctx->picture_failed)
+    {
+        lv_obj_set_style_text_font(ctx->placeholder,
+                                   ui_text_fit(lv_label_get_text(ctx->placeholder), ui_font_role(UI_TEXT_META), w - 24, content_h),
+                                   LV_PART_MAIN);
     }
     lv_obj_update_layout(ctx->placeholder);
     lv_coord_t message_y = (content_h - lv_obj_get_height(ctx->placeholder)) / 2;
     lv_obj_align(ctx->placeholder, LV_ALIGN_TOP_MID, 0, message_y > 0 ? message_y : 0);
-    if (ctx->have_image && ctx->dsc.header.w > 0 && ctx->dsc.header.h > 0) {
+    if (ctx->have_image && ctx->dsc.header.w > 0 && ctx->dsc.header.h > 0)
+    {
         /* Fill the tile (crop the overhang) around the center. */
-        int32_t zw = (int32_t)((int64_t)w * 256 / ctx->dsc.header.w);
-        int32_t zh = (int32_t)((int64_t)h * 256 / ctx->dsc.header.h);
+        int32_t zw = (int32_t) ((int64_t) w * 256 / ctx->dsc.header.w);
+        int32_t zh = (int32_t) ((int64_t) h * 256 / ctx->dsc.header.h);
         int32_t zoom = zw > zh ? zw : zh;
-        if (zoom < 16) zoom = 16;
-        lv_image_set_scale(ctx->img, (uint16_t)zoom);
+        if (zoom < 16)
+        {
+            zoom = 16;
+        }
+        lv_image_set_scale(ctx->img, (uint16_t) zoom);
         lv_obj_align(ctx->img, LV_ALIGN_CENTER, 0, 0);
     }
 }
@@ -105,12 +119,15 @@ static void camera_layout(w_camera_ctx_t *ctx)
 static void camera_status(w_camera_ctx_t *ctx)
 {
     const bool message = ctx->unavailable || ctx->picture_failed;
-    if (message) {
+    if (message)
+    {
         ui_text_set(ctx->placeholder, UI_TEXT_META, false);
-        lv_label_set_text(ctx->placeholder, ctx->unavailable ?
-            ui_i18n_get("common.unavailable", "unavailable") :
-            ui_i18n_get("camera.snapshot_failed", "Picture unavailable"));
-    } else {
+        lv_label_set_text(ctx->placeholder,
+                          ctx->unavailable ? ui_i18n_get("common.unavailable", "unavailable")
+                                           : ui_i18n_get("camera.snapshot_failed", "Picture unavailable"));
+    }
+    else
+    {
         lv_obj_set_style_text_font(ctx->placeholder, APP_FONT_SYMBOL_SMALL, LV_PART_MAIN);
         lv_label_set_text(ctx->placeholder, APP_SYMBOL_IMAGE);
     }
@@ -125,8 +142,15 @@ static void camera_unavailable(w_camera_ctx_t *ctx)
     ctx->picture_failed = false;
     ha_cover_fetcher_cancel(ctx);
     ctx->inflight = false;
-    if (ctx->view) lv_obj_delete(ctx->view);
-    if (ctx->feed) { lv_obj_delete(ctx->feed); ctx->feed = NULL; }
+    if (ctx->view)
+    {
+        lv_obj_delete(ctx->view);
+    }
+    if (ctx->feed)
+    {
+        lv_obj_delete(ctx->feed);
+        ctx->feed = NULL;
+    }
     /* A restored entity must obtain a fresh picture, not resurrect its old frame. */
     lv_image_set_src(ctx->img, NULL);
     ctx->have_image = false;
@@ -136,20 +160,24 @@ static void camera_unavailable(w_camera_ctx_t *ctx)
 
 static void camera_result_cb(void *user, const ha_cover_result_t *result)
 {
-    w_camera_ctx_t *ctx = (w_camera_ctx_t *)user;
-    if (ctx == NULL) {
+    w_camera_ctx_t *ctx = (w_camera_ctx_t *) user;
+    if (ctx == NULL)
+    {
         return;
     }
     ctx->inflight = false;
-    if (ctx->unavailable || (ctx->custom &&
-        (!camera_store_output_allowed(ctx->entity_id + 13) || ctx->generation != camera_store_generation()))) {
-        if (result) {
+    if (ctx->unavailable ||
+        (ctx->custom && (!camera_store_output_allowed(ctx->entity_id + 13) || ctx->generation != camera_store_generation())))
+    {
+        if (result)
+        {
             ha_cover_result_t discarded = *result;
             ha_cover_result_release(&discarded);
         }
         return;
     }
-    if (result == NULL || !result->valid) {
+    if (result == NULL || !result->valid)
+    {
         ESP_LOGW(TAG_UI, "camera %s: no picture (download or decoding failed)", ctx->entity_id);
         ctx->picture_failed = true;
         camera_status(ctx);
@@ -165,11 +193,14 @@ static void camera_result_cb(void *user, const ha_cover_result_t *result)
 
 static void camera_request(w_camera_ctx_t *ctx)
 {
-    if (ctx == NULL || ctx->live || ctx->url[0] == '\0' || ctx->unavailable) {
+    if (ctx == NULL || ctx->live || ctx->url[0] == '\0' || ctx->unavailable)
+    {
         return;
     }
-    if (ctx->inflight) {
-        if (camera_now_ms() - ctx->last_request_ms < CAMERA_INFLIGHT_TIMEOUT_MS) {
+    if (ctx->inflight)
+    {
+        if (camera_now_ms() - ctx->last_request_ms < CAMERA_INFLIGHT_TIMEOUT_MS)
+        {
             return;
         }
         ESP_LOGW(TAG_UI, "camera %s: no answer for %d s, asking again", ctx->entity_id, CAMERA_INFLIGHT_TIMEOUT_MS / 1000);
@@ -179,12 +210,19 @@ static void camera_request(w_camera_ctx_t *ctx)
     }
     lv_coord_t w = lv_obj_get_width(ctx->card);
     lv_coord_t h = lv_obj_get_height(ctx->card);
-    if (w > 480) w = 480;
-    if (h > 320) h = 320;
+    if (w > 480)
+    {
+        w = 480;
+    }
+    if (h > 320)
+    {
+        h = 320;
+    }
     ctx->inflight = true;
     ctx->last_request_ms = camera_now_ms();
-    ctx->generation=camera_store_generation();
-    if (ha_cover_fetcher_request(ctx->url, w, h, camera_result_cb, ctx) != ESP_OK) {
+    ctx->generation = camera_store_generation();
+    if (ha_cover_fetcher_request(ctx->url, w, h, camera_result_cb, ctx) != ESP_OK)
+    {
         ctx->inflight = false;
         ctx->picture_failed = true;
         camera_status(ctx);
@@ -193,70 +231,106 @@ static void camera_request(w_camera_ctx_t *ctx)
 
 static void camera_timer_cb(lv_timer_t *timer)
 {
-    w_camera_ctx_t *ctx = (w_camera_ctx_t *)lv_timer_get_user_data(timer);
-    if (ctx == NULL || ctx->card == NULL || lv_obj_is_hidden(ctx->card)) {
+    w_camera_ctx_t *ctx = (w_camera_ctx_t *) lv_timer_get_user_data(timer);
+    if (ctx == NULL || ctx->card == NULL || lv_obj_is_hidden(ctx->card))
+    {
         return;
     }
-    if(ctx->custom && (!camera_store_output_allowed(ctx->entity_id+13) || ctx->generation!=camera_store_generation())) {
-        ha_cover_fetcher_cancel(ctx);ctx->inflight=false;ctx->have_image=false;
-        lv_obj_set_hidden(ctx->img,true);lv_image_set_src(ctx->img,NULL);camera_release(ctx);
-        ctx->generation=camera_store_generation();
-        if(!ctx->live)lv_obj_set_hidden(ctx->placeholder,false);
-        if(!camera_store_output_allowed(ctx->entity_id+13))return;
+    if (ctx->custom && (!camera_store_output_allowed(ctx->entity_id + 13) || ctx->generation != camera_store_generation()))
+    {
+        ha_cover_fetcher_cancel(ctx);
+        ctx->inflight = false;
+        ctx->have_image = false;
+        lv_obj_set_hidden(ctx->img, true);
+        lv_image_set_src(ctx->img, NULL);
+        camera_release(ctx);
+        ctx->generation = camera_store_generation();
+        if (!ctx->live)
+        {
+            lv_obj_set_hidden(ctx->placeholder, false);
+        }
+        if (!camera_store_output_allowed(ctx->entity_id + 13))
+        {
+            return;
+        }
     }
     /* Skip while another page is shown. */
-    if (!lv_obj_is_visible(ctx->card)) {
+    if (!lv_obj_is_visible(ctx->card))
+    {
         return;
     }
-    if(!ctx->live && (!ctx->custom || camera_now_ms()-ctx->last_request_ms>=camera_source_refresh_ms(ctx->entity_id+13)))camera_request(ctx);
+    if (!ctx->live && (!ctx->custom || camera_now_ms() - ctx->last_request_ms >= camera_source_refresh_ms(ctx->entity_id + 13)))
+    {
+        camera_request(ctx);
+    }
 }
 
 static void camera_view_closed(void *user)
 {
-    ((w_camera_ctx_t *)user)->view = NULL;
+    ((w_camera_ctx_t *) user)->view = NULL;
 }
 
 static void camera_clicked_cb(lv_event_t *e)
 {
     w_camera_ctx_t *ctx = lv_event_get_user_data(e);
-    if (ctx == NULL || ctx->unavailable) return;
-    if (ctx->live) {
-        if (!ctx->view) ctx->view = ui_camera_view_open(ctx->entity_id, lv_label_get_text(ctx->title),
-                                                      camera_view_closed, ctx);
-    } else camera_request(ctx);
+    if (ctx == NULL || ctx->unavailable)
+    {
+        return;
+    }
+    if (ctx->live)
+    {
+        if (!ctx->view)
+        {
+            ctx->view = ui_camera_view_open(ctx->entity_id, lv_label_get_text(ctx->title), camera_view_closed, ctx);
+        }
+    }
+    else
+    {
+        camera_request(ctx);
+    }
 }
 
 static void camera_event_cb(lv_event_t *event)
 {
-    w_camera_ctx_t *ctx = (w_camera_ctx_t *)lv_event_get_user_data(event);
+    w_camera_ctx_t *ctx = (w_camera_ctx_t *) lv_event_get_user_data(event);
     lv_event_code_t code = lv_event_get_code(event);
-    if (code == LV_EVENT_DELETE && ctx != NULL) {
-        if (ctx->view) lv_obj_delete(ctx->view);
+    if (code == LV_EVENT_DELETE && ctx != NULL)
+    {
+        if (ctx->view)
+        {
+            lv_obj_delete(ctx->view);
+        }
         ha_cover_fetcher_cancel(ctx);
-        if (ctx->timer != NULL) {
+        if (ctx->timer != NULL)
+        {
             lv_timer_del(ctx->timer);
         }
         camera_release(ctx);
         free(ctx);
-    } else if (code == LV_EVENT_SIZE_CHANGED && ctx != NULL) {
+    }
+    else if (code == LV_EVENT_SIZE_CHANGED && ctx != NULL)
+    {
         camera_layout(ctx);
     }
 }
 
 esp_err_t w_camera_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
     w_camera_ctx_t *ctx = ui_calloc_prefer_psram(1, sizeof(*ctx));
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
     snprintf(ctx->entity_id, sizeof(ctx->entity_id), "%s", def->entity_id);
-    ctx->custom=def->camera_source[0]!=0;
-    if(ctx->custom){
-        snprintf(ctx->entity_id,sizeof(ctx->entity_id),"betta-camera:%s",def->camera_source);
-        snprintf(ctx->url,sizeof(ctx->url),"%s",ctx->entity_id);
+    ctx->custom = def->camera_source[0] != 0;
+    if (ctx->custom)
+    {
+        snprintf(ctx->entity_id, sizeof(ctx->entity_id), "betta-camera:%s", def->camera_source);
+        snprintf(ctx->url, sizeof(ctx->url), "%s", ctx->entity_id);
     }
     ctx->live = def->camera_live;
     ctx->unavailable = !ctx->custom;
@@ -291,7 +365,8 @@ esp_err_t w_camera_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     lv_obj_set_style_text_align(ctx->placeholder, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
     /* Saved local/IP sources do not receive HA state updates. */
-    if (ctx->custom && ctx->live) {
+    if (ctx->custom && ctx->live)
+    {
         ctx->feed = ui_camera_feed_create(card, ctx->entity_id, def->w, def->h);
     }
 
@@ -310,22 +385,28 @@ esp_err_t w_camera_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     lv_obj_add_event_cb(card, camera_clicked_cb, LV_EVENT_CLICKED, ctx);
     lv_obj_add_event_cb(card, camera_event_cb, LV_EVENT_DELETE, ctx);
     lv_obj_add_event_cb(card, camera_event_cb, LV_EVENT_SIZE_CHANGED, ctx);
-    ctx->timer = lv_timer_create(camera_timer_cb, ctx->custom?200:CAMERA_REFRESH_MS, ctx);
+    ctx->timer = lv_timer_create(camera_timer_cb, ctx->custom ? 200 : CAMERA_REFRESH_MS, ctx);
     camera_status(ctx);
     return ESP_OK;
 }
 
 void w_camera_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) {
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
         return;
     }
-    w_camera_ctx_t *ctx = (w_camera_ctx_t *)instance->ctx;
-    if(ctx->custom)return;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    w_camera_ctx_t *ctx = (w_camera_ctx_t *) instance->ctx;
+    if (ctx->custom)
+    {
         return;
     }
-    if (strcmp(state->state, "unavailable") == 0 || strcmp(state->state, "unknown") == 0) {
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
+        return;
+    }
+    if (strcmp(state->state, "unavailable") == 0 || strcmp(state->state, "unknown") == 0)
+    {
         camera_unavailable(ctx);
         return;
     }
@@ -333,35 +414,48 @@ void w_camera_apply_state(ui_widget_instance_t *instance, const ha_state_t *stat
     ctx->unavailable = false;
     cJSON *attrs = state->attributes_json[0] != '\0' ? cJSON_Parse(state->attributes_json) : NULL;
     bool first = ctx->url[0] == '\0';
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         cJSON *pic = cJSON_GetObjectItemCaseSensitive(attrs, "entity_picture");
-        if (cJSON_IsString(pic) && pic->valuestring != NULL) {
+        if (cJSON_IsString(pic) && pic->valuestring != NULL)
+        {
             strlcpy(ctx->url, pic->valuestring, sizeof(ctx->url));
         }
         cJSON_Delete(attrs);
     }
-    if (ctx->live && !ctx->feed) {
-        ctx->feed = ui_camera_feed_create(ctx->card, ctx->entity_id,
-            lv_obj_get_width(ctx->card), lv_obj_get_height(ctx->card));
-        if (ctx->feed) lv_obj_move_background(ctx->feed);
+    if (ctx->live && !ctx->feed)
+    {
+        ctx->feed = ui_camera_feed_create(ctx->card, ctx->entity_id, lv_obj_get_width(ctx->card), lv_obj_get_height(ctx->card));
+        if (ctx->feed)
+        {
+            lv_obj_move_background(ctx->feed);
+        }
     }
     camera_status(ctx);
-    if ((first || recovering) && ctx->url[0] != '\0') {
+    if ((first || recovering) && ctx->url[0] != '\0')
+    {
         camera_request(ctx);
     }
 }
 
 void w_camera_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
     w_camera_ctx_t *ctx = instance->ctx;
-    if (!ctx->custom) camera_unavailable(ctx);
+    if (!ctx->custom)
+    {
+        camera_unavailable(ctx);
+    }
 }
 
 void w_camera_set_visible(ui_widget_instance_t *instance, bool visible)
 {
     w_camera_ctx_t *ctx = instance->ctx;
-    if (!visible && ctx->view) lv_obj_delete(ctx->view);
+    if (!visible && ctx->view)
+    {
+        lv_obj_delete(ctx->view);
+    }
 }

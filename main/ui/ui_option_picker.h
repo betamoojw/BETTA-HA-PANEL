@@ -7,6 +7,9 @@
  * tapping outside or the close button just closes it. The caller supplies the row texts and
  * keeps the returned object only until its `closed` callback runs.
  */
+/** @file
+ * @brief Show touch-sized choices in a shared popup, with an explicit close and selection lifetime.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -14,9 +17,10 @@
 
 #include "lvgl.h"
 
-#define UI_OPTION_PICKER_NONE ((size_t)-1)
+#define UI_OPTION_PICKER_NONE ((size_t) -1)
 
-typedef struct {
+typedef struct
+{
     const char *title;
     size_t count;
     size_t current; /* highlighted row, or UI_OPTION_PICKER_NONE */
@@ -31,7 +35,10 @@ typedef struct {
     bool roomy;
 } ui_option_picker_cfg_t;
 
-/* Opens the popup; NULL when `count` is 0 or memory is short. */
+/** @brief Open a top-layer picker from the supplied configuration.
+ * @pre Use from the UI task or with the display lock held.
+ * @return A view handle valid until its closed callback, or NULL if it cannot be opened.
+ */
 lv_obj_t *ui_option_picker_open(const ui_option_picker_cfg_t *cfg);
-/* Closes a popup returned by ui_option_picker_open() (its `closed` callback runs). */
+/** @brief Close an existing picker and notify its owner through the closed callback. */
 void ui_option_picker_close(lv_obj_t *picker);

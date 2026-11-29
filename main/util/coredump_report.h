@@ -17,12 +17,12 @@
 typedef struct
 {
     bool present;        /**< A checksum-valid dump was summarized. */
-    char task[16];       /* name of the task that crashed */
-    uint32_t pc;         /* program counter at the crash */
+    char task[16];       /**< Name of the task that crashed. */
+    uint32_t pc;         /**< Program counter captured at the crash. */
     uint32_t mcause;     /**< RISC-V mcause or Xtensa EXCCAUSE under the stable archive key. */
     uint32_t mtval;      /**< RISC-V mtval or Xtensa EXCVADDR. */
-    uint32_t ra;         /* return address */
-    uint32_t sp;         /* stack pointer */
+    uint32_t ra;         /**< Captured return address. */
+    uint32_t sp;         /**< Captured stack pointer. */
     size_t size;         /**< Size in bytes of the raw dump including its checksum. */
     char elf_sha256[65]; /**< Crashing application's ELF SHA-256 prefix from the dump. */
 } coredump_report_t;

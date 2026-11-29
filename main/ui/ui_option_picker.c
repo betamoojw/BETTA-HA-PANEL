@@ -3,6 +3,9 @@
  *
  * Moved out of the vacuum tile's cleaning-mode popup so the select tile shares it.
  */
+/** @file
+ * @brief Show touch-sized choices in a shared popup, with an explicit close and selection lifetime.
+ */
 #include "ui/ui_transition.h"
 #include "ui/ui_option_picker.h"
 
@@ -14,30 +17,33 @@
 #include "ui/ui_memory.h"
 #include "ui/ui_popup.h"
 
-#define PICKER_ROW_H 64   /* a comfortable finger target on the 4-inch panel, room for 28 px text */
-#define PICKER_ROW_GAP 10
-#define PICKER_HEAD_H 60
+#define PICKER_ROW_H    64 /* a comfortable finger target on the 4-inch panel, room for 28 px text */
+#define PICKER_ROW_GAP  10
+#define PICKER_HEAD_H   60
 #define PICKER_CARD_PAD 14
 /* roomy: the alarm tile's actions, which are touched deliberately and should not be a fiddly target */
-#define PICKER_ROOMY_ROW_H 88
-#define PICKER_ROOMY_ROW_GAP 16
-#define PICKER_ROOMY_HEAD_H 84
+#define PICKER_ROOMY_ROW_H    88
+#define PICKER_ROOMY_ROW_GAP  16
+#define PICKER_ROOMY_HEAD_H   84
 #define PICKER_ROOMY_CARD_PAD 24
-#define PICKER_ROOMY_CARD_W 560
-#define PICKER_LABEL_LEN 96
+#define PICKER_ROOMY_CARD_W   560
+#define PICKER_LABEL_LEN      96
 
-typedef struct {
+typedef struct
+{
     ui_option_picker_cfg_t cfg;
     lv_obj_t *overlay;
 } picker_t;
 
 static void picker_deleted_cb(lv_event_t *event)
 {
-    picker_t *picker = (picker_t *)lv_event_get_user_data(event);
-    if (picker == NULL) {
+    picker_t *picker = (picker_t *) lv_event_get_user_data(event);
+    if (picker == NULL)
+    {
         return;
     }
-    if (picker->cfg.closed != NULL) {
+    if (picker->cfg.closed != NULL)
+    {
         picker->cfg.closed(picker->cfg.user);
     }
     free(picker);
@@ -45,23 +51,25 @@ static void picker_deleted_cb(lv_event_t *event)
 
 static void picker_backdrop_cb(lv_event_t *event)
 {
-    picker_t *picker = (picker_t *)lv_event_get_user_data(event);
-    if (lv_event_get_target(event) == lv_event_get_current_target(event)) {
+    picker_t *picker = (picker_t *) lv_event_get_user_data(event);
+    if (lv_event_get_target(event) == lv_event_get_current_target(event))
+    {
         ui_transition_close_async(picker->overlay);
     }
 }
 
 static void picker_close_cb(lv_event_t *event)
 {
-    picker_t *picker = (picker_t *)lv_event_get_user_data(event);
+    picker_t *picker = (picker_t *) lv_event_get_user_data(event);
     ui_transition_close_async(picker->overlay);
 }
 
 static void picker_option_cb(lv_event_t *event)
 {
-    picker_t *picker = (picker_t *)lv_event_get_user_data(event);
-    const size_t index = (size_t)(uintptr_t)lv_obj_get_user_data(lv_event_get_target(event));
-    if (index < picker->cfg.count && picker->cfg.chosen != NULL) {
+    picker_t *picker = (picker_t *) lv_event_get_user_data(event);
+    const size_t index = (size_t) (uintptr_t) lv_obj_get_user_data(lv_event_get_target(event));
+    if (index < picker->cfg.count && picker->cfg.chosen != NULL)
+    {
         picker->cfg.chosen(picker->cfg.user, index);
     }
     /* Not deleted in place: this row belongs to the overlay. */
@@ -70,11 +78,13 @@ static void picker_option_cb(lv_event_t *event)
 
 lv_obj_t *ui_option_picker_open(const ui_option_picker_cfg_t *cfg)
 {
-    if (cfg == NULL || cfg->count == 0 || cfg->label == NULL) {
+    if (cfg == NULL || cfg->count == 0 || cfg->label == NULL)
+    {
         return NULL;
     }
     picker_t *picker = ui_calloc_prefer_psram(1, sizeof(*picker));
-    if (picker == NULL) {
+    if (picker == NULL)
+    {
         return NULL;
     }
     picker->cfg = *cfg;
@@ -105,7 +115,7 @@ lv_obj_t *ui_option_picker_open(const ui_option_picker_cfg_t *cfg)
     int card_w = screen_w - 48;
     card_w = card_w > card_w_max ? card_w_max : (card_w < 260 ? 260 : card_w);
     /* the rows, the gaps between them, the header and the card's padding on both sides (a smaller want_h cut off the last row) */
-    const int rows_h = (int)cfg->count * row_h + ((int)cfg->count > 0 ? (int)cfg->count - 1 : 0) * row_gap;
+    const int rows_h = (int) cfg->count * row_h + ((int) cfg->count > 0 ? (int) cfg->count - 1 : 0) * row_gap;
     const int want_h = head_h + rows_h + 2 * card_pad;
     const int card_h = want_h < screen_h - 48 ? want_h : screen_h - 48;
 
@@ -122,7 +132,8 @@ lv_obj_t *ui_option_picker_open(const ui_option_picker_cfg_t *cfg)
     lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     lv_obj_set_width(title, card_w - 2 * card_pad - 64);
-    lv_obj_set_height(title, lv_font_get_line_height(ui_font_role(UI_TEXT_VALUE))); /* one line: a longer title ends in dots instead of running into the options */
+    lv_obj_set_height(title, lv_font_get_line_height(ui_font_role(
+                                 UI_TEXT_VALUE))); /* one line: a longer title ends in dots instead of running into the options */
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 4);
 
     lv_obj_t *close = ui_popup_close_button(card, lv_color_hex(APP_UI_COLOR_NAV_BTN_BG_IDLE), picker_close_cb, picker);
@@ -141,13 +152,14 @@ lv_obj_t *ui_option_picker_open(const ui_option_picker_cfg_t *cfg)
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
 
     lv_obj_t *current_btn = NULL;
-    for (size_t i = 0; i < cfg->count; i++) {
+    for (size_t i = 0; i < cfg->count; i++)
+    {
         const bool current = i == cfg->current;
         const lv_color_t bg = ui_style_control_color(current ? UI_CONTROL_SELECTED : UI_CONTROL_ACTION, true);
         lv_obj_t *btn = lv_btn_create(list);
         lv_obj_set_size(btn, LV_PCT(100), row_h);
         lv_obj_set_scroll_on_focus(btn, false);
-        lv_obj_set_user_data(btn, (void *)(uintptr_t)i);
+        lv_obj_set_user_data(btn, (void *) (uintptr_t) i);
         lv_obj_add_event_cb(btn, picker_option_cb, LV_EVENT_CLICKED, picker);
         lv_obj_set_style_radius(btn, ui_style_radius(18), LV_PART_MAIN);
         ui_style_action_button(btn, NULL, current ? UI_CONTROL_SELECTED : UI_CONTROL_ACTION, true);
@@ -163,11 +175,13 @@ lv_obj_t *ui_option_picker_open(const ui_option_picker_cfg_t *cfg)
         lv_obj_set_width(label, card_w - 2 * card_pad - 28);
         lv_obj_set_height(label, lv_font_get_line_height(ui_font_role(UI_TEXT_VALUE)));
         lv_obj_align(label, LV_ALIGN_LEFT_MID, 8, 0);
-        if (current) {
+        if (current)
+        {
             current_btn = btn;
         }
     }
-    if (current_btn != NULL) {
+    if (current_btn != NULL)
+    {
         lv_obj_scroll_to_view(current_btn, LV_ANIM_OFF); /* a long list opens at the current option */
     }
     ui_transition_fade_in(overlay);
@@ -176,7 +190,8 @@ lv_obj_t *ui_option_picker_open(const ui_option_picker_cfg_t *cfg)
 
 void ui_option_picker_close(lv_obj_t *picker)
 {
-    if (picker != NULL) {
+    if (picker != NULL)
+    {
         lv_obj_delete(picker);
     }
 }

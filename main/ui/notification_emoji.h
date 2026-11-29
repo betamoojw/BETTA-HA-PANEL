@@ -5,6 +5,9 @@
  * popup's text sizes and drawn through lv_imgfont; every other character, emoji included, falls through to the font it wraps, so it stays
  * as monochrome as before. Nothing is decoded and nothing is cached: the images are read in place from flash.
  */
+/** @file
+ * @brief Render supported color emoji through a notification font wrapper with ordinary glyph fallback.
+ */
 #pragma once
 
 #include <stdbool.h>

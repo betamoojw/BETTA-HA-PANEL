@@ -6,6 +6,9 @@
  * (turns while the fan runs), speed step chips and a row with oscillation and
  * the preset modes the device reports.
  */
+/** @file
+ * @brief Adapt fan state and speed controls to compact and tall tile layouts.
+ */
 #include "ui/ui_widget_factory.h"
 
 #include <math.h>
@@ -25,20 +28,21 @@
 #include "ui/ui_memory.h"
 #include "ui/ui_knx_control.h"
 
-#define W_FAN_FEAT_SET_SPEED 1U
-#define W_FAN_FEAT_OSCILLATE 2U
+#define W_FAN_FEAT_SET_SPEED   1U
+#define W_FAN_FEAT_OSCILLATE   2U
 #define W_FAN_FEAT_PRESET_MODE 8U
 
-#define FAN_LARGE_MIN_H 220
-#define FAN_MAX_STEPS 6
-#define FAN_MAX_PRESETS 3
-#define FAN_PRESET_LEN 24
+#define FAN_LARGE_MIN_H    220
+#define FAN_MAX_STEPS      6
+#define FAN_MAX_PRESETS    3
+#define FAN_PRESET_LEN     24
 #define FAN_SPIN_PERIOD_MS 150
-#define FAN_BLADES 3
-#define FAN_BLADE_POINTS 7 /* a blade is a swept, thick polyline from the hub to the guard ring */
-#define FAN_BLADE_SWEEP 40 /* degrees a blade bends between hub and tip */
+#define FAN_BLADES         3
+#define FAN_BLADE_POINTS   7  /* a blade is a swept, thick polyline from the hub to the guard ring */
+#define FAN_BLADE_SWEEP    40 /* degrees a blade bends between hub and tip */
 
-typedef struct {
+typedef struct
+{
     char entity_id[APP_MAX_ENTITY_ID_LEN];
     knx_control_binding_t *knx;
     lv_obj_t *card;
@@ -77,58 +81,75 @@ static void fan_apply_blade_angles(w_fan_ctx_t *ctx);
 
 static bool fan_speed_enabled(const w_fan_ctx_t *ctx, bool relative)
 {
-    return !ctx->unavailable && (!ctx->knx ||
-        (knx_control_can_write(ctx->knx, KNX_FAN_SPEED_COMMAND) && (!relative || ctx->percentage >= 0)));
+    return !ctx->unavailable &&
+           (!ctx->knx || (knx_control_can_write(ctx->knx, KNX_FAN_SPEED_COMMAND) && (!relative || ctx->percentage >= 0)));
 }
 
 static void fan_call(w_fan_ctx_t *ctx, const char *service)
 {
-    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable) {
+    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable)
+    {
         return;
     }
-    if (ctx->knx) {
-        if (!strcmp(service, "turn_on") || !strcmp(service, "turn_off")) {
+    if (ctx->knx)
+    {
+        if (!strcmp(service, "turn_on") || !strcmp(service, "turn_off"))
+        {
             if ((ctx->power_known || !ctx->knx->id[KNX_SWITCH_FEEDBACK][0]) && knx_control_can_write(ctx->knx, KNX_SWITCH_COMMAND))
-                (void)knx_widget_control_roles(ctx->knx, KNX_TOGGLE, 0);
-        } else if (fan_speed_enabled(ctx, true) &&
-                   (!strcmp(service, "increase_speed") || !strcmp(service, "decrease_speed"))) {
-            const int step = ctx->step > 0 ? (int)lroundf(ctx->step) : 25;
+            {
+                (void) knx_widget_control_roles(ctx->knx, KNX_TOGGLE, 0);
+            }
+        }
+        else if (fan_speed_enabled(ctx, true) && (!strcmp(service, "increase_speed") || !strcmp(service, "decrease_speed")))
+        {
+            const int step = ctx->step > 0 ? (int) lroundf(ctx->step) : 25;
             int percentage = ctx->percentage + (!strcmp(service, "increase_speed") ? step : -step);
-            if (percentage < 0) percentage = 0;
-            if (percentage > 100) percentage = 100;
-            (void)knx_widget_control_roles(ctx->knx, KNX_SET_FAN_PERCENT, percentage);
+            if (percentage < 0)
+            {
+                percentage = 0;
+            }
+            if (percentage > 100)
+            {
+                percentage = 100;
+            }
+            (void) knx_widget_control_roles(ctx->knx, KNX_SET_FAN_PERCENT, percentage);
         }
         return;
     }
     char payload[APP_MAX_ENTITY_ID_LEN + 24];
     snprintf(payload, sizeof(payload), "{\"entity_id\":\"%s\"}", ctx->entity_id);
-    (void)ha_client_call_service("fan", service, payload);
+    (void) ha_client_call_service("fan", service, payload);
 }
 
 static void fan_call_json(w_fan_ctx_t *ctx, const char *service, const char *key, cJSON *value)
 {
-    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable) {
+    if (ctx == NULL || ctx->entity_id[0] == '\0' || ctx->unavailable)
+    {
         cJSON_Delete(value);
         return;
     }
-    if (ctx->knx) {
-        if (!strcmp(service, "set_percentage") && cJSON_IsNumber(value) &&
-            isfinite(value->valuedouble) && value->valuedouble >= 0 && value->valuedouble <= 100 &&
-            fan_speed_enabled(ctx, false))
-            (void)knx_widget_control_roles(ctx->knx, KNX_SET_FAN_PERCENT, (int)lround(value->valuedouble));
+    if (ctx->knx)
+    {
+        if (!strcmp(service, "set_percentage") && cJSON_IsNumber(value) && isfinite(value->valuedouble) && value->valuedouble >= 0 &&
+            value->valuedouble <= 100 && fan_speed_enabled(ctx, false))
+        {
+            (void) knx_widget_control_roles(ctx->knx, KNX_SET_FAN_PERCENT, (int) lround(value->valuedouble));
+        }
         cJSON_Delete(value);
         return;
     }
     cJSON *root = cJSON_CreateObject();
-    if (root == NULL) {
+    if (root == NULL)
+    {
         cJSON_Delete(value);
         return;
     }
     cJSON_AddStringToObject(root, "entity_id", ctx->entity_id);
     cJSON_AddItemToObject(root, key, value);
     char *payload = cJSON_PrintUnformatted(root);
-    if (payload != NULL) {
-        (void)ha_client_call_service("fan", service, payload);
+    if (payload != NULL)
+    {
+        (void) ha_client_call_service("fan", service, payload);
         cJSON_free(payload);
     }
     cJSON_Delete(root);
@@ -136,48 +157,54 @@ static void fan_call_json(w_fan_ctx_t *ctx, const char *service, const char *key
 
 static void fan_step_cb(lv_event_t *e)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_event_get_user_data(e);
-    const int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e)) + 1;
-    if (ctx == NULL || ctx->step_count < 1) {
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_event_get_user_data(e);
+    const int idx = (int) (intptr_t) lv_obj_get_user_data(lv_event_get_target_obj(e)) + 1;
+    if (ctx == NULL || ctx->step_count < 1)
+    {
         return;
     }
-    int pct = (int)(idx * ctx->step + 0.5f);
-    if (pct > 100 || idx >= ctx->step_count) pct = 100;
+    int pct = (int) (idx * ctx->step + 0.5f);
+    if (pct > 100 || idx >= ctx->step_count)
+    {
+        pct = 100;
+    }
     fan_call_json(ctx, "set_percentage", "percentage", cJSON_CreateNumber(pct));
 }
 
 static void fan_osc_cb(lv_event_t *e)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_event_get_user_data(e);
-    if (ctx != NULL) {
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_event_get_user_data(e);
+    if (ctx != NULL)
+    {
         fan_call_json(ctx, "oscillate", "oscillating", cJSON_CreateBool(!ctx->oscillating));
     }
 }
 
 static void fan_preset_cb(lv_event_t *e)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_event_get_user_data(e);
-    const int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e));
-    if (ctx != NULL && idx >= 0 && idx < ctx->preset_count) {
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_event_get_user_data(e);
+    const int idx = (int) (intptr_t) lv_obj_get_user_data(lv_event_get_target_obj(e));
+    if (ctx != NULL && idx >= 0 && idx < ctx->preset_count)
+    {
         fan_call_json(ctx, "set_preset_mode", "preset_mode", cJSON_CreateString(ctx->presets[idx]));
     }
 }
 
 static void fan_minus_cb(lv_event_t *e)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_event_get_user_data(e);
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_event_get_user_data(e);
     fan_call(ctx, "decrease_speed");
 }
 
 static void fan_plus_cb(lv_event_t *e)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_event_get_user_data(e);
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_event_get_user_data(e);
     fan_call(ctx, "increase_speed");
 }
 
 static void fan_power_cb(lv_event_t *e)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_event_get_user_data(e);
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_event_get_user_data(e);
     fan_call(ctx, ctx != NULL && ctx->on ? "turn_off" : "turn_on");
 }
 
@@ -203,7 +230,7 @@ static lv_obj_t *fan_make_chip(lv_obj_t *parent, lv_event_cb_t cb, w_fan_ctx_t *
     lv_obj_set_event_bubble(btn, false);
     lv_obj_set_style_radius(btn, ui_style_radius(12), LV_PART_MAIN);
     lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
-    lv_obj_set_user_data(btn, (void *)(intptr_t)idx);
+    lv_obj_set_user_data(btn, (void *) (intptr_t) idx);
     lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, ctx);
     lv_obj_t *label = lv_label_create(btn);
     lv_obj_set_style_text_font(label, ui_font_role(UI_TEXT_META), LV_PART_MAIN);
@@ -220,12 +247,16 @@ static void fan_style_button(lv_obj_t *btn, bool active, bool enabled)
 
 static void fan_show(lv_obj_t *obj, bool show)
 {
-    if (obj == NULL) {
+    if (obj == NULL)
+    {
         return;
     }
-    if (show) {
+    if (show)
+    {
         lv_obj_set_hidden(obj, false);
-    } else {
+    }
+    else
+    {
         lv_obj_set_hidden(obj, true);
     }
 }
@@ -234,8 +265,14 @@ static void fan_layout_flat(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
 {
     const bool speed = !ctx->features_known || (ctx->features & W_FAN_FEAT_SET_SPEED) != 0U;
     lv_coord_t btn = h - 24;
-    if (btn > 44) btn = 44;
-    if (btn < 32) btn = 32;
+    if (btn > 44)
+    {
+        btn = 44;
+    }
+    if (btn < 32)
+    {
+        btn = 32;
+    }
     const lv_coord_t gap = 10;
     const int shown = speed ? 3 : 1;
     const lv_coord_t buttons_w = shown * btn + (shown - 1) * gap;
@@ -244,8 +281,10 @@ static void fan_layout_flat(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
     const lv_coord_t y = (h - btn) / 2;
 
     lv_obj_t *btns[3] = {ctx->btn_minus, ctx->btn_power, ctx->btn_plus};
-    for (int i = 0; i < 3; i++) {
-        if (!speed && i != 1) {
+    for (int i = 0; i < 3; i++)
+    {
+        if (!speed && i != 1)
+        {
             lv_obj_set_hidden(btns[i], true);
             continue;
         }
@@ -256,7 +295,10 @@ static void fan_layout_flat(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
     }
 
     lv_coord_t text_w = w - pad - buttons_w - 2 * pad;
-    if (text_w < 40) text_w = 40;
+    if (text_w < 40)
+    {
+        text_w = 40;
+    }
     const lv_coord_t title_h = ui_widget_name_height(ctx->title, ui_font_role(UI_TEXT_META));
     const lv_coord_t state_h = lv_font_get_line_height(ui_font_role(UI_TEXT_META));
     const lv_coord_t bar_h = 6;
@@ -272,19 +314,27 @@ static void fan_layout_flat(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
     fan_show(ctx->btn_plus, speed);
     fan_show(ctx->rotor, false);
     fan_show(ctx->osc_btn, false);
-    for (int i = 0; i < FAN_MAX_STEPS; i++) fan_show(ctx->step_btn[i], false);
-    for (int i = 0; i < FAN_MAX_PRESETS; i++) fan_show(ctx->preset_btn[i], false);
+    for (int i = 0; i < FAN_MAX_STEPS; i++)
+    {
+        fan_show(ctx->step_btn[i], false);
+    }
+    for (int i = 0; i < FAN_MAX_PRESETS; i++)
+    {
+        fan_show(ctx->preset_btn[i], false);
+    }
 }
 
 /* Place `count` equally wide buttons in one row. */
 static void fan_place_row(lv_obj_t *const *btns, int count, lv_coord_t x, lv_coord_t y, lv_coord_t row_w, lv_coord_t bh)
 {
     const lv_coord_t gap = 8;
-    if (count < 1) {
+    if (count < 1)
+    {
         return;
     }
     const lv_coord_t bw = (row_w - (count - 1) * gap) / count;
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < count; i++)
+    {
         lv_obj_set_size(btns[i], bw, bh);
         lv_obj_set_pos(btns[i], x + i * (bw + gap), y);
         /* fan_make_chip() sets LV_LABEL_LONG_DOT but never a width to apply it against, so a
@@ -299,7 +349,8 @@ static void fan_place_row(lv_obj_t *const *btns, int count, lv_coord_t x, lv_coo
          * ("Schwenken" wrapping into "Schwe"/"nken" instead of truncating), the same bug found
          * and fixed this way in the slider and gauge widgets. */
         lv_obj_t *label = lv_obj_get_child(btns[i], 0);
-        if (label != NULL) {
+        if (label != NULL)
+        {
             lv_obj_set_width(label, bw > 8 ? bw - 8 : bw);
             lv_obj_set_height(label, lv_font_get_line_height(ui_font_role(UI_TEXT_META)));
         }
@@ -316,11 +367,14 @@ static void fan_layout_large(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
     const lv_coord_t chip_h = 36;
     const lv_coord_t pbtn = 40;
     int speed_rows = 1;
-    if (ctx->knx && speed) {
+    if (ctx->knx && speed)
+    {
         lv_point_t size;
         lv_text_get_size(&size, "100%", ui_font_role(UI_TEXT_META), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         if (ctx->step_count * (size.x + 8) + (ctx->step_count - 1) * 8 > w - 2 * pad)
+        {
             speed_rows = 2;
+        }
     }
 
     const lv_coord_t title_h = ui_widget_name_height(ctx->title, ui_font_role(UI_TEXT_META));
@@ -341,24 +395,36 @@ static void fan_layout_large(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
     lv_coord_t bottom = h - pad;
     lv_coord_t feat_y = 0;
     lv_coord_t speed_y = 0;
-    if (feat) {
+    if (feat)
+    {
         feat_y = bottom - chip_h;
         bottom = feat_y - 8;
     }
-    if (speed) {
+    if (speed)
+    {
         speed_y = bottom - speed_rows * chip_h - (speed_rows - 1) * 8;
         bottom = speed_y - 8;
     }
 
     lv_coord_t d = bottom - top_end;
-    if (d > w - 2 * pad) d = w - 2 * pad;
-    if (d < 60 && !ctx->knx) d = 60;
-    if (d < 24) d = 24;
+    if (d > w - 2 * pad)
+    {
+        d = w - 2 * pad;
+    }
+    if (d < 60 && !ctx->knx)
+    {
+        d = 60;
+    }
+    if (d < 24)
+    {
+        d = 24;
+    }
     lv_obj_set_size(ctx->rotor, d, d);
     lv_obj_set_pos(ctx->rotor, (w - d) / 2, top_end + (bottom - top_end - d) / 2);
     fan_show(ctx->rotor, true);
     const lv_coord_t bd = d - 16;
-    for (int i = 0; i < FAN_BLADES; i++) {
+    for (int i = 0; i < FAN_BLADES; i++)
+    {
         lv_obj_set_pos(ctx->blades[i], 0, 0);
         lv_obj_set_style_line_width(ctx->blades[i], bd / 3, LV_PART_MAIN);
     }
@@ -367,12 +433,15 @@ static void fan_layout_large(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
     lv_obj_set_size(ctx->hub, 18, 18);
     lv_obj_set_pos(ctx->hub, d / 2 - 9 - 3, d / 2 - 9 - 3);
 
-    for (int i = 0; i < FAN_MAX_STEPS; i++) {
+    for (int i = 0; i < FAN_MAX_STEPS; i++)
+    {
         fan_show(ctx->step_btn[i], speed && i < ctx->step_count);
     }
-    if (speed) {
+    if (speed)
+    {
         const int columns = (ctx->step_count + speed_rows - 1) / speed_rows;
-        for (int row = 0; row < speed_rows; ++row) {
+        for (int row = 0; row < speed_rows; ++row)
+        {
             const int start = row * columns;
             const int count = ctx->step_count - start < columns ? ctx->step_count - start : columns;
             fan_place_row(ctx->step_btn + start, count, pad, speed_y + row * (chip_h + 8), w - 2 * pad, chip_h);
@@ -382,11 +451,21 @@ static void fan_layout_large(w_fan_ctx_t *ctx, lv_coord_t w, lv_coord_t h)
     /* Oscillation first, then the presets; the row shows at most FAN_MAX_PRESETS + 1 buttons. */
     lv_obj_t *row[FAN_MAX_PRESETS + 1];
     int n = 0;
-    if (osc) row[n++] = ctx->osc_btn;
-    for (int i = 0; i < presets && i < FAN_MAX_PRESETS; i++) row[n++] = ctx->preset_btn[i];
+    if (osc)
+    {
+        row[n++] = ctx->osc_btn;
+    }
+    for (int i = 0; i < presets && i < FAN_MAX_PRESETS; i++)
+    {
+        row[n++] = ctx->preset_btn[i];
+    }
     fan_show(ctx->osc_btn, osc);
-    for (int i = 0; i < FAN_MAX_PRESETS; i++) fan_show(ctx->preset_btn[i], i < presets);
-    if (feat) {
+    for (int i = 0; i < FAN_MAX_PRESETS; i++)
+    {
+        fan_show(ctx->preset_btn[i], i < presets);
+    }
+    if (feat)
+    {
         fan_place_row(row, n, pad, feat_y, w - 2 * pad, chip_h);
     }
 }
@@ -397,9 +476,12 @@ static void fan_layout(w_fan_ctx_t *ctx)
     const lv_coord_t w = lv_obj_get_width(ctx->card);
     const lv_coord_t h = lv_obj_get_height(ctx->card);
     ctx->large = h >= FAN_LARGE_MIN_H && w >= 200;
-    if (ctx->large) {
+    if (ctx->large)
+    {
         fan_layout_large(ctx, w, h);
-    } else {
+    }
+    else
+    {
         fan_layout_flat(ctx, w, h);
     }
 }
@@ -407,14 +489,16 @@ static void fan_layout(w_fan_ctx_t *ctx)
 /* Blade i: points from 12 % to 78 % of the rotor radius, each further along the sweep. */
 static void fan_apply_blade_angles(w_fan_ctx_t *ctx)
 {
-    const float radius = (float)(ctx->rotor_d - 6) / 2.0f;
-    for (int i = 0; i < FAN_BLADES; i++) {
-        for (int k = 0; k < FAN_BLADE_POINTS; k++) {
-            const float t = (float)k / (FAN_BLADE_POINTS - 1);
+    const float radius = (float) (ctx->rotor_d - 6) / 2.0f;
+    for (int i = 0; i < FAN_BLADES; i++)
+    {
+        for (int k = 0; k < FAN_BLADE_POINTS; k++)
+        {
+            const float t = (float) k / (FAN_BLADE_POINTS - 1);
             const float rad = (ctx->spin_angle + i * (360 / FAN_BLADES) + FAN_BLADE_SWEEP * t) * 3.14159265f / 180.0f;
             const float r = radius * (0.12f + 0.66f * t);
-            ctx->blade_points[i][k].x = (lv_value_precise_t)(radius + r * cosf(rad));
-            ctx->blade_points[i][k].y = (lv_value_precise_t)(radius + r * sinf(rad));
+            ctx->blade_points[i][k].x = (lv_value_precise_t) (radius + r * cosf(rad));
+            ctx->blade_points[i][k].y = (lv_value_precise_t) (radius + r * sinf(rad));
         }
         lv_line_set_points(ctx->blades[i], ctx->blade_points[i], FAN_BLADE_POINTS);
     }
@@ -422,8 +506,9 @@ static void fan_apply_blade_angles(w_fan_ctx_t *ctx)
 
 static void fan_spin_cb(lv_timer_t *timer)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_timer_get_user_data(timer);
-    if (ctx == NULL || !ctx->large || !ctx->on || ctx->unavailable || !lv_obj_is_visible(ctx->card)) {
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_timer_get_user_data(timer);
+    if (ctx == NULL || !ctx->large || !ctx->on || ctx->unavailable || !lv_obj_is_visible(ctx->card))
+    {
         return;
     }
     const int pct = ctx->percentage >= 0 ? ctx->percentage : 50;
@@ -435,21 +520,40 @@ static void fan_render(w_fan_ctx_t *ctx)
 {
     ui_style_card_set_active(ctx->card, ctx->on && !ctx->unavailable);
     char text[64];
-    if (ctx->unavailable) {
+    if (ctx->unavailable)
+    {
         snprintf(text, sizeof(text), "%s", ui_i18n_get("common.unavailable", "unavailable"));
-    } else if (ctx->knx && !ctx->power_known) {
-        if (ctx->percentage >= 0) snprintf(text, sizeof(text), "%d %%", ctx->percentage);
-        else snprintf(text, sizeof(text), "%s", ui_i18n_get("common.unknown", "unknown"));
-    } else if (ctx->knx && ctx->percentage >= 0) {
-        snprintf(text, sizeof(text), "%s  %d %%", ui_i18n_get(ctx->on ? "common.on" : "common.off", ctx->on ? "ON" : "OFF"), ctx->percentage);
-    } else if (!ctx->on) {
+    }
+    else if (ctx->knx && !ctx->power_known)
+    {
+        if (ctx->percentage >= 0)
+        {
+            snprintf(text, sizeof(text), "%d %%", ctx->percentage);
+        }
+        else
+        {
+            snprintf(text, sizeof(text), "%s", ui_i18n_get("common.unknown", "unknown"));
+        }
+    }
+    else if (ctx->knx && ctx->percentage >= 0)
+    {
+        snprintf(text, sizeof(text), "%s  %d %%", ui_i18n_get(ctx->on ? "common.on" : "common.off", ctx->on ? "ON" : "OFF"),
+                 ctx->percentage);
+    }
+    else if (!ctx->on)
+    {
         snprintf(text, sizeof(text), "%s", ui_i18n_get("common.off", "OFF"));
-    } else if (ctx->percentage >= 0) {
+    }
+    else if (ctx->percentage >= 0)
+    {
         snprintf(text, sizeof(text), "%s  %d %%", ui_i18n_get("common.on", "ON"), ctx->percentage);
-    } else {
+    }
+    else
+    {
         snprintf(text, sizeof(text), "%s", ui_i18n_get("common.on", "ON"));
     }
-    if (ctx->on && !ctx->unavailable && ctx->preset_mode[0] != '\0' && ctx->large) {
+    if (ctx->on && !ctx->unavailable && ctx->preset_mode[0] != '\0' && ctx->large)
+    {
         const size_t len = strlen(text);
         snprintf(text + len, sizeof(text) - len, "  %s", ctx->preset_mode);
     }
@@ -459,8 +563,9 @@ static void fan_render(w_fan_ctx_t *ctx)
     lv_obj_set_style_opa(ctx->bar, show_bar ? LV_OPA_COVER : LV_OPA_30, LV_PART_MAIN);
     lv_obj_set_style_opa(ctx->bar, show_bar ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
     const bool speed_enabled = fan_speed_enabled(ctx, true);
-    const bool power_enabled = !ctx->unavailable && (!ctx->knx ||
-        ((ctx->power_known || !ctx->knx->id[KNX_SWITCH_FEEDBACK][0]) && knx_control_can_write(ctx->knx, KNX_SWITCH_COMMAND)));
+    const bool power_enabled =
+        !ctx->unavailable &&
+        (!ctx->knx || ((ctx->power_known || !ctx->knx->id[KNX_SWITCH_FEEDBACK][0]) && knx_control_can_write(ctx->knx, KNX_SWITCH_COMMAND)));
     fan_style_button(ctx->btn_minus, false, speed_enabled);
     fan_style_button(ctx->btn_power, ctx->on, power_enabled);
     fan_style_button(ctx->btn_plus, false, speed_enabled);
@@ -473,29 +578,44 @@ static void fan_render(w_fan_ctx_t *ctx)
     const bool running = ctx->on && !ctx->unavailable;
     const lv_color_t blade = running ? lv_color_hex(APP_UI_COLOR_STATE_ON)
                                      : lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 60);
-    for (int i = 0; i < FAN_BLADES; i++) {
+    for (int i = 0; i < FAN_BLADES; i++)
+    {
         lv_obj_set_style_line_color(ctx->blades[i], blade, LV_PART_MAIN);
     }
     lv_obj_set_style_bg_color(ctx->hub, blade, LV_PART_MAIN);
     lv_obj_set_style_border_color(ctx->rotor, running ? blade : lv_color_hex(APP_UI_COLOR_CARD_BORDER), LV_PART_MAIN);
-    int cur = (ctx->step > 0.0f && ctx->percentage >= 0) ? (int)(ctx->percentage / ctx->step + 0.5f) : -1;
-    if (ctx->knx && (cur < 1 || ctx->percentage != (int)lroundf(cur * ctx->step))) cur = -1;
-    for (int i = 0; i < FAN_MAX_STEPS; i++) {
+    int cur = (ctx->step > 0.0f && ctx->percentage >= 0) ? (int) (ctx->percentage / ctx->step + 0.5f) : -1;
+    if (ctx->knx && (cur < 1 || ctx->percentage != (int) lroundf(cur * ctx->step)))
+    {
+        cur = -1;
+    }
+    for (int i = 0; i < FAN_MAX_STEPS; i++)
+    {
         char num[8];
-        if (ctx->knx) snprintf(num, sizeof(num), "%d%%", (int)lroundf((i + 1) * ctx->step));
-        else snprintf(num, sizeof(num), "%d", i + 1);
+        if (ctx->knx)
+        {
+            snprintf(num, sizeof(num), "%d%%", (int) lroundf((i + 1) * ctx->step));
+        }
+        else
+        {
+            snprintf(num, sizeof(num), "%d", i + 1);
+        }
         lv_label_set_text(lv_obj_get_child(ctx->step_btn[i], 0), num);
         const bool enabled = fan_speed_enabled(ctx, false);
-        ui_style_action_button(ctx->step_btn[i], lv_obj_get_child(ctx->step_btn[i], 0), cur == i + 1 ? UI_CONTROL_SELECTED : UI_CONTROL_ACTION, enabled);
+        ui_style_action_button(ctx->step_btn[i], lv_obj_get_child(ctx->step_btn[i], 0),
+                               cur == i + 1 ? UI_CONTROL_SELECTED : UI_CONTROL_ACTION, enabled);
         lv_obj_set_style_opa(ctx->step_btn[i], enabled ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
     }
     lv_label_set_text(lv_obj_get_child(ctx->osc_btn, 0), ui_i18n_get("fan.oscillate", "Oscillate"));
     fan_style_button(ctx->osc_btn, ctx->oscillating, !ctx->unavailable);
     lv_obj_set_style_opa(ctx->osc_btn, opa, LV_PART_MAIN);
-    for (int i = 0; i < FAN_MAX_PRESETS; i++) {
+    for (int i = 0; i < FAN_MAX_PRESETS; i++)
+    {
         lv_label_set_text(lv_obj_get_child(ctx->preset_btn[i], 0), i < ctx->preset_count ? ctx->presets[i] : "");
         ui_style_action_button(ctx->preset_btn[i], lv_obj_get_child(ctx->preset_btn[i], 0),
-            i < ctx->preset_count && strcmp(ctx->preset_mode, ctx->presets[i]) == 0 ? UI_CONTROL_SELECTED : UI_CONTROL_ACTION, !ctx->unavailable);
+                               i < ctx->preset_count && strcmp(ctx->preset_mode, ctx->presets[i]) == 0 ? UI_CONTROL_SELECTED
+                                                                                                       : UI_CONTROL_ACTION,
+                               !ctx->unavailable);
         lv_obj_set_style_opa(ctx->preset_btn[i], opa, LV_PART_MAIN);
     }
     fan_layout(ctx);
@@ -503,13 +623,17 @@ static void fan_render(w_fan_ctx_t *ctx)
 
 static void fan_event_cb(lv_event_t *event)
 {
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)lv_event_get_user_data(event);
-    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
-        if (ctx != NULL && ctx->spin_timer != NULL) {
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) lv_event_get_user_data(event);
+    if (lv_event_get_code(event) == LV_EVENT_DELETE)
+    {
+        if (ctx != NULL && ctx->spin_timer != NULL)
+        {
             lv_timer_delete(ctx->spin_timer);
         }
         free(ctx);
-    } else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED && ctx != NULL) {
+    }
+    else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED && ctx != NULL)
+    {
         fan_layout(ctx);
     }
 }
@@ -525,7 +649,8 @@ static void fan_build_rotor(w_fan_ctx_t *ctx)
     lv_obj_set_style_border_opa(ctx->rotor, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(ctx->rotor, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_add_event_cb(ctx->rotor, fan_power_cb, LV_EVENT_CLICKED, ctx);
-    for (int i = 0; i < FAN_BLADES; i++) {
+    for (int i = 0; i < FAN_BLADES; i++)
+    {
         lv_obj_t *line = lv_line_create(ctx->rotor);
         ctx->blades[i] = line;
         lv_obj_set_clickable(line, false);
@@ -541,11 +666,13 @@ static void fan_build_rotor(w_fan_ctx_t *ctx)
 
 esp_err_t w_fan_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance)
 {
-    if (def == NULL || parent == NULL || out_instance == NULL) {
+    if (def == NULL || parent == NULL || out_instance == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
     }
     w_fan_ctx_t *ctx = ui_knx_control_context(sizeof(*ctx), def, out_instance);
-    if (ctx == NULL) {
+    if (ctx == NULL)
+    {
         return ESP_ERR_NO_MEM;
     }
     snprintf(ctx->entity_id, sizeof(ctx->entity_id), "%s", def->entity_id);
@@ -585,7 +712,8 @@ esp_err_t w_fan_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_i
     lv_bar_set_range(ctx->bar, 0, 100);
     ui_style_inset_track(ctx->bar, lv_color_mix(lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), 26));
     lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(APP_UI_COLOR_STATE_ON), LV_PART_INDICATOR);
-    if (ui_style_is_flat()) {
+    if (ui_style_is_flat())
+    {
         lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(APP_UI_COLOR_CARD_BORDER), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(ctx->bar, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(ctx->bar, LV_OPA_COVER, LV_PART_INDICATOR);
@@ -596,11 +724,13 @@ esp_err_t w_fan_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_i
     ctx->btn_plus = fan_make_button(card, APP_SYMBOL_PLUS, fan_plus_cb, ctx);
 
     fan_build_rotor(ctx);
-    for (int i = 0; i < FAN_MAX_STEPS; i++) {
+    for (int i = 0; i < FAN_MAX_STEPS; i++)
+    {
         ctx->step_btn[i] = fan_make_chip(card, fan_step_cb, ctx, i);
     }
     ctx->osc_btn = fan_make_chip(card, fan_osc_cb, ctx, 0);
-    for (int i = 0; i < FAN_MAX_PRESETS; i++) {
+    for (int i = 0; i < FAN_MAX_PRESETS; i++)
+    {
         ctx->preset_btn[i] = fan_make_chip(card, fan_preset_cb, ctx, i);
     }
     ctx->spin_timer = lv_timer_create(fan_spin_cb, FAN_SPIN_PERIOD_MS, ctx);
@@ -613,40 +743,56 @@ esp_err_t w_fan_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_i
 
 void w_fan_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
-    if (instance == NULL || instance->ctx == NULL || state == NULL) {
+    if (instance == NULL || instance->ctx == NULL || state == NULL)
+    {
         return;
     }
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)instance->ctx;
-    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0) {
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) instance->ctx;
+    if (strncmp(state->entity_id, ctx->entity_id, APP_MAX_ENTITY_ID_LEN) != 0)
+    {
         return;
     }
     ctx->unavailable = strcmp(state->state, "unavailable") == 0 || (!ctx->knx && strcmp(state->state, "unknown") == 0);
     ctx->on = strcmp(state->state, "on") == 0;
     ctx->power_known = ctx->on || strcmp(state->state, "off") == 0;
-    if (ctx->knx) { ctx->features = 0; ctx->step_count = 0; }
+    if (ctx->knx)
+    {
+        ctx->features = 0;
+        ctx->step_count = 0;
+    }
     ctx->percentage = -1;
     ctx->oscillating = false;
     ctx->preset_mode[0] = '\0';
     ctx->preset_count = 0;
     cJSON *attrs = state->attributes_json[0] != '\0' ? cJSON_Parse(state->attributes_json) : NULL;
-    if (attrs != NULL) {
+    if (attrs != NULL)
+    {
         cJSON *pct = cJSON_GetObjectItemCaseSensitive(attrs, "percentage");
-        if (cJSON_IsNumber(pct)) {
-            int p = (int)(pct->valuedouble + 0.5);
+        if (cJSON_IsNumber(pct))
+        {
+            int p = (int) (pct->valuedouble + 0.5);
             ctx->percentage = p < 0 ? 0 : (p > 100 ? 100 : p);
         }
         cJSON *feat = cJSON_GetObjectItemCaseSensitive(attrs, "supported_features");
-        if (cJSON_IsNumber(feat)) {
-            ctx->features = (uint32_t)feat->valuedouble;
+        if (cJSON_IsNumber(feat))
+        {
+            ctx->features = (uint32_t) feat->valuedouble;
             ctx->features_known = true;
         }
         cJSON *step = cJSON_GetObjectItemCaseSensitive(attrs, "percentage_step");
-        ctx->step = cJSON_IsNumber(step) && step->valuedouble > 0.0 ? (float)step->valuedouble : 0.0f;
+        ctx->step = cJSON_IsNumber(step) && step->valuedouble > 0.0 ? (float) step->valuedouble : 0.0f;
         /* Speed chips: one per device step, three when the device does not say (33 / 67 / 100). */
-        int steps = ctx->step > 0.0f ? (int)(100.0f / ctx->step + 0.5f) : 3;
-        if (ctx->step <= 0.0f) ctx->step = 100.0f / 3.0f;
-        if (steps < 2) steps = 2;
-        if (steps > FAN_MAX_STEPS) {
+        int steps = ctx->step > 0.0f ? (int) (100.0f / ctx->step + 0.5f) : 3;
+        if (ctx->step <= 0.0f)
+        {
+            ctx->step = 100.0f / 3.0f;
+        }
+        if (steps < 2)
+        {
+            steps = 2;
+        }
+        if (steps > FAN_MAX_STEPS)
+        {
             steps = FAN_MAX_STEPS;
             ctx->step = 100.0f / steps;
         }
@@ -654,16 +800,19 @@ void w_fan_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
         cJSON *osc = cJSON_GetObjectItemCaseSensitive(attrs, "oscillating");
         ctx->oscillating = cJSON_IsTrue(osc);
         cJSON *pm = cJSON_GetObjectItemCaseSensitive(attrs, "preset_mode");
-        if (cJSON_IsString(pm) && pm->valuestring != NULL) {
+        if (cJSON_IsString(pm) && pm->valuestring != NULL)
+        {
             snprintf(ctx->preset_mode, sizeof(ctx->preset_mode), "%s", pm->valuestring);
         }
         cJSON *modes = cJSON_GetObjectItemCaseSensitive(attrs, "preset_modes");
         const bool preset_ok = !ctx->features_known || (ctx->features & W_FAN_FEAT_PRESET_MODE) != 0U;
-        if (cJSON_IsArray(modes) && preset_ok) {
+        if (cJSON_IsArray(modes) && preset_ok)
+        {
             cJSON *m = NULL;
             cJSON_ArrayForEach(m, modes)
             {
-                if (cJSON_IsString(m) && m->valuestring != NULL && ctx->preset_count < FAN_MAX_PRESETS) {
+                if (cJSON_IsString(m) && m->valuestring != NULL && ctx->preset_count < FAN_MAX_PRESETS)
+                {
                     snprintf(ctx->presets[ctx->preset_count++], FAN_PRESET_LEN, "%s", m->valuestring);
                 }
             }
@@ -675,11 +824,16 @@ void w_fan_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 
 void w_fan_mark_unavailable(ui_widget_instance_t *instance)
 {
-    if (instance == NULL || instance->ctx == NULL) {
+    if (instance == NULL || instance->ctx == NULL)
+    {
         return;
     }
-    w_fan_ctx_t *ctx = (w_fan_ctx_t *)instance->ctx;
+    w_fan_ctx_t *ctx = (w_fan_ctx_t *) instance->ctx;
     ctx->unavailable = true;
-    if (ctx->knx) { ctx->power_known = false; ctx->percentage = -1; }
+    if (ctx->knx)
+    {
+        ctx->power_known = false;
+        ctx->percentage = -1;
+    }
     fan_render(ctx);
 }

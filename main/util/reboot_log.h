@@ -14,9 +14,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define REBOOT_LOG_SLOTS   8
+/** @brief Capacity of the persistent reboot ring. */
+#define REBOOT_LOG_SLOTS 8
+/** @brief Marker identifying the retained RTC breadcrumb before CRC validation. */
 #define REBOOT_CRUMB_MAGIC 0x5EB007C8u
-#define REBOOT_RING_MAGIC  0x5EB0A11Bu
+/** @brief Marker identifying the persistent NVS ring layout. */
+#define REBOOT_RING_MAGIC 0x5EB0A11Bu
 
 /** @brief Which deliberate restart was marked. Stored in NVS: append only, never renumber. */
 typedef enum
@@ -37,39 +40,39 @@ typedef enum
 /** @brief Checksum-protected snapshot of the current run in RTC memory. */
 typedef struct
 {
-    uint32_t magic;
+    uint32_t magic;             /**< Layout marker included in the breadcrumb checksum. */
     uint32_t uptime_s;          /**< Uptime in seconds at the last refresh. */
     uint32_t min_free_internal; /**< Lowest internal free heap, in bytes. */
     uint32_t largest_internal;  /**< Largest free internal block in bytes at the last refresh. */
     int64_t wall_epoch;         /**< Wall-clock seconds at the last refresh, or zero if unknown. */
-    uint8_t cause;              /* a reboot_cause_t, set just before a deliberate restart */
-    uint8_t reserved[3];
-    uint32_t crc;
+    uint8_t cause;              /**< Recorded reboot_cause_t value, set before a deliberate restart. */
+    uint8_t reserved[3];        /**< Retained layout bytes included in the checksum even when unused. */
+    uint32_t crc;               /**< CRC-32 of the preceding retained bytes. */
 } reboot_crumb_t;
 
 /** @brief One history entry for the run that ended, recorded on the next boot. */
 typedef struct
 {
-    uint32_t seq;         /* boot counter of the boot that recorded the entry */
-    uint8_t reset_reason; /* esp_reset_reason_t of that boot (how the previous run ended) */
-    uint8_t cause;        /* reboot_cause_t, or 0 */
-    uint8_t had_crumb;    /* the previous run's breadcrumb was intact */
-    uint8_t reserved;
-    uint32_t prev_uptime_s; /* how long the previous run lasted (0 when unknown) */
-    uint32_t min_free_internal;
-    uint32_t largest_internal;
-    int64_t prev_wall_epoch; /* wall time of the previous run's last refresh (0 when unknown) */
+    uint32_t seq;               /**< Boot sequence of the run that recorded the entry. */
+    uint8_t reset_reason;       /**< ESP reset reason observed at boot for the previous run. */
+    uint8_t cause;              /**< Recorded reboot_cause_t value, or REBOOT_CAUSE_NONE. */
+    uint8_t had_crumb;          /**< An intact breadcrumb was available for this reset. */
+    uint8_t reserved;           /**< Reserved in the NVS entry layout; zero in newly built entries. */
+    uint32_t prev_uptime_s;     /**< Previous uptime at the last refresh, in seconds; zero if unknown. */
+    uint32_t min_free_internal; /**< Previous run's lowest internal free heap in bytes, if known. */
+    uint32_t largest_internal;  /**< Largest free internal block in bytes at the last refresh, if known. */
+    int64_t prev_wall_epoch;    /**< Epoch seconds at the previous run's last refresh, or zero if unknown. */
 } reboot_entry_t;
 
 /** @brief Fixed-size persistent history ring with a sequence number incremented on append. */
 typedef struct
 {
-    uint32_t magic;
-    uint32_t next_seq;
-    uint8_t head;  /* slot the next entry goes to */
-    uint8_t count; /* entries kept, at most REBOOT_LOG_SLOTS */
-    uint8_t reserved[2];
-    reboot_entry_t slot[REBOOT_LOG_SLOTS];
+    uint32_t magic;                        /**< Persistent layout marker checked before trusting head or count. */
+    uint32_t next_seq;                     /**< Last assigned sequence; incremented before the next append. */
+    uint8_t head;                          /**< Physical slot for the next append. */
+    uint8_t count;                         /**< Number of retained entries, at most REBOOT_LOG_SLOTS. */
+    uint8_t reserved[2];                   /**< Reserved bytes before the fixed record array. */
+    reboot_entry_t slot[REBOOT_LOG_SLOTS]; /**< Circular storage; use reboot_ring_get() for newest-first access. */
 } reboot_ring_t;
 
 /** @brief Set the breadcrumb magic and seal the fields with CRC-32. */

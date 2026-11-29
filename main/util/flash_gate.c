@@ -14,6 +14,7 @@
 #  include "drivers/display_panels3_dma.h"
 #endif
 
+/** @brief Shared mutex published after creation so other tasks never see a partially set up gate. */
 static _Atomic(SemaphoreHandle_t) s_gate;
 
 bool flash_gate_enter(uint32_t timeout_ms)

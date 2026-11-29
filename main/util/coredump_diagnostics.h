@@ -17,23 +17,50 @@ enum
     COREDUMP_CAUSE_RUNTIME_STALL /**< The UI runtime heartbeat stalled. */
 };
 
-/** @brief Captured operation parameters, not a snapshot of peripheral registers. */
+/** @brief Captured operation parameters, not a snapshot of peripheral registers.
+ *
+ * Geometry is in pixels. Buffer addresses are numeric evidence, not live
+ * pointers, and output_capacity is in bytes. These fields describe a PPA
+ * time-out; a heartbeat stall records only the cause.
+ */
 typedef struct
 {
-    uint32_t cause;
+    uint32_t cause; /**< One of the archived COREDUMP_CAUSE values. */
     uint32_t width, height;
     uint32_t input_x, input_y;
     uint32_t rotation; /**< Rotation angle in degrees. */
     uint32_t input_buffer, output_buffer, output_capacity;
-    uint32_t wait_ms;
+    uint32_t wait_ms; /**< Configured wait limit in milliseconds for the PPA operation. */
 } coredump_diagnostic_t;
+
+/** @var coredump_diagnostic_t::width
+ * @brief Width of the input block in pixels before rotation.
+ */
+/** @var coredump_diagnostic_t::height
+ * @brief Height of the input block in pixels before rotation.
+ */
+/** @var coredump_diagnostic_t::input_x
+ * @brief Left edge of the input block in logical display pixels.
+ */
+/** @var coredump_diagnostic_t::input_y
+ * @brief Top edge of the input block in logical display pixels.
+ */
+/** @var coredump_diagnostic_t::input_buffer
+ * @brief Address of the input pixels captured at the timeout.
+ */
+/** @var coredump_diagnostic_t::output_buffer
+ * @brief Address of the rotation scratch buffer captured at the timeout.
+ */
+/** @var coredump_diagnostic_t::output_capacity
+ * @brief Allocated output buffer size in bytes, not a count of pixels written.
+ */
 
 /** @brief RTC marker with magic and checksum for validating the saved evidence. */
 typedef struct
 {
-    uint32_t magic;
-    coredump_diagnostic_t data;
-    uint32_t checksum;
+    uint32_t magic;             /**< Recognizes the retained marker layout. */
+    coredump_diagnostic_t data; /**< Evidence usable only after the marker passes validation. */
+    uint32_t checksum;          /**< Integrity check over the preceding bytes of the marker. */
 } coredump_diagnostic_marker_t;
 
 /** @brief Copy evidence into the marker and seal it with a checksum. */

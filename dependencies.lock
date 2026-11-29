@@ -1,4 +1,14 @@
 dependencies:
+  esp_knx_ip:
+    component_hash: 606cc36d8a86e0ad19534ec9c011ec97d3d9d7d33e37cb9aa9428c55114b5d9b
+    dependencies:
+    - name: idf
+      version: '>=5.0'
+    source:
+      git: https://github.com/betamoojw/esp32_knx_ip.git
+      path: components/esp_knx_ip
+      type: git
+    version: 19059496b9c8230cf7473f6b729d2176350d1eb6
   espressif/button:
     component_hash: 26345e8700d3c6435925f9a8f246d224f9c1b99f937c243fe400844eec514b4a
     dependencies:
@@ -502,6 +512,7 @@ dependencies:
     - esp32p4
     version: 2.0.0
 direct_dependencies:
+- esp_knx_ip
 - espressif/cjson
 - espressif/cmake_utilities
 - espressif/esp_codec_dev
@@ -518,6 +529,6 @@ direct_dependencies:
 - joltwallet/littlefs
 - lvgl/lvgl
 - waveshare/esp32_p4_wifi6_touch_lcd_4b
-manifest_hash: f74ae0f5ca84ed213e691de82d44a68beada6c1d26cc99311f88c89da5702324
+manifest_hash: 4f184b1fbd5578930bde2662527b99ed0d530d65cee99ffe92823bddded89036
 target: esp32p4
 version: 3.0.0

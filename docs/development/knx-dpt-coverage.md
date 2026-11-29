@@ -86,3 +86,40 @@ verified editor reload within the same boot. It did not exercise camera playback
 a cold boot with 302 objects, or physical KNX actuators. Raw serial, flash
 checksums, browser requests and device readbacks are archived locally in
 `.local/validation/panel10-knx-302-com24-20261128/`.
+
+## Panel10 registry cold boot on COM24, November 28, 2026
+
+The Waveshare 10.1-inch panel reported source `4a662b77`, build **17:52:59** (UTC+8).
+The COM24 readback of all 6,815,744 bytes of `ota_0` matched the 6,731,584-byte
+application (SHA-256 `8fed189f1cecb784d0bda1c2f6a27463bdd945bc38f78de1300ec59e3ee651ff`)
+followed by the original slot tail. The full readback SHA-256 was
+`be284290144faf3b119416fdd85aa7c531ba0c863ea9e90b3b2a70fb6fdca651`.
+
+On boot 277, the editor saved the original `tests/knx/knxConfig.json` and
+received HTTP 200. The operator then disconnected all power for at least
+10 seconds. COM24 and HTTP both disappeared. After power returned, boot 278
+reported a power-on reset, the same build, a valid `ota_0` and idle OTA.
+The startup log recorded `knx: Configuration: valid, objects=302, enabled=1`.
+
+| Observation | Editor | Running registry |
+| --- | --- | --- |
+| After cold boot, before any further save | 302 objects | All 302 objects across 16 API pages matched the fixture in order by ID, name, group address, DPT and read/write permissions. |
+| After restoring the original backup on boot 278 | 76 objects | All 76 objects across four API pages matched the pre-test registry on the same fields. |
+
+The saved JSON matched the fixture field for field. Its readbacks before and
+after the power cycle were byte-identical (SHA-256
+`262606f22935ffda3fb95b9fc921a9391aaf2d5c5164b1431394301bb8956939`).
+Both the stored JSON and the running objects retained `DPT-7.010` for
+`dpt_7_010` at `11/7/21` and `DPT-20.1000` for `dpt_20_1000` at `11/7/93`.
+
+The editor's second and final registry write restored the 76 objects and
+returned HTTP 200. The restored JSON matched the pre-test bytes (SHA-256
+`07ed6611a32e06e4f52dd65c094b4b1192e9dece712d63a578d8981b86bc1b4b`).
+The 10-page, 61-widget layout stayed byte-identical throughout. The final
+editor backup differed only in its export time, and a signed-out layout
+request returned HTTP 401. **Light Angle** and **Power history** retained
+their bindings. The flash backup contained no local graph samples for
+point-by-point comparison. Physical KNX actuator traffic was outside this test.
+
+The serial log, power observations, browser requests and paginated API
+readbacks are archived in `.local/validation/panel10-knx-4a662b7-com24-20261128/`.

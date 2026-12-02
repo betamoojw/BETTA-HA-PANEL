@@ -13,8 +13,12 @@ Identify the P4 **chip revision** before selecting an image. With the board conn
 | v1.00–v1.99 | `panel86-v1` | 32 MiB flash, 32 MiB Hex PSRAM at 200 MHz |
 | v3.00–v3.99 | `panel86-v3` | 32 MiB flash, 32 MiB Hex PSRAM at 250 MHz |
 
-Both profiles use the [LCD-4B](panel4.md) ST7703 display, GT911 touch, 720 × 720 layout,
-ES8311 chime path and ESP32-C6 Wi-Fi. Each has its own project name for OTA.
+Both profiles use the [LCD-4B](panel4.md) 720 × 720 layout, GT911 touch,
+ES8311 chime path and ESP32-C6 Wi-Fi. The factory assembly can have an ST7703 or a
+JD9365DA LCD controller. The v1.x image identifies the controller at boot.
+If three reads do not agree on a valid ID, it logs the identification as
+unconfirmed and tries the existing ST7703 profile. The v3.x image uses the ST7703 path.
+Each profile has its own project name for OTA.
 The separate LCD-4B assembly uses the existing `panel4` image.
 
 ## Wired network
@@ -60,10 +64,24 @@ The IP101 uses RMII with PHY address 1, reset GPIO51 and an external 50 MHz cloc
 Relay 1 is GPIO32 and relay 2 is GPIO46, both active-high. UART1 uses TX GPIO47 and RX GPIO48;
 the transceiver switches direction automatically. Display initialization supplies their 3.3 V VO4 rail.
 
-Both images have local build and software test coverage. Physical checks are pending for each chip
-revision: cold boot and PSRAM stability, display/touch and orientation, DHCP and cable reconnection,
-Wi-Fi fallback, two independent contacts at startup and reset, RS485 transmit/receive with a peer,
+Both images have local build and software test coverage. Check each chip revision separately:
+cold boot and PSRAM stability, display/touch and orientation, DHCP and cable reconnection,
+Wi-Fi fallback, both independent contacts at startup and reset, RS485 transmit/receive with a peer,
 and OTA acceptance with the matching image. Start contact checks with loads disconnected.
+
+On one v1.3 ETH-2RO the factory firmware displayed normally. BETTA at
+`44a8a116` initialized the ST7703 and lit the backlight. The editor returned
+a clock screenshot and a touch opened Settings, while the physical LCD stayed blank.
+On 2026-12-02 a RAM-only probe on that unit read `93 65 04` from DCS 04 and
+`93` / `65` from page-one registers 8D / 8E after each of three independent resets.
+The corrected `panel86-v1` firmware repeated those reads at boot, selected
+JD9365DA and completed display initialization. On the physical screen the owner
+saw the BETTA OS boot logo followed by the default flip clock, then opened and
+closed Settings by touch. The 110-second boot capture contained no GPIO27
+conflict warnings. This display check covers the v1.3 unit with that controller.
+See the [COM27 display validation](../development/panel86-jd9365da-validation.md) for the tested image and readback.
+The [matching factory LCD probe](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/6453df39ae1235e994f3fd5aeedb0fc4dd9fa6db/examples/factory/components/esp32_p4_wifi6_touch_lcd_4b/bsp_panel_probe.c)
+uses DCS 04 for ST7703 and page-one registers 8D/8E for JD9365DA.
 
 [Waveshare hardware and connector diagrams](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-4B)
 · [Waveshare reference driver](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/642bb78010b6a5782d3ee88fefcb08206391db9e/examples/factory/components/bsp_extra/src/bsp_board_peripherals.c)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
-"""Run the firmware's provisioning and pre-write OTA paths against host drivers."""
+"""Exercise the ETH-2RO LCD identification, provisioning and pre-write OTA paths on the host."""
 import os
 from pathlib import Path
 import re
@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+PANEL86_BSP = "third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b"
 sys.path.insert(0, str(ROOT / "tools"))
 from check_simulator_fields import function_body
 
@@ -33,10 +34,14 @@ class Panel86Tests(unittest.TestCase):
         if not shutil.which(cls.cc[0]):
             raise unittest.SkipTest("Provide a host C compiler (CC)")
 
-    def run_c(self, fixture, units, flags=(), files=(), args=()):
+    def run_c(self, fixture, units, flags=(), files=(), args=(), stub_headers=()):
         with tempfile.TemporaryDirectory(prefix="betta-eth2ro-") as tmp:
             temp = Path(tmp)
             (temp / "firmware.inc").write_text("\n".join(functions(p, f) for p, f in units), encoding="utf-8")
+            for name in stub_headers:
+                header = temp / name
+                header.parent.mkdir(parents=True, exist_ok=True)
+                header.write_text("/* SDK calls are supplied by the host fixture. */\n", encoding="utf-8")
             exe = temp / ("test.exe" if os.name == "nt" else "test")
             subprocess.run([*self.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
                             "-I", tmp, "-I", "tests/host/storage_stubs", "-I", "tests/host/stubs", "-I", "main",
@@ -52,6 +57,67 @@ class Panel86Tests(unittest.TestCase):
             ("app_main.c", ["app_finish_panel86_provisioning"]),
         ]
         self.run_c("test_panel86_provisioning.c", units)
+
+    def test_repeated_lcd_id_reads(self):
+        self.run_c("test_panel86_lcd_probe.c", [])
+
+    def test_lcd_probe_transfers(self):
+        self.run_c("test_panel86_lcd_transport.c", [], flags=["-I", PANEL86_BSP + "/priv_include"],
+                   stub_headers=["driver/gpio.h", "esp_lcd_panel_io_interface.h", "esp_log.h", "esp_timer.h", "freertos/FreeRTOS.h",
+                                 "freertos/task.h", "hal/mipi_dsi_ll.h"])
+
+    def test_jd9365da_factory_commands_and_dpi(self):
+        self.run_c("test_panel86_jd9365da.c", [], flags=["-I", PANEL86_BSP + "/priv_include"],
+                   files=["main/util/sha256_soft.c"],
+                   stub_headers=["esp_lcd_mipi_dsi.h", "esp_check.h", "esp_lcd_panel_commands.h",
+                                 "esp_lcd_panel_interface.h", "esp_lcd_panel_ops.h",
+                                 "freertos/FreeRTOS.h", "freertos/task.h"])
+
+    def test_lcd_driver_selection(self):
+        board = "../" + PANEL86_BSP + "/esp32_p4_wifi6_touch_lcd_4b.c"
+        for autodetect in (False, True):
+            with self.subTest(autodetect=autodetect):
+                names = ["release_panel86_handles", "probe_panel86_lcd"] if autodetect else []
+                flags = ["-DPANEL86_LCD_AUTODETECT=1"] if autodetect else []
+                self.run_c("test_panel86_lcd_selection.c", [(board, [*names, "bsp_display_new_with_handles"])],
+                           flags=flags)
+
+    def test_lcd_driver_build_targets(self):
+        # Evaluate the BSP's actual CMake target registration for each 4B board.
+        with tempfile.TemporaryDirectory(prefix="betta-panel86-cmake-") as tmp:
+            script = Path(tmp, "check.cmake")
+            script.write_text("""
+cmake_minimum_required(VERSION 3.16)
+set(IDF_VERSION_MAJOR 6)
+set(IDF_VERSION_MINOR 1)
+set(COMPONENT_LIB bsp)
+function(idf_component_register)
+endfunction()
+function(target_link_libraries)
+endfunction()
+function(target_compile_definitions)
+    set(definitions ${ARGN} PARENT_SCOPE)
+endfunction()
+function(target_sources)
+    set(sources ${ARGN} PARENT_SCOPE)
+endfunction()
+include("${BSP}")
+foreach(entry IN ITEMS PANEL86_LCD_AUTODETECT=1 panel86_lcd_probe_hw.c panel86_jd9365da.c)
+    if(entry IN_LIST definitions OR entry IN_LIST sources)
+        if(NOT EXPECT)
+            message(FATAL_ERROR "unexpected ${entry}")
+        endif()
+    elseif(EXPECT)
+        message(FATAL_ERROR "missing ${entry}")
+    endif()
+endforeach()
+""", encoding="utf-8")
+            for board, eth, v1 in [("panel4", False, True), ("panel86-v1", True, True), ("panel86-v3", True, False)]:
+                with self.subTest(board=board):
+                    subprocess.run(["cmake", f"-DBSP={(ROOT / PANEL86_BSP / 'CMakeLists.txt').as_posix()}",
+                                    f"-DCONFIG_APP_PANEL_86_ETH_2RO={int(eth)}",
+                                    f"-DCONFIG_ESP32P4_SELECTS_REV_LESS_V3={int(v1)}",
+                                    f"-DEXPECT={int(board == 'panel86-v1')}", "-P", str(script)], check=True)
 
     def test_ota_identity_before_first_write(self):
         # Optional local run against all three real BINs after a firmware build.

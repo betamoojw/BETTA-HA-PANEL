@@ -18,3 +18,9 @@ idf_component_register(
     REQUIRES ${REQ} fatfs
     PRIV_REQUIRES ${PRIV_REQ} esp_lcd spiffs esp_psram
 )
+
+if(CONFIG_APP_PANEL_86_ETH_2RO AND CONFIG_ESP32P4_SELECTS_REV_LESS_V3)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL86_LCD_AUTODETECT=1)
+    target_sources(${COMPONENT_LIB} PRIVATE "panel86_lcd_probe_hw.c" "panel86_jd9365da.c")
+    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_hal_lcd idf::esp_timer)
+endif()

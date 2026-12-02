@@ -11,5 +11,15 @@ custom bitmap callback, and `esp_codec_dev` to `1.6.2` for the shared audio stac
 The component manager resolves constraints before the configure-time patch hook.
 The source and Apache-2.0 license are from the official archive.
 
-Only the panel4 manifest selects this override. Hardware initialization stays
-in this BSP; BETTA registers displays and touch through its shared adapter layer.
+The panel4 and ETH-2RO manifests select this override. Hardware initialization
+stays in this BSP; BETTA registers displays and touch through its shared adapter layer.
+
+The pre-video LCD probe for `panel86-v1` adapts the bounded DCS
+transactions from Waveshare's [esp-brookesia 6453df3 factory BSP](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/6453df39ae1235e994f3fd5aeedb0fc4dd9fa6db/examples/factory/components/esp32_p4_wifi6_touch_lcd_4b/bsp_panel_probe.c)
+(Apache-2.0). Identification requires consistent reads across three fresh
+hosts and LCD resets, with a successful status for each required register.
+The selected driver performs its own reset and initialization on a fresh host.
+On this preset both drivers bound DCS FIFO waits to 100 ms per transaction.
+The ST7703 component patch releases DMA2D before deleting its DPI panel.
+The [factory 8904ANT sequence](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/6453df39ae1235e994f3fd5aeedb0fc4dd9fa6db/examples/factory/components/esp_lcd_jd9365/esp_lcd_jd9365.c)
+and its two-lane 720 × 720 timings apply to the identified JD9365DA only.

@@ -18,6 +18,10 @@
 #include "esp_lcd_touch_gt911.h"
 #include "bsp_err_check.h"
 #include "esp_codec_dev_defaults.h"
+#ifdef PANEL86_LCD_AUTODETECT
+#include "panel86_jd9365da.h"
+#include "panel86_lcd_probe_hw.h"
+#endif
 
 static const char *TAG = "ESP32_P4_4B";
 
@@ -614,7 +618,7 @@ static esp_err_t bsp_enable_dsi_phy_power(void)
 esp_err_t bsp_display_new(const bsp_display_config_t *config, esp_lcd_panel_handle_t *ret_panel, esp_lcd_panel_io_handle_t *ret_io)
 {
     esp_err_t ret = ESP_OK;
-    bsp_lcd_handles_t handles;
+    bsp_lcd_handles_t handles = {0};
     ret = bsp_display_new_with_handles(config, &handles);
 
     *ret_panel = handles.panel;
@@ -623,36 +627,9 @@ esp_err_t bsp_display_new(const bsp_display_config_t *config, esp_lcd_panel_hand
     return ret;
 }
 
-esp_err_t bsp_display_new_with_handles(const bsp_display_config_t *config, bsp_lcd_handles_t *ret_handles)
+static esp_err_t new_st7703(esp_lcd_dsi_bus_handle_t mipi_dsi_bus, esp_lcd_panel_io_handle_t io,
+                            esp_lcd_panel_handle_t *out)
 {
-    esp_err_t ret = ESP_OK;
-
-    ESP_RETURN_ON_ERROR(bsp_display_brightness_init(), TAG, "Brightness init failed");
-    ESP_RETURN_ON_ERROR(bsp_enable_dsi_phy_power(), TAG, "DSI PHY power failed");
-    ESP_RETURN_ON_ERROR(bsp_enable_ldo_vo4(), TAG, "DSI PHY power failed");
-
-    /* create MIPI DSI bus first, it will initialize the DSI PHY as well */
-    esp_lcd_dsi_bus_handle_t mipi_dsi_bus;
-    esp_lcd_dsi_bus_config_t bus_config = {
-        .bus_id = 0,
-        .num_data_lanes = BSP_LCD_MIPI_DSI_LANE_NUM,
-        .phy_clk_src = 0,
-        .lane_bit_rate_mbps = BSP_LCD_MIPI_DSI_LANE_BITRATE_MBPS,
-    };
-    ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(&bus_config, &mipi_dsi_bus), TAG, "New DSI bus init failed");
-
-    ESP_LOGI(TAG, "Install MIPI DSI LCD control panel");
-    // we use DBI interface to send LCD commands and parameters
-    esp_lcd_panel_io_handle_t io;
-    esp_lcd_dbi_io_config_t dbi_config = {
-        .virtual_channel = 0,
-        .lcd_cmd_bits = 8,   // according to the LCD ILI9881C spec
-        .lcd_param_bits = 8, // according to the LCD ILI9881C spec
-    };
-    ESP_GOTO_ON_ERROR(esp_lcd_new_panel_io_dbi(mipi_dsi_bus, &dbi_config, &io), err, TAG, "New panel IO failed");
-
-    esp_lcd_panel_handle_t disp_panel = NULL;
-    ESP_LOGI(TAG, "Install Waveshare ESP32-P4-WIFI6-Touch-LCD-4B LCD control panel");
 #if CONFIG_BSP_LCD_COLOR_FORMAT_RGB888
     esp_lcd_dpi_panel_config_t dpi_config = ST7703_720_720_PANEL_60HZ_DPI_CONFIG(LCD_COLOR_PIXEL_FORMAT_RGB888);
 #else
@@ -679,7 +656,110 @@ esp_err_t bsp_display_new_with_handles(const bsp_display_config_t *config, bsp_l
         .reset_gpio_num = BSP_LCD_RST,
         .vendor_config = &vendor_config,
     };
-    ESP_GOTO_ON_ERROR(esp_lcd_new_panel_st7703(io, &lcd_dev_config, &disp_panel), err, TAG, "New LCD panel Waveshare failed");
+    return esp_lcd_new_panel_st7703(io, &lcd_dev_config, out);
+}
+
+#ifdef PANEL86_LCD_AUTODETECT
+/* A live DPI panel refers to its DSI bus. Drop each handle only after the
+ * corresponding destructor succeeded; a later initialization can retry. */
+static esp_err_t release_panel86_handles(bsp_lcd_handles_t *handles)
+{
+    if (handles->panel) {
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_del(handles->panel), TAG, "Release LCD panel");
+        handles->panel = NULL;
+    }
+    if (handles->io) {
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_io_del(handles->io), TAG, "Release LCD DBI");
+        handles->io = NULL;
+    }
+    if (handles->mipi_dsi_bus) {
+        ESP_RETURN_ON_ERROR(esp_lcd_del_dsi_bus(handles->mipi_dsi_bus), TAG, "Release LCD DSI bus");
+        handles->mipi_dsi_bus = NULL;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t probe_panel86_lcd(const esp_lcd_dsi_bus_config_t *bus_config,
+                                   const esp_lcd_dbi_io_config_t *dbi_config,
+                                   bsp_lcd_handles_t *temporary,
+                                   panel86_lcd_id_t *id)
+{
+    panel86_lcd_sample_t samples[3];
+    for (unsigned i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+        ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(bus_config, &temporary->mipi_dsi_bus), TAG, "Create probe DSI bus");
+        esp_err_t ret = esp_lcd_new_panel_io_dbi(temporary->mipi_dsi_bus, dbi_config, &temporary->io);
+        if (ret == ESP_OK) {
+            ESP_LOGI(TAG, "LCD identification sample %u/3", i + 1);
+            esp_err_t result = panel86_lcd_probe_once(&samples[i]);
+            ESP_LOGI(TAG, "Probe transaction: %s", esp_err_to_name(result));
+        }
+        ESP_RETURN_ON_ERROR(release_panel86_handles(temporary), TAG, "Release probe host");
+        ESP_RETURN_ON_ERROR(ret, TAG, "Probe DBI");
+        ESP_RETURN_ON_ERROR(samples[i].reset_release_status, TAG, "Release probe reset GPIO");
+    }
+    *id = panel86_lcd_identify(samples, sizeof(samples) / sizeof(samples[0]));
+    if (*id == PANEL86_LCD_UNKNOWN) {
+        ESP_LOGW(TAG, "LCD ID unconfirmed; trying the previous ST7703 profile");
+    } else {
+        ESP_LOGI(TAG, "LCD identification: %s", *id == PANEL86_LCD_ST7703 ? "ST7703" : "JD9365DA");
+    }
+    return ESP_OK;
+}
+#endif
+
+esp_err_t bsp_display_new_with_handles(const bsp_display_config_t *config, bsp_lcd_handles_t *ret_handles)
+{
+    esp_err_t ret = ESP_OK;
+#ifdef PANEL86_LCD_AUTODETECT
+    static bsp_lcd_handles_t pending_cleanup;
+    ESP_RETURN_ON_ERROR(release_panel86_handles(&pending_cleanup), TAG, "Finish previous LCD cleanup");
+#endif
+
+    ESP_RETURN_ON_ERROR(bsp_display_brightness_init(), TAG, "Brightness init failed");
+    ESP_RETURN_ON_ERROR(bsp_enable_dsi_phy_power(), TAG, "DSI PHY power failed");
+    ESP_RETURN_ON_ERROR(bsp_enable_ldo_vo4(), TAG, "DSI PHY power failed");
+
+    /* create MIPI DSI bus first, it will initialize the DSI PHY as well */
+    esp_lcd_dsi_bus_handle_t mipi_dsi_bus = NULL;
+    esp_lcd_dsi_bus_config_t bus_config = {
+        .bus_id = 0,
+        .num_data_lanes = BSP_LCD_MIPI_DSI_LANE_NUM,
+        .phy_clk_src = 0,
+        .lane_bit_rate_mbps = BSP_LCD_MIPI_DSI_LANE_BITRATE_MBPS,
+    };
+    // we use DBI interface to send LCD commands and parameters
+    esp_lcd_panel_io_handle_t io = NULL;
+    esp_lcd_panel_handle_t disp_panel = NULL;
+    esp_lcd_dbi_io_config_t dbi_config = {
+        .virtual_channel = 0,
+        .lcd_cmd_bits = 8,   // according to the LCD ILI9881C spec
+        .lcd_param_bits = 8, // according to the LCD ILI9881C spec
+    };
+#ifdef PANEL86_LCD_AUTODETECT
+    panel86_lcd_id_t id = PANEL86_LCD_UNKNOWN;
+    ESP_RETURN_ON_ERROR(probe_panel86_lcd(&bus_config, &dbi_config, &pending_cleanup, &id), TAG, "Probe LCD");
+#endif
+    ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(&bus_config, &mipi_dsi_bus), TAG, "New DSI bus init failed");
+    ESP_LOGI(TAG, "Install MIPI DSI LCD control panel");
+    ESP_GOTO_ON_ERROR(esp_lcd_new_panel_io_dbi(mipi_dsi_bus, &dbi_config, &io), err, TAG, "New panel IO failed");
+
+    ESP_LOGI(TAG, "Install Waveshare ESP32-P4-WIFI6-Touch-LCD-4B LCD control panel");
+#ifdef PANEL86_LCD_AUTODETECT
+    if (id == PANEL86_LCD_JD9365DA) {
+#if CONFIG_BSP_LCD_COLOR_FORMAT_RGB888
+        const lcd_color_format_t format = LCD_COLOR_FMT_RGB888;
+#else
+        const lcd_color_format_t format = LCD_COLOR_FMT_RGB565;
+#endif
+        ret = panel86_new_jd9365da(mipi_dsi_bus, io, format, CONFIG_BSP_LCD_DPI_BUFFER_NUMS, &disp_panel);
+    } else {
+        panel86_lcd_bound_st7703_io(io);
+        ret = new_st7703(mipi_dsi_bus, io, &disp_panel);
+    }
+#else
+    ret = new_st7703(mipi_dsi_bus, io, &disp_panel);
+#endif
+    ESP_GOTO_ON_ERROR(ret, err, TAG, "New LCD panel Waveshare failed");
     ESP_GOTO_ON_ERROR(esp_lcd_panel_reset(disp_panel), err, TAG, "LCD panel reset failed");
     ESP_GOTO_ON_ERROR(esp_lcd_panel_init(disp_panel), err, TAG, "LCD panel init failed");
 
@@ -694,6 +774,10 @@ esp_err_t bsp_display_new_with_handles(const bsp_display_config_t *config, bsp_l
     return ret;
 
 err:
+#ifdef PANEL86_LCD_AUTODETECT
+    pending_cleanup = (bsp_lcd_handles_t){.panel = disp_panel, .io = io, .mipi_dsi_bus = mipi_dsi_bus};
+    ESP_RETURN_ON_ERROR(release_panel86_handles(&pending_cleanup), TAG, "LCD cleanup incomplete");
+#else
     if (disp_panel) {
         esp_lcd_panel_del(disp_panel);
     }
@@ -703,6 +787,7 @@ err:
     if (mipi_dsi_bus) {
         esp_lcd_del_dsi_bus(mipi_dsi_bus);
     }
+#endif
     return ret;
 }
 

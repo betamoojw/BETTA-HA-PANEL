@@ -41,7 +41,8 @@ level. Logs and warnings remain available on cached runs. No JSON interface or a
 Subsystem ownership: `docs/development.md` and `docs/development/components.md`.
 Measured device evidence and failure history: `docs/development/learnings.md`; do not treat old measurements as
 current device qualification. P4 variants: `panel4`, `panel86-v1`, `panel86-v3`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`.
-Both ETH-2RO presets have local build/host coverage only. Use the board guide's checklist for physical qualification.
+The ETH-2RO v1.3 JD9365DA display and touch have physical coverage; the v3.x preset has build/host coverage only.
+Use the ETH-2RO board guide for the scope of the COM27 check and the remaining hardware checks.
 Panel10 and paneljc-v2 are compile-checked only; host/SDL success does not establish hardware behavior.
 
 ## Change map

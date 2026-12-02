@@ -109,7 +109,7 @@ checks() {
   if in_group web; then
     REQUIRE=node step 'editor JavaScript syntax' 'components/webui/www/js' bash -c 'for f in components/webui/www/js/*.js; do node --check "$f" || exit 1; done'
     REQUIRE=node step 'editor unit tests' 'components/webui tests/webui main tools/editor_local CMakeLists.txt docs/widgets' bash -c 'node --test tests/webui/*.test.mjs'
-    panel86_test_inputs='main/app_main.c main/net/eth_mgr.c main/net/wifi_mgr.c main/net/net_mgr.c main/api/api_ota.c main/api/ota_transfer.h main/util/ota_chip_rev.c tests/host/test_panel86_ota.c tests/host/test_panel86_provisioning.c tests/host/storage_stubs'
+    panel86_test_inputs='main/app_main.c main/net/eth_mgr.c main/net/wifi_mgr.c main/net/net_mgr.c main/api/api_ota.c main/api/ota_transfer.h main/util/ota_chip_rev.c tests/host/test_panel86_ota.c tests/host/test_panel86_provisioning.c tests/host/test_panel86_lcd_probe.c tests/host/test_panel86_lcd_transport.c tests/host/test_panel86_jd9365da.c tests/host/test_panel86_lcd_selection.c third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b tests/host/storage_stubs'
     step 'tooling tests' "tools scripts tests/tools components/webui tests/simulator tests/host/test_screenshot_jpeg_join.c tests/host/panel10_touch main/drivers/touch_init_panel10.c third_party/waveshare__esp32_p4_wifi6_touch_lcd_x/esp32_p4_wifi6_touch_lcd_x.c main/api/screenshot_jpeg_join.c main/api/screenshot_jpeg_join.h main/layout main/i18n main/app_config.h config/sdkconfig.defaults.panels3 $brand_inputs $panel86_test_inputs" python3 -m unittest discover -s tests/tools -p 'test_*.py'
     SKIP_RC=2 SKIP_WHY='fontTools not installed' step 'font subsets' 'tools/generate_widget_fonts.py main/ui/fonts components/webui/www/styles.css' python3 tools/generate_widget_fonts.py --check
     step 'translation catalog assets' 'tools/generate_i18n.py main/i18n components/webui/i18n components/webui/www/js' python3 tools/generate_i18n.py --check
@@ -158,7 +158,7 @@ checks() {
   if ((build)) && [ -z "$group" ]; then
     local variant
     for variant in panel4 panel86-v1 panel86-v3 panel10 paneljc paneljc-v2 tab5; do
-      REQUIRE=idf.py NO_CACHE=1 step "build $variant" 'main components config third_party CMakeLists.txt dependencies.lock dependencies.lock.panel86 dependencies.lock.panel10 dependencies.lock.paneljc dependencies.lock.tab5 scripts/build.sh tools/apply_component_patches.py' bash -ec 'scripts/build.sh "$0" build; case "$0" in panel4|panel86-v[13]|panel10) want=32MB;; *) want=16MB;; esac; head -1 "build/$0/flash_args" | grep -q -- "--flash-size $want"' "$variant"
+      REQUIRE=idf.py NO_CACHE=1 step "build $variant" 'main components config third_party CMakeLists.txt dependencies.lock dependencies.lock.panel86 dependencies.lock.panel10 dependencies.lock.paneljc dependencies.lock.tab5 scripts/build.sh tools/apply_component_patches.py tools/patch_panel86_st7703.py' bash -ec 'scripts/build.sh "$0" build; case "$0" in panel4|panel86-v[13]|panel10) want=32MB;; *) want=16MB;; esac; head -1 "build/$0/flash_args" | grep -q -- "--flash-size $want"' "$variant"
     done
   fi
 }

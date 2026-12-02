@@ -97,6 +97,7 @@ nav = [
     ] },
     { "Quality" = [
       { "Checks and device tests" = "development/testing.md" },
+      { "Panel86 JD9365DA display validation" = "development/panel86-jd9365da-validation.md" },
       { "Screenshot resources" = "development/screenshot-resources.md" },
       { "S3 BMP screenshot validation" = "development/panels3-bmp-validation.md" },
       { "S3 startup and COM18 validation" = "development/panels3-startup-validation.md" },

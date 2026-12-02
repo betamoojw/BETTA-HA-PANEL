@@ -149,9 +149,11 @@ root and run `python tests/tools/test_panel86.py` with a host C compiler.
 
 The I/O regression checked both GPIO latches low before output enable, failed initialization
 and retry, independent channels, UART idle/busy, partial writes, bounded TX completion, RX and
-administrator access. The editor used simulated I/O in a local browser. Physical PSRAM stability,
-display and touch, link failover, relay contact levels during reset, RS485 with a peer and actual
-OTA boot/rollback remain open on both revisions.
+administrator access. The editor used simulated I/O in a local browser.
+A subsequent [COM27 display check](panel86-jd9365da-validation.md) covered the
+JD9365DA and touch on P4 v1.3. Display and touch on P4 v3, PSRAM stability under load,
+link failover, relay contact levels during reset, RS485 with a peer and OTA update/rollback
+testing remain open.
 
 ## 32 MiB P4 preservation checks
 

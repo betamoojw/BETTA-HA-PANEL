@@ -16,6 +16,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from patch_panel86_st7703 import patch_panel86_st7703
 from patch_websocket_transport import patch_websocket_transport
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -199,6 +200,8 @@ def ensure_requires(path, keyword, tokens):
 
 # (component directory, file inside it, what, edit function, its arguments[, optional: the place may not exist])
 PATCHES = [
+    ("waveshare__esp_lcd_st7703", "esp_lcd_st7703.c", "panel86-v1: release ST7703 DMA2D and DPI ownership",
+     patch_panel86_st7703, ()),
     # BETTA already owns the group-address registry. Route group telegrams directly
     # to it without duplicating 512 entries in the transport's fixed callback table.
     ("esp_knx_ip", "private_include/esp_knx_ip_internal/context.hpp",

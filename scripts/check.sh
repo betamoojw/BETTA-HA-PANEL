@@ -108,10 +108,10 @@ step() {
 checks() {
   if in_group web; then
     REQUIRE=node step 'editor JavaScript syntax' 'components/webui/www/js' bash -c 'for f in components/webui/www/js/*.js; do node --check "$f" || exit 1; done'
-    REQUIRE=node step 'editor unit tests' 'components/webui tests/webui main tools/editor_local CMakeLists.txt docs/widgets' bash -c 'node --test tests/webui/*.test.mjs'
+    REQUIRE=node step 'editor unit tests' 'components/webui tests/webui tests/knx/knxConfig.json main tools/editor_local CMakeLists.txt docs/widgets' bash -c 'node --test tests/webui/*.test.mjs'
     panel86_test_inputs='main/app_main.c main/net/eth_mgr.c main/net/wifi_mgr.c main/net/net_mgr.c main/api/api_ota.c main/api/ota_transfer.h main/util/ota_chip_rev.c tests/host/test_panel86_ota.c tests/host/test_panel86_provisioning.c tests/host/test_panel86_lcd_probe.c tests/host/test_panel86_lcd_transport.c tests/host/test_panel86_jd9365da.c tests/host/test_panel86_lcd_selection.c third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b tests/host/storage_stubs'
     panel86_test_inputs="$panel86_test_inputs main/drivers/audio_out.c main/drivers/audio_out.h main/util/chime_synth.h main/xiaozhi tests/host/test_panel86_audio.c tests/host/stubs"
-    step 'tooling tests' "tools scripts tests/tools components/webui tests/simulator tests/host/test_screenshot_jpeg_join.c tests/host/panel10_touch main/drivers/touch_init_panel10.c third_party/waveshare__esp32_p4_wifi6_touch_lcd_x/esp32_p4_wifi6_touch_lcd_x.c main/api/screenshot_jpeg_join.c main/api/screenshot_jpeg_join.h main/layout main/i18n main/app_config.h config/sdkconfig.defaults.panels3 $brand_inputs $panel86_test_inputs" python3 -m unittest discover -s tests/tools -p 'test_*.py'
+    step 'tooling tests' "tools scripts tests/tools tests/webui/knx.test.mjs tests/knx/knxConfig.json dependencies.lock components/webui tests/simulator tests/host/test_screenshot_jpeg_join.c tests/host/panel10_touch main/drivers/touch_init_panel10.c third_party/waveshare__esp32_p4_wifi6_touch_lcd_x/esp32_p4_wifi6_touch_lcd_x.c main/api/screenshot_jpeg_join.c main/api/screenshot_jpeg_join.h main/layout main/i18n main/app_config.h config/sdkconfig.defaults.panels3 $brand_inputs $panel86_test_inputs" python3 -m unittest discover -s tests/tools -p 'test_*.py'
     SKIP_RC=2 SKIP_WHY='fontTools not installed' step 'font subsets' 'tools/generate_widget_fonts.py main/ui/fonts components/webui/www/styles.css' python3 tools/generate_widget_fonts.py --check
     step 'translation catalog assets' 'tools/generate_i18n.py main/i18n components/webui/i18n components/webui/www/js' python3 tools/generate_i18n.py --check
     step 'time zone catalog' 'tools/generate_timezones.py tools/update_timezone_dates.mjs main/net/tzdb main/settings components/webui/www/js/timezones.js' python3 tools/generate_timezones.py --check
@@ -128,11 +128,11 @@ checks() {
     if { [ -z "$group" ] && ((changed)); } || [ "$group" = docs ]; then
       NO_CACHE=1 step 'documentation build' 'docs zensical.toml README.md' uv run --locked --only-group docs zensical build --clean --strict
     fi
-    local variant s steps='0'
+    local variant s steps='0' test_verbose=$verbose
+    [ -z "${CI:-}" ] || test_verbose=1
     ((full)) && steps='0 1 2'
     if in_group sim-panels3; then
-      local dir=build/simulator/panels3 testcase test_verbose=$verbose
-      [ -z "${CI:-}" ] || test_verbose=1
+      local dir=build/simulator/panels3 testcase
       REQUIRE='cmake ctest sdl2-config' step 'Guition simulator build' "$sim_inputs" bash -ec '
         cmake -S tests/simulator -B "$1" -DSIM_VARIANT=panels3 -DCMAKE_BUILD_TYPE=Debug
         cmake --build "$1" --parallel --target betta-widget-sim' _ "$dir"
@@ -156,6 +156,8 @@ checks() {
       done
     done
     if in_group host; then
+      verbose=$test_verbose REQUIRE='cmake ctest python3 node' step 'KNX host CTest' \
+        'tests/knx tests/host/stubs tests/webui components/webui main dependencies.lock tools/generate_component_versions.py tools/test_knx_host.py managed_components/esp_knx_ip managed_components/espressif__cjson' python3 tools/test_knx_host.py
       for variant in panel4 paneljc; do
         REQUIRE=cc step "host tests $variant" 'main tests/host tests/simulator/stubs tools/test_host.sh tools/pack_i18n.py managed_components/espressif__cjson' env VARIANT="$variant" tools/test_host.sh
       done

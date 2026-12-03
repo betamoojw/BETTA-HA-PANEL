@@ -7,6 +7,7 @@ entry points live in [scripts/](../scripts/README.md). Run generator commands fr
 
 | Script | Invoked | What it does |
 | --- | --- | --- |
+| `test_knx_host.py` | Host group in `scripts/check.sh` | Builds the native KNX CTests and verifies both initial reads and editor import. See [Host CI](../docs/development/knx-initial-sync.md#host-ci). |
 | `test_host.sh` | Called by `check.sh` for `panel4` and `paneljc` | Supports all five variants; the check runner selects panel4 and paneljc. Local policy and parser tests inject failures; fixed calendar fixtures retain real worker deadlines. Needs fetched cJSON or system `libcjson` development files, no device or SDK build. |
 | `editor_local.py` | Called by `scripts/editor_local.sh`; tooling tests | Implements the local editor server, synthetic API and local saves. |
 | `apply_component_patches.py` | **Automatic** -- the root `CMakeLists.txt` runs it on every configure, right after `project()` | Re-applies the small edits fetched components need (esp_hosted SDIO workaround, panel4/panel10 BSP fixes under IDF 6) after the component manager overwrites `managed_components/`. `--check` reports without changing files. |

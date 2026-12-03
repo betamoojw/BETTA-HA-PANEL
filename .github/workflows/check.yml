@@ -54,7 +54,7 @@ jobs:
           python-version: '3.13'
           enable-cache: false
       - name: Install cmake
-        if: startsWith(matrix.group, 'sim-')
+        if: matrix.group == 'host' || startsWith(matrix.group, 'sim-')
         timeout-minutes: 5
         run: |
           uv tool install cmake==4.4.4

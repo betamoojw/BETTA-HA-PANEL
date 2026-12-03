@@ -11,6 +11,21 @@ endif()
 if(NOT CJSON_DIR)
   set(CJSON_DIR "${ROOT}/managed_components/espressif__cjson/cJSON")
 endif()
+# The Host runner supplies immutable revisions for a checkout without managed
+# components. Populate sources only, never configure an ESP-IDF project.
+include(FetchContent)
+if(KNX_HOST_REVISION AND NOT EXISTS "${ESP_KNX_IP_DIR}/src/knx_dpt.cpp")
+  FetchContent_Declare(host_knx_ip GIT_REPOSITORY https://github.com/betamoojw/esp32_knx_ip.git
+    GIT_TAG "${KNX_HOST_REVISION}" GIT_SUBMODULES "" SOURCE_SUBDIR unused)
+  FetchContent_MakeAvailable(host_knx_ip)
+  set(ESP_KNX_IP_DIR "${host_knx_ip_SOURCE_DIR}/components/esp_knx_ip")
+endif()
+if(CJSON_HOST_REVISION AND NOT EXISTS "${CJSON_DIR}/cJSON.c")
+  FetchContent_Declare(host_cjson GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+    GIT_TAG "${CJSON_HOST_REVISION}" GIT_SUBMODULES "" SOURCE_SUBDIR unused)
+  FetchContent_MakeAvailable(host_cjson)
+  set(CJSON_DIR "${host_cjson_SOURCE_DIR}")
+endif()
 add_library(knx_codec STATIC "${KNX}/knx_object.cc" "${KNX}/knx_validation.cc"
   "${KNX}/knx_config.cc" "${KNX}/knx_json.cc" "${KNX}/knx_widget_model.cc"
   "${ESP_KNX_IP_DIR}/src/knx_dpt.cpp" "${CJSON_DIR}/cJSON.c")
@@ -77,7 +92,7 @@ if(KNX_NODE)
     --test "--test-name-pattern=agree with the KNX worker" "${ROOT}/tests/webui/knx_widget_picker.test.mjs")
   add_test(NAME knx_editor_registry_import COMMAND ${CMAKE_COMMAND} -E env
     "BETTA_KNX_SERVICE_TEST=$<TARGET_FILE:knx_service_test>" ${KNX_NODE}
-    --test "--test-name-pattern=shipped registry" "${ROOT}/tests/webui/knx.test.mjs")
+    --test --test-reporter=tap "--test-name-pattern=shipped registry" "${ROOT}/tests/webui/knx.test.mjs")
 endif()
 add_executable(knx_api_test test_api.c "${KNX}/knx_api.c" "${CJSON_DIR}/cJSON.c")
 target_include_directories(knx_api_test PRIVATE "${ROOT}/main" "${ROOT}/tests/host/stubs" "${CJSON_DIR}" stubs)

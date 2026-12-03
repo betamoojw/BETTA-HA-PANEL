@@ -50,6 +50,37 @@ Restoring a backup with KNX off and automatic reads selected requires KNX
 to be off before the registry is written. The editor checks this first.
 Avoid other administrators changing the switch during this multi-request restore.
 
+## Host CI
+
+[Run #137](https://github.com/betamoojw/BETTA-HA-PANEL/actions/runs/47089558102)
+on `1166516` omitted the KNX CTests. The standalone Web job can skip the
+native integration when no service binary is provided. Run the Host group
+to build and test it together with the existing panel4 and paneljc suites.
+
+~~~sh
+uv run --locked --only-group checks scripts/check.sh --group host --force --verbose
+~~~
+
+The KNX step needs C and C++17 compilers, CMake/CTest 3.21 or newer and Node.
+It reuses managed sources matching `dependencies.lock`. On a clean
+checkout, CMake fetches the locked KNX commit and the upstream commit
+from the locked cJSON package's software bill of materials. Only host
+code is built. CTest sets `BETTA_KNX_SERVICE_TEST` to the executable
+from that build. The Routing transport and HTTP handler are simulated.
+
+In the Host log, look for both `Verified knx_initial_sync_fixture` and
+`Verified knx_editor_registry_import`. The check requires one passing
+result per name in a fresh CTest report, both virtual-clock measurements
+and the named Node test's passing TAP record. A missing case, disabled
+case, skip, failure or empty Node match fails the check.
+
+On Windows on 2026-12-03, the Host change based on `1166516` passed
+all 17 KNX CTests. In temporary copies of the two CTest registrations,
+removing, disabling, skipping or failing either case was rejected.
+Unsetting the Node service path and selecting a nonexistent Node case
+both returned zero from CTest and were also rejected. The tooling
+regression runs the real Node skip and checks invalid reports and pins.
+
 ## Offline results
 
 Windows, 2026-12-03, working tree based on `4e1b6d2`. All 17 KNX host

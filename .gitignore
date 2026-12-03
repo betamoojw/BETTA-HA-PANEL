@@ -35,6 +35,7 @@ tools/*
 !tools/check_page_animation_editor.py
 !tools/editor_local.py
 !tools/test_host.sh
+!tools/test_knx_host.py
 !tools/license_issuer.py
 !tools/generate_license_agreement.py
 !tools/editor_local_demo.py

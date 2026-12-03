@@ -19,7 +19,7 @@ Use `--list` when the selection needs explanation, `--quick` for the fast stage 
 | Level | Coverage |
 | --- | --- |
 | `--quick` | Syntax, Node and Python tooling tests, HTML/translations, sizes and catalog/metadata checks; no SDL or C compilation |
-| Standard | Quick responsibilities plus host tests for panel4/paneljc and simulator regressions/layout at text step 0 on all three sizes |
+| Standard | Quick checks, panel4/paneljc host tests, the [KNX host suite](knx-initial-sync.md#host-ci) and simulator regressions/layout at text step 0 on all three sizes |
 | `--full` | Standard plus Larger/Largest layout checks; CI always forces the full coverage of its selected group |
 | Explicit `--build` | All seven ESP32-P4 presets, including both ETH-2RO revisions; for one board use `scripts/build.sh <variant> build` |
 

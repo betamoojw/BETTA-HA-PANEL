@@ -6,23 +6,24 @@
 /** @file
  * @brief Present native screen settings while handing persistent changes off to the settings service.
  */
-#include "ui/ui_transition.h"
-#include "ui/ui_license_warning.h"
 #include "ui/ui_screen_settings.h"
+#include "app_config.h"
+#include "net/timezone_catalog.h"
+#include "settings/screen_settings_service.h"
+#include "ui/fonts/app_symbols.h"
+#include "ui/theme/theme_default.h"
+#include "ui/theme/theme_palette.h"
+#include "ui/theme/ui_style.h"
+#include "ui/theme/ui_typography.h"
+#include "ui/ui_display_protection.h"
+#include "ui/ui_i18n.h"
+#include "ui/ui_license_warning.h"
+#include "ui/ui_memory.h"
+#include "ui/ui_popup.h"
+#include "ui/ui_transition.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "net/timezone_catalog.h"
-#include "ui/theme/theme_palette.h"
-#include "app_config.h"
-#include "settings/screen_settings_service.h"
-#include "ui/fonts/app_symbols.h"
-#include "ui/theme/ui_style.h"
-#include "ui/theme/theme_default.h"
-#include "ui/theme/ui_typography.h"
-#include "ui/ui_i18n.h"
-#include "ui/ui_memory.h"
-#include "ui/ui_display_protection.h"
 
 typedef struct
 {
@@ -196,13 +197,54 @@ static lv_obj_t *container(lv_obj_t *parent, lv_flex_flow_t flow)
     return object;
 }
 
-static lv_obj_t *label(lv_obj_t *parent, const char *text, ui_text_role_t role)
+static void fit_dropdown_list(lv_event_t *event)
 {
-    lv_obj_t *object = lv_label_create(parent);
-    ui_text_set(object, role, false);
-    lv_obj_set_style_text_color(object, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), 0);
-    lv_label_set_text(object, text);
-    return object;
+    lv_obj_t *field = lv_event_get_target_obj(event);
+    lv_obj_set_style_max_width(lv_dropdown_get_list(field), lv_obj_get_width(field), LV_PART_MAIN);
+}
+
+static lv_color_t control_text_color(lv_obj_t *control)
+{
+    /* Glass blends with the opaque card beneath it; its visible fill can be much lighter than the base colour. */
+    lv_color_t surface = lv_obj_get_style_bg_color(control, LV_PART_MAIN);
+    if (lv_obj_get_style_bg_grad_dir(control, LV_PART_MAIN) != LV_GRAD_DIR_NONE)
+    {
+        surface = lv_color_mix(surface, lv_obj_get_style_bg_grad_color(control, LV_PART_MAIN), LV_OPA_50);
+    }
+    surface = lv_color_mix(surface, lv_color_hex(APP_UI_COLOR_CONTENT_BG), lv_obj_get_style_bg_opa(control, LV_PART_MAIN));
+    return ui_style_button_icon_color(surface);
+}
+
+static lv_obj_t *dropdown(lv_obj_t *row, ui_text_role_t list_font)
+{
+    lv_obj_t *field = lv_dropdown_create(row);
+    const lv_color_t idle = ui_style_control_color(UI_CONTROL_ACTION, true);
+    const lv_color_t selected = ui_style_control_color(UI_CONTROL_SELECTED, true);
+    lv_obj_set_width(field, lv_pct(100));
+    ui_style_button_auto(field, idle, lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER));
+    const lv_color_t ink = control_text_color(field);
+    ui_text_set(field, UI_TEXT_LABEL, false);
+    lv_obj_set_style_text_color(field, ink, LV_PART_MAIN);
+    lv_obj_set_style_text_align(field, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+    lv_dropdown_set_symbol(field, APP_SYMBOL_CHEVRON_DOWN);
+    lv_obj_set_style_text_font(field, APP_FONT_SYMBOL_SMALL, LV_PART_INDICATOR);
+    lv_obj_set_style_text_color(field, ink, LV_PART_INDICATOR);
+
+    /* LVGL reparents the open list to the screen, outside the dialog's palette inheritance. */
+    lv_obj_t *list = lv_dropdown_get_list(field);
+    lv_obj_set_style_bg_color(list, lv_color_hex(APP_UI_COLOR_CONTENT_BG), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_MAIN);
+    ui_popup_style_frame(list);
+    ui_text_set(list, list_font, false);
+    lv_obj_set_style_text_font(list, ui_font_role(list_font), LV_PART_SELECTED);
+    lv_obj_set_style_bg_color(list, selected, LV_PART_SELECTED | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(list, ui_style_button_icon_color(selected), LV_PART_SELECTED | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(list, idle, LV_PART_SELECTED | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(list, ui_style_button_icon_color(idle), LV_PART_SELECTED | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(list, theme_default_color_text_muted(), LV_PART_SCROLLBAR);
+    lv_obj_set_style_max_height(list, lv_pct(60), LV_PART_MAIN);
+    lv_obj_add_event_cb(field, fit_dropdown_list, LV_EVENT_READY, NULL);
+    return field;
 }
 
 static void refresh(settings_view_t *view)
@@ -286,6 +328,25 @@ static void deleted(lv_event_t *event)
     free(view);
 }
 
+static void set_inputs_disabled(settings_view_t *view, bool disabled)
+{
+    lv_obj_set_state(view->save, LV_STATE_DISABLED, disabled);
+    lv_obj_set_state(view->cancel, LV_STATE_DISABLED, disabled);
+    for (int i = 0; i < SCREEN_FIELD_COUNT; i++)
+    {
+        lv_obj_set_state(view->controls[i], LV_STATE_DISABLED, disabled);
+        lv_obj_t *preview = lv_obj_get_child_by_type(view->rows[i], 0, &lv_button_class);
+        if (preview != NULL)
+        {
+            lv_obj_set_state(preview, LV_STATE_DISABLED, disabled);
+        }
+    }
+    for (int i = 0; i < SYSTEM_FIELD_COUNT; i++)
+    {
+        lv_obj_set_state(view->system_controls[i], LV_STATE_DISABLED, disabled);
+    }
+}
+
 static void close_view(settings_view_t *view)
 {
     if (view->closing)
@@ -298,16 +359,7 @@ static void close_view(settings_view_t *view)
         ui_display_brightness_test_stop();
         view->preview = false;
     }
-    lv_obj_add_state(view->save, LV_STATE_DISABLED);
-    lv_obj_add_state(view->cancel, LV_STATE_DISABLED);
-    for (int i = 0; i < SCREEN_FIELD_COUNT; i++)
-    {
-        lv_obj_add_state(view->controls[i], LV_STATE_DISABLED);
-    }
-    for (int i = 0; i < SYSTEM_FIELD_COUNT; i++)
-    {
-        lv_obj_add_state(view->system_controls[i], LV_STATE_DISABLED);
-    }
+    set_inputs_disabled(view, true);
     ui_transition_close(view->root);
 }
 
@@ -336,20 +388,13 @@ static void save_clicked(lv_event_t *event)
     (void) screen_settings_status(true);
     if (!screen_settings_submit(&view->draft))
     {
+        lv_obj_set_style_text_color(view->message, lv_color_hex(APP_UI_COLOR_ERROR), LV_PART_MAIN);
         lv_label_set_text(view->message, tr("failed", "Could not save. Try again."));
         return;
     }
     view->saving = true;
-    lv_obj_add_state(view->save, LV_STATE_DISABLED);
-    lv_obj_add_state(view->cancel, LV_STATE_DISABLED);
-    for (int i = 0; i < SCREEN_FIELD_COUNT; i++)
-    {
-        lv_obj_add_state(view->controls[i], LV_STATE_DISABLED);
-    }
-    for (int i = 0; i < SYSTEM_FIELD_COUNT; i++)
-    {
-        lv_obj_add_state(view->system_controls[i], LV_STATE_DISABLED);
-    }
+    set_inputs_disabled(view, true);
+    lv_obj_set_style_text_color(view->message, theme_default_color_text_muted(), LV_PART_MAIN);
     lv_label_set_text(view->message, tr("saving", "Saving..."));
 }
 
@@ -372,31 +417,22 @@ static void result_tick(lv_timer_t *timer)
         return;
     }
     view->saving = false;
-    lv_obj_remove_state(view->save, LV_STATE_DISABLED);
-    lv_obj_remove_state(view->cancel, LV_STATE_DISABLED);
-    for (int i = 0; i < SCREEN_FIELD_COUNT; i++)
-    {
-        lv_obj_remove_state(view->controls[i], LV_STATE_DISABLED);
-    }
-    for (int i = 0; i < SYSTEM_FIELD_COUNT; i++)
-    {
-        lv_obj_remove_state(view->system_controls[i], LV_STATE_DISABLED);
-    }
+    set_inputs_disabled(view, false);
+    lv_obj_set_style_text_color(view->message, lv_color_hex(APP_UI_COLOR_ERROR), LV_PART_MAIN);
     lv_label_set_text(view->message, tr("failed", "Could not save. Try again."));
 }
 
-static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t callback, settings_view_t *view)
+static lv_obj_t *button(lv_obj_t *parent, const char *text, ui_control_role_t role, lv_event_cb_t callback, void *user_data)
 {
     lv_obj_t *object = lv_button_create(parent);
     lv_obj_set_height(object, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(object, 10, 0);
-    ui_style_button_auto(object, lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BG), lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BORDER));
-    lv_obj_t *caption = label(object, text, UI_TEXT_LABEL);
+    lv_obj_t *caption = ui_popup_label_create(object, text, UI_POPUP_LABEL_BODY);
+    ui_style_action_button(object, NULL, role, true);
+    lv_obj_set_style_text_color(caption, control_text_color(object), LV_PART_MAIN);
+    lv_obj_set_style_opa(object, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_center(caption);
-    if (callback != NULL)
-    {
-        lv_obj_add_event_cb(object, callback, LV_EVENT_CLICKED, view);
-    }
+    lv_obj_add_event_cb(object, callback, LV_EVENT_CLICKED, user_data);
     return object;
 }
 
@@ -432,34 +468,42 @@ void ui_screen_settings_open(void)
     view->root = lv_obj_create(lv_screen_active());
     lv_obj_remove_style_all(view->root);
     lv_obj_set_size(view->root, lv_pct(100), lv_pct(100));
-    lv_obj_set_style_bg_color(view->root, ui_style_page_bg(lv_color_hex(APP_UI_COLOR_SCREEN_BG)), 0);
-    lv_obj_set_style_bg_opa(view->root, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(view->root, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(view->root, LV_OPA_60, 0);
     lv_obj_set_style_pad_all(view->root, 12, 0);
-    lv_obj_set_style_pad_row(view->root, 10, 0);
-    lv_obj_set_flex_flow(view->root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(view->root, false);
+    lv_obj_set_clickable(view->root, true);
     lv_obj_add_event_cb(view->root, deleted, LV_EVENT_DELETE, view);
-    lv_obj_t *header = container(view->root, LV_FLEX_FLOW_ROW);
+    lv_obj_t *card = ui_popup_card_create(view->root);
+    lv_obj_set_size(card, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_max_width(card, 720, LV_PART_MAIN);
+    lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(card, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_center(card);
+    lv_obj_t *header = container(card, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *title = label(header, tr("title", "System settings"), UI_TEXT_LABEL);
+    lv_obj_t *title = ui_popup_label_create(header, tr("title", "System settings"), UI_POPUP_LABEL_TITLE);
     lv_obj_set_flex_grow(title, 1);
-    view->cancel = button(header, tr("cancel", "Cancel"), close_clicked, view);
+    view->cancel = button(header, tr("cancel", "Cancel"), UI_CONTROL_ACTION, close_clicked, view);
     (void) ui_license_warning_attach(header, view->cancel, APP_CONTENT_BOX_Y);
-    view->body = container(view->root, LV_FLEX_FLOW_COLUMN);
+    view->body = container(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_height(view->body, 0);
     lv_obj_set_flex_grow(view->body, 1);
     lv_obj_set_scrollable(view->body, true);
     lv_obj_set_scroll_dir(view->body, LV_DIR_VER);
     lv_obj_set_style_pad_all(view->body, 8, 0);
+    lv_obj_set_style_bg_color(view->body, theme_default_color_text_muted(), LV_PART_SCROLLBAR);
     static const char *system_keys[] = {"system.language", "system.timezone", "system.appearance", "system.theme",
                                         "system.page_animations"};
     static const char *system_names[] = {"Language", "Time zone", "Appearance", "Color theme", "Page animations"};
     for (int field = 0; field < SYSTEM_FIELD_COUNT; field++)
     {
         lv_obj_t *row = container(view->body, LV_FLEX_FLOW_COLUMN);
-        lv_obj_t *caption = label(row, ui_i18n_get(system_keys[field], system_names[field]), UI_TEXT_LABEL);
+        lv_obj_t *caption = ui_popup_label_create(row, ui_i18n_get(system_keys[field], system_names[field]), UI_POPUP_LABEL_BODY);
         lv_obj_set_width(caption, lv_pct(100));
-        lv_obj_t *control = view->system_controls[field] = lv_dropdown_create(row);
+        lv_obj_t *control = view->system_controls[field] = dropdown(row, field == SYSTEM_TIMEZONE ? UI_TEXT_META : UI_TEXT_LABEL);
         size_t bytes = 1;
         for (unsigned i = 0;; i++)
         {
@@ -499,13 +543,6 @@ void ui_screen_settings_open(void)
             lv_dropdown_set_options(control, "");
         }
         lv_dropdown_set_selected(control, 0);
-        lv_dropdown_set_symbol(control, NULL);
-        lv_obj_set_width(control, lv_pct(100));
-        ui_text_set(control, UI_TEXT_LABEL, false);
-        lv_obj_t *list = lv_dropdown_get_list(control);
-        ui_text_set(list, field == SYSTEM_TIMEZONE ? UI_TEXT_META : UI_TEXT_LABEL, false);
-        lv_obj_set_style_max_width(list, lv_display_get_horizontal_resolution(lv_display_get_default()) - 40, 0);
-        lv_obj_set_style_max_height(list, lv_pct(60), 0);
         lv_obj_add_event_cb(control, system_changed, LV_EVENT_VALUE_CHANGED, (void *) (uintptr_t) field);
     }
     static const int low[] = {1, 1, 5, 0, 1, 15, 1, 0, 30, 0, 0, 0, 0, 0, 0, 0};
@@ -513,62 +550,41 @@ void ui_screen_settings_open(void)
     for (int i = 0; i < SCREEN_FIELD_COUNT; i++)
     {
         lv_obj_t *row = view->rows[i] = container(view->body, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_bg_color(row, ui_style_control_bg(lv_color_hex(APP_UI_COLOR_TOPBAR_CHIP_BG)), 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-        lv_obj_set_style_pad_all(row, 14, 0);
-        lv_obj_set_style_radius(row, 10, 0);
-        lv_obj_t *caption = label(row, tr(keys[i], names[i]), UI_TEXT_LABEL);
+        lv_obj_t *caption = ui_popup_label_create(row, tr(keys[i], names[i]), UI_POPUP_LABEL_BODY);
         lv_obj_set_width(caption, lv_pct(100));
         lv_obj_t *control;
         if (i == SCREEN_XIAOZHI_EMOJI)
         {
-            control = lv_dropdown_create(row);
+            control = dropdown(row, UI_TEXT_LABEL);
             char options[160];
             snprintf(options, sizeof(options), "%s\n%s", ui_i18n_get("xiaozhi.emoji_otto", "Otto Robot"),
                      ui_i18n_get("xiaozhi.emoji_classic", "Classic Emoji"));
             lv_dropdown_set_options(control, options);
             lv_dropdown_set_selected(control, view->draft.value[i]);
-            lv_obj_set_width(control, lv_pct(100));
-            lv_dropdown_set_symbol(control, NULL);
-            ui_text_set(control, UI_TEXT_LABEL, false);
-            ui_text_set(lv_dropdown_get_list(control), UI_TEXT_LABEL, false);
         }
         else if (i == SCREEN_CLOCK_STYLE)
         {
-            control = lv_dropdown_create(row);
+            control = dropdown(row, UI_TEXT_LABEL);
             char options[256];
             snprintf(options, sizeof(options), "%s\n%s\n%s", tr("clock_digital", "Digital clock"), tr("clock_analog", "Analog clock"),
                      tr("clock_flip", "Flip clock"));
             lv_dropdown_set_options(control, options);
             lv_dropdown_set_selected(control, view->draft.value[i]);
-            lv_obj_set_width(control, lv_pct(100));
-            lv_dropdown_set_symbol(control, NULL);
-            ui_text_set(control, UI_TEXT_LABEL, false);
-            ui_text_set(lv_dropdown_get_list(control), UI_TEXT_LABEL, false);
         }
         else if (i == SCREEN_ROTATION)
         {
-            control = lv_dropdown_create(row);
+            control = dropdown(row, UI_TEXT_LABEL);
             lv_dropdown_set_options(control, "0°\n90°\n180°\n270°");
             lv_dropdown_set_selected(control, view->draft.value[i]);
-            lv_obj_set_width(control, lv_pct(100));
-            lv_dropdown_set_symbol(control, NULL);
-            ui_text_set(control, UI_TEXT_LABEL, false);
-            ui_text_set(lv_dropdown_get_list(control), UI_TEXT_LABEL, false);
         }
         else if (i == SCREEN_MODE)
         {
-            control = lv_dropdown_create(row);
+            control = dropdown(row, UI_TEXT_LABEL);
             char choices[256];
             snprintf(choices, sizeof(choices), "%s\n%s\n%s\n%s\n%s", tr("disabled", "Disabled"), tr("clock", "Clock"),
                      tr("off", "Screen off"), tr("weather", "Weather"), tr("pages", "Cycle pages"));
             lv_dropdown_set_options(control, choices);
             lv_dropdown_set_selected(control, view->draft.value[i]);
-            lv_obj_set_width(control, lv_pct(100));
-            ui_text_set(control, UI_TEXT_LABEL, false);
-            lv_dropdown_set_symbol(control, NULL);
-            lv_obj_t *list = lv_dropdown_get_list(control);
-            ui_text_set(list, UI_TEXT_LABEL, false);
         }
         else if (i == SCREEN_DIM_SECONDS || i == SCREEN_START_MINUTES || i == SCREEN_CLOCK_START || i == SCREEN_CLOCK_OFF_SECONDS)
         {
@@ -599,18 +615,20 @@ void ui_screen_settings_open(void)
             {
                 length += (size_t) snprintf(options + length, sizeof(options) - length, "%s%d", j ? "\n" : "", view->choices[i][j]);
             }
-            control = lv_dropdown_create(row);
+            control = dropdown(row, UI_TEXT_LABEL);
             lv_dropdown_set_options(control, options);
             lv_dropdown_set_selected(control, selected);
-            lv_obj_set_width(control, lv_pct(100));
-            ui_text_set(control, UI_TEXT_LABEL, false);
-            ui_text_set(lv_dropdown_get_list(control), UI_TEXT_LABEL, false);
-            lv_dropdown_set_symbol(control, NULL);
         }
         else if (i == SCREEN_CLOCK_OFF || i >= SCREEN_CLOCK_24H)
         {
             control = lv_switch_create(row);
             lv_obj_set_size(control, 60, 32);
+            const lv_color_t track = ui_style_control_color(UI_CONTROL_ACTION, true);
+            const lv_color_t on = ui_style_control_color(UI_CONTROL_ACTIVE, true);
+            lv_obj_set_style_bg_color(control, track, LV_PART_MAIN);
+            lv_obj_set_style_bg_color(control, on, LV_PART_INDICATOR | LV_STATE_CHECKED);
+            lv_obj_set_style_bg_color(control, ui_style_button_icon_color(track), LV_PART_KNOB);
+            lv_obj_set_style_bg_color(control, ui_style_button_icon_color(on), LV_PART_KNOB | LV_STATE_CHECKED);
             if (view->draft.value[i])
             {
                 lv_obj_add_state(control, LV_STATE_CHECKED);
@@ -618,27 +636,34 @@ void ui_screen_settings_open(void)
         }
         else
         {
-            view->values[i] = label(row, "", UI_TEXT_META);
+            view->values[i] = ui_popup_label_create(row, "", UI_POPUP_LABEL_HINT);
             control = lv_slider_create(row);
             lv_obj_set_width(control, lv_pct(100));
             lv_obj_set_height(control, 16);
             lv_obj_set_style_margin_top(control, 8, 0);
             lv_obj_set_style_margin_bottom(control, 8, 0);
+            const lv_color_t track = ui_style_control_color(UI_CONTROL_ACTION, true);
+            const lv_color_t fill = ui_style_slider_fill(true, ui_style_control_color(UI_CONTROL_ACTIVE, true), track);
+            lv_obj_set_style_bg_color(control, track, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(control, LV_OPA_COVER, LV_PART_MAIN);
+            ui_style_inset_track(control, track);
+            lv_obj_set_style_bg_color(control, fill, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(control, ui_style_button_icon_color(fill), LV_PART_KNOB);
             lv_slider_set_range(control, low[i], high[i]);
             lv_slider_set_value(control, view->draft.value[i], LV_ANIM_OFF);
-            lv_obj_t *preview = button(row, tr("preview", "Preview (30 s)"), NULL, view);
-            lv_obj_add_event_cb(preview, preview_clicked, LV_EVENT_CLICKED, (void *) (uintptr_t) i);
+            button(row, tr("preview", "Preview (30 s)"), UI_CONTROL_ACTION, preview_clicked, (void *) (uintptr_t) i);
         }
         view->controls[i] = control;
         lv_obj_add_event_cb(control, changed, LV_EVENT_VALUE_CHANGED, (void *) (uintptr_t) i);
     }
-    lv_obj_t *footer = container(view->root, LV_FLEX_FLOW_ROW);
+    lv_obj_t *footer = container(card, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(footer, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    view->message = label(footer, tr("hint", "Changes take effect when saved."), UI_TEXT_META);
+    view->message = ui_popup_label_create(footer, tr("hint", "Changes take effect when saved."), UI_POPUP_LABEL_HINT);
     lv_obj_set_flex_grow(view->message, 1);
-    view->save = button(footer, tr("save", "Save"), save_clicked, view);
+    view->save = button(footer, tr("save", "Save"), UI_CONTROL_PRIMARY, save_clicked, view);
     if (loaded != ESP_OK)
     {
+        lv_obj_set_style_text_color(view->message, lv_color_hex(APP_UI_COLOR_ERROR), LV_PART_MAIN);
         lv_label_set_text(view->message, tr("load_failed", "Settings unavailable. Close and try again."));
         lv_obj_add_state(view->save, LV_STATE_DISABLED);
         lv_obj_set_hidden(view->body, true);

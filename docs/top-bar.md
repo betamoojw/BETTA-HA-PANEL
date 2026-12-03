@@ -68,8 +68,11 @@ or a built-in or imported colour theme. The saved custom language and legacy POS
 remain available as the first option. Only changed fields are saved; Cancel keeps existing settings.
 Language, appearance and colour changes rebuild the dashboard after saving.
 
-
-Tap the gear to adjust the display without opening the web editor. This page is shared by all panel variants, including 480 × 480; scroll the controls while the title and Save/Cancel buttons stay visible.
+The dialog uses the dashboard's current appearance and colour theme, including imported palettes.
+Open a list to see the selected option highlighted. Brightness sliders and switches in the on
+position use the theme accent. **Cancel** and **Save** stay in place as you scroll, even on
+480 × 480 panels. The [license warning](license-management.md#lcd-warning-after-30-minutes)
+can cover part of the title.
 
 - Set active and dimmed brightness and the delay before dimming. **Preview** temporarily shows a brightness level for 30 seconds; touch the screen to end it early.
 - Choose disabled, clock, screen off, weather or cycling pages after inactivity. Existing weather and page options remain configurable in the editor.

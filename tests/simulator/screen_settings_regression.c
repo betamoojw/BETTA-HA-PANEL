@@ -16,11 +16,15 @@
 #include "ui/fonts/app_symbols.h"
 #include "ui/ui_i18n.h"
 #include "ui/theme/theme_palette.h"
+#include "ui/theme/theme_default.h"
+#include "ui/theme/ui_style.h"
+#include "ui/ui_popup.h"
 
 static runtime_settings_t settings;
 static screen_settings_t pending;
 static int status;
 static bool fail_save;
+static int preview_percent, preview_kind;
 static int saved_emoji;
 static char saved_theme[32] = "dark_v2";
 static unsigned checks;
@@ -35,8 +39,9 @@ esp_err_t screen_settings_load(screen_settings_t *out)
         settings.hardware_saver_timeout_minutes = 10;
         strcpy(settings.hardware_saver_mode, "disabled");
         display_clock_defaults(&settings.display_clock);
-        strcpy(settings.ui_language, "en");
-        strcpy(settings.ui_style, "glow");
+        snprintf(settings.ui_language, sizeof(settings.ui_language), "%s", ui_i18n_get_language());
+        snprintf(settings.ui_style, sizeof(settings.ui_style), "%s", ui_style_name(ui_style_get()));
+        snprintf(saved_theme, sizeof(saved_theme), "%s", theme_palette_active_id());
         strcpy(settings.time_tz, "Asia/Shanghai");
     }
     screen_settings_read(out, &settings);
@@ -68,8 +73,13 @@ void screen_settings_process(void)
     cJSON_Delete(json); cJSON_Delete(reloaded); free(wire);
     status = 2;
 }
-bool ui_display_brightness_test_start(int percent, int kind) { (void)kind; return percent >= 1 && percent <= 100; }
-void ui_display_brightness_test_stop(void) {}
+bool ui_display_brightness_test_start(int percent, int kind)
+{
+    CHECK(percent >= 1 && percent <= 100);
+    preview_percent = percent; preview_kind = kind;
+    return true;
+}
+void ui_display_brightness_test_stop(void) { preview_percent = 0; }
 
 static lv_obj_t *find_text(lv_obj_t *root, const char *text)
 {
@@ -81,9 +91,24 @@ static lv_obj_t *find_text(lv_obj_t *root, const char *text)
     return NULL;
 }
 
+static lv_obj_t *settings_card(void)
+{
+    lv_obj_t *card = lv_obj_get_child(ui_screen_settings_root(), 0);
+    CHECK(card && lv_obj_get_user_flag(card, UI_POPUP_CARD_FLAG_INDEX));
+    return card;
+}
+
+static lv_obj_t *system_control(int field)
+{
+    lv_obj_t *row = lv_obj_get_child(lv_obj_get_child(settings_card(), 1), field);
+    lv_obj_t *field_control = lv_obj_get_child_by_type(row, 0, &lv_dropdown_class);
+    CHECK(field_control);
+    return field_control;
+}
+
 static lv_obj_t *control(int field)
 {
-    lv_obj_t *body = lv_obj_get_child(ui_screen_settings_root(), 1);
+    lv_obj_t *body = lv_obj_get_child(settings_card(), 1);
     lv_obj_t *row = lv_obj_get_child(body, field + SYSTEM_FIELD_COUNT);
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_t *child = lv_obj_get_child(row, i);
@@ -105,17 +130,26 @@ static void click_save(void)
     lv_obj_t *caption = find_text(ui_screen_settings_root(), ui_i18n_get("screen.save", "Save"));
     CHECK(caption != NULL);
     lv_obj_send_event(lv_obj_get_parent(caption), LV_EVENT_CLICKED, NULL);
+    if (status == 1) {
+        lv_obj_t *preview = lv_obj_get_child_by_type(lv_obj_get_parent(control(SCREEN_ACTIVE)), 0, &lv_button_class);
+        CHECK(preview && lv_obj_has_state(preview, LV_STATE_DISABLED));
+        CHECK(lv_obj_has_state(lv_obj_get_parent(caption), LV_STATE_DISABLED));
+        CHECK(lv_obj_get_style_opa(lv_obj_get_parent(caption), 0) == LV_OPA_40);
+    }
     screen_settings_process();
     /* Follow LVGL's selected real or virtual clock before polling the save result. */
     lv_delay_ms(110); lv_timer_handler();
+    if (fail_save && ui_screen_settings_root()) {
+        lv_obj_t *message = find_text(settings_card(), ui_i18n_get("screen.failed", "Could not save. Try again."));
+        CHECK(message && lv_color_eq(lv_obj_get_style_text_color(message, 0), lv_color_hex(APP_UI_COLOR_ERROR)));
+        lv_obj_t *preview = lv_obj_get_child_by_type(lv_obj_get_parent(control(SCREEN_ACTIVE)), 0, &lv_button_class);
+        CHECK(!lv_obj_has_state(preview, LV_STATE_DISABLED) && !lv_obj_has_state(lv_obj_get_parent(caption), LV_STATE_DISABLED));
+    }
 }
 
 static void select_system(int field, unsigned index)
 {
-    lv_obj_t *body = lv_obj_get_child(ui_screen_settings_root(), 1);
-    lv_obj_t *row = lv_obj_get_child(body, field);
-    lv_obj_t *object = lv_obj_get_child(row, 1);
-    CHECK(lv_obj_check_type(object, &lv_dropdown_class));
+    lv_obj_t *object = system_control(field);
     lv_dropdown_set_selected(object, index);
     lv_obj_send_event(object, LV_EVENT_VALUE_CHANGED, NULL);
 }
@@ -126,9 +160,17 @@ static void check_system_settings(void)
     lv_obj_t *cancel_emoji = control(SCREEN_XIAOZHI_EMOJI);
     lv_dropdown_set_selected(cancel_emoji, 1);
     lv_obj_send_event(cancel_emoji, LV_EVENT_VALUE_CHANGED, NULL);
+    const int saved_dim = settings.hardware_dim_brightness_percent;
+    lv_obj_t *dim = control(SCREEN_DIM);
+    lv_slider_set_value(dim, 17, LV_ANIM_OFF); lv_obj_send_event(dim, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *preview = lv_obj_get_child_by_type(lv_obj_get_parent(dim), 0, &lv_button_class);
+    CHECK(preview != NULL);
+    lv_obj_send_event(preview, LV_EVENT_CLICKED, NULL);
+    CHECK(preview_percent == 17 && preview_kind == 1 && settings.hardware_dim_brightness_percent == saved_dim);
     lv_obj_t *cancel = find_text(ui_screen_settings_root(), ui_i18n_get("screen.cancel", "Cancel"));
     lv_obj_send_event(lv_obj_get_parent(cancel), LV_EVENT_CLICKED, NULL);
     CHECK(saved_emoji == 0 && ui_screen_settings_root() == NULL);
+    CHECK(preview_percent == 0 && settings.hardware_dim_brightness_percent == saved_dim);
     for (int style = 1; style >= 0; style--) {
         ui_screen_settings_open();
         lv_obj_t *emoji = control(SCREEN_XIAOZHI_EMOJI);
@@ -141,9 +183,8 @@ static void check_system_settings(void)
     }
     ui_screen_settings_open();
     for (int field = 0; field < SYSTEM_FIELD_COUNT; field++) {
-        lv_obj_t *row = lv_obj_get_child(lv_obj_get_child(ui_screen_settings_root(), 1), field);
-        lv_obj_t *object = lv_obj_get_child(row, 1);
-        lv_obj_scroll_to_view(row, LV_ANIM_OFF);
+        lv_obj_t *object = system_control(field);
+        lv_obj_scroll_to_view(lv_obj_get_parent(object), LV_ANIM_OFF);
         lv_dropdown_open(object); lv_obj_update_layout(ui_screen_settings_root());
         lv_area_t bounds; lv_obj_get_coords(lv_dropdown_get_list(object), &bounds);
         CHECK(bounds.x1 >= 0 && bounds.y1 >= 0);
@@ -188,6 +229,87 @@ static void check_bounds(lv_obj_t *object, lv_obj_t *viewport)
     for (uint32_t i = 0; i < lv_obj_get_child_count(object); i++) check_bounds(lv_obj_get_child(object, i), viewport);
 }
 
+static void check_appearance(void)
+{
+    const ui_style_kind_t original_style = ui_style_get();
+    const theme_entry_t *themes[16];
+    size_t count = theme_palette_builtin_list(themes);
+    theme_entry_t custom = *themes[0];
+    strcpy(custom.id, "imported_test");
+    custom.palette.content_bg = 0x293A42;
+    custom.palette.nav_btn_bg_idle = 0x556574;
+    custom.palette.state_on = 0xFFB960;
+    char original_theme[32];
+    snprintf(original_theme, sizeof(original_theme), "%s", theme_palette_active_id());
+    for (size_t t = 0; t <= count; t++) {
+        const theme_entry_t *theme = t < count ? themes[t] : &custom;
+        theme_palette_set_active(&theme->palette, theme->id, theme->name);
+        ui_style_kind_t style;
+        for (size_t s = 0; ui_style_at(s, &style); s++) {
+            ui_style_set(style);
+            ui_screen_settings_open();
+            lv_obj_t *card = settings_card();
+            lv_obj_update_layout(card);
+            lv_area_t outer, inner;
+            lv_obj_get_coords(ui_screen_settings_root(), &outer); lv_obj_get_coords(card, &inner);
+            CHECK(inner.x1 > outer.x1 && inner.y1 > outer.y1);
+            CHECK(abs((inner.x1 - outer.x1) - (outer.x2 - inner.x2)) <= 1);
+            CHECK(abs((inner.y1 - outer.y1) - (outer.y2 - inner.y2)) <= 1);
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(card, 0), lv_color_hex(theme->palette.content_bg)));
+            CHECK(lv_obj_get_style_bg_opa(card, 0) == LV_OPA_COVER);
+            CHECK(lv_obj_get_style_bg_opa(ui_screen_settings_root(), 0) == LV_OPA_60);
+            lv_obj_t *cancel = lv_obj_get_parent(find_text(card, ui_i18n_get("screen.cancel", "Cancel")));
+            lv_obj_t *save = lv_obj_get_parent(find_text(card, ui_i18n_get("screen.save", "Save")));
+            lv_obj_t *zone = system_control(SYSTEM_TIMEZONE);
+            const lv_color_t idle = ui_style_control_color(UI_CONTROL_ACTION, true);
+            const lv_color_t selected = ui_style_control_color(UI_CONTROL_SELECTED, true);
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(zone, 0), lv_obj_get_style_bg_color(cancel, 0)));
+            CHECK(lv_obj_get_style_bg_grad_dir(zone, 0) == lv_obj_get_style_bg_grad_dir(cancel, 0));
+            lv_color_t ink = lv_obj_get_style_text_color(lv_obj_get_child(cancel, 0), 0);
+            CHECK(lv_color_eq(lv_obj_get_style_text_color(zone, 0), ink));
+            CHECK(lv_color_eq(lv_obj_get_style_text_color(zone, LV_PART_INDICATOR), ink));
+            CHECK(!lv_color_eq(lv_obj_get_style_bg_color(save, 0), lv_obj_get_style_bg_color(cancel, 0)));
+            if (style == UI_STYLE_GLASS && !strcmp(theme->id, "light"))
+                CHECK(lv_color_brightness(lv_obj_get_style_text_color(lv_obj_get_child(save, 0), 0)) < 80);
+            lv_dropdown_open(zone);
+            lv_obj_t *list = lv_dropdown_get_list(zone);
+            lv_obj_update_layout(list);
+            CHECK(lv_dropdown_is_open(zone) && lv_obj_get_parent(list) == lv_screen_active());
+            CHECK(lv_obj_get_width(list) == lv_obj_get_width(zone));
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(list, 0), lv_color_hex(theme->palette.content_bg)));
+            CHECK(lv_color_eq(lv_obj_get_style_text_color(lv_obj_get_child(list, 0), 0), theme_default_color_text_primary()));
+            lv_obj_add_state(list, LV_STATE_CHECKED);
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(list, LV_PART_SELECTED), selected));
+            CHECK(lv_color_eq(lv_obj_get_style_text_color(list, LV_PART_SELECTED), ui_style_button_icon_color(selected)));
+            lv_obj_remove_state(list, LV_STATE_CHECKED);
+            lv_obj_add_state(list, LV_STATE_PRESSED);
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(list, LV_PART_SELECTED), idle));
+            CHECK(lv_color_eq(lv_obj_get_style_text_color(list, LV_PART_SELECTED), ui_style_button_icon_color(idle)));
+            lv_obj_remove_state(list, LV_STATE_PRESSED);
+            lv_dropdown_close(zone);
+            lv_obj_t *slider = control(SCREEN_ACTIVE), *toggle = control(SCREEN_CLOCK_24H);
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(slider, LV_PART_INDICATOR), ui_style_slider_fill(true, selected, idle)));
+            CHECK(lv_obj_get_style_radius(slider, LV_PART_MAIN) == ui_style_track_radius());
+            lv_obj_remove_state(toggle, LV_STATE_CHECKED);
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(toggle, 0), idle));
+            lv_obj_add_state(toggle, LV_STATE_CHECKED);
+            CHECK(lv_color_eq(lv_obj_get_style_bg_color(toggle, LV_PART_INDICATOR), selected));
+            lv_area_t before, after;
+            lv_obj_get_coords(save, &before);
+            lv_obj_scroll_to_view(toggle, LV_ANIM_OFF);
+            lv_obj_update_layout(card);
+            lv_obj_get_coords(save, &after);
+            CHECK(before.y1 == after.y1 && after.y2 < lv_display_get_vertical_resolution(lv_display_get_default()));
+            select_system(SYSTEM_THEME, 1);
+            CHECK(!strcmp(theme_palette_active_id(), theme->id));
+            lv_obj_send_event(cancel, LV_EVENT_CLICKED, NULL);
+            CHECK(ui_screen_settings_root() == NULL && !strcmp(theme_palette_active_id(), theme->id));
+        }
+    }
+    CHECK(theme_palette_activate_by_id(original_theme) == ESP_OK);
+    ui_style_set(original_style);
+}
+
 int sim_screen_settings_regression(void)
 {
     extern bool g_sim_mqtt;
@@ -228,6 +350,7 @@ int sim_screen_settings_regression(void)
     }
     g_sim_mqtt = false;
     check_system_settings();
+    check_appearance();
     sim_network_set_link(NETWORK_WIFI_DOWN);
     const char *languages[] = {"en", "de", "es", "fr", "pl", "zh-cn", "zh-tw"};
     for (unsigned lang = 0; lang < sizeof(languages) / sizeof(languages[0]); lang++) {
@@ -301,7 +424,14 @@ int sim_screen_settings_regression(void)
     }
     for (int i = 0; i < 100; i++) {
         ui_screen_settings_open(); CHECK(ui_screen_settings_root() != NULL);
+        if (i == 0) {
+            lv_obj_t *field = system_control(SYSTEM_LANGUAGE);
+            lv_obj_update_layout(field);
+            lv_dropdown_open(field);
+            CHECK(lv_dropdown_is_open(field));
+        }
         ui_pages_init(); CHECK(ui_screen_settings_root() == NULL);
+        if (i == 0) CHECK(!lv_obj_get_child_by_type(lv_screen_active(), 0, &lv_dropdownlist_class));
         lv_delay_ms(110); lv_timer_handler();
     }
     display_clock_t clock; display_clock_defaults(&clock);

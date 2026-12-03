@@ -9,6 +9,9 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- The on-panel [System settings](top-bar.md#system-settings) dialog follows the active appearance and
+  colour theme, including open option lists, brightness sliders, switches and the Save button.
+
 - [Waveshare ETH-2RO](hardware/panel86.md) has separate P4 v1.x and v3.x images with IP101 Ethernet,
   Wi-Fi fallback, two relay outputs and raw RS485 in the editor. The v1.x image identifies the LCD
   at startup and selects the 720 × 720 JD9365DA profile on assemblies with that controller.

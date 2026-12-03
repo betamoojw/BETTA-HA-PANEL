@@ -50,8 +50,16 @@ and separator. See [Time zones](editor.md#time-zones) for examples.
 
 ## Status chips
 
-Tap a chip on the right for details. On the Tab5, whose pixels are small, each chip's touch area is as tall as the bar. **Blue** means connected, **grey** disconnected. The MQTT chip sits between the
-clock and the Home Assistant chip and only appears while MQTT runs.
+Tap the Home Assistant, MQTT or network icon for connection details. On the Tab5
+each touch area is as tall as the bar. Blue indicates a connection and grey
+indicates a disconnection. MQTT appears only while its client runs.
+
+The K-shaped symbol with two dots appears to the right of Home Assistant when
+you enable [KNXnet/IP](knx.md#configuration). Disabling KNX removes the symbol
+and frees its space. This read-only indicator stays visible during a network
+outage. For routing status, open **Settings → KNXnet/IP** in the editor.
+
+![720-pixel simulator with KNX enabled between Home Assistant and Wi-Fi](img/examples/topbar-knx-720.png)
 
 The network icon beside the settings gear shows Ethernet or Wi-Fi. Both use the same frame size as Home Assistant. The frame widens for **AP** during Wi-Fi setup. The rightmost gear opens **System settings**. On compact panels optional left items disappear when space runs out.
 

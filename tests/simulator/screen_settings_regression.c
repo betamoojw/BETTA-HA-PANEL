@@ -14,6 +14,7 @@
 #include "host_adapters.h"
 #include "ui/ui_transition.h"
 #include "ui/fonts/app_symbols.h"
+#include "ui/fonts/mdi_font_registry.h"
 #include "ui/ui_i18n.h"
 #include "ui/theme/theme_palette.h"
 #include "ui/theme/theme_default.h"
@@ -310,18 +311,89 @@ static void check_appearance(void)
     ui_style_set(original_style);
 }
 
+/* Find the passive, drawn indicator without depending on the chip order. */
+static lv_obj_t *knx_indicator(lv_obj_t *bar)
+{
+    lv_obj_t *found = NULL;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(bar); ++i) {
+        lv_obj_t *chip = lv_obj_get_child(bar, i);
+        if (lv_obj_check_type(chip, &lv_obj_class) && !lv_obj_is_clickable(chip) && !lv_obj_get_child_count(chip)) {
+            CHECK(found == NULL);
+            found = chip;
+        }
+    }
+    CHECK(found != NULL);
+    return found;
+}
+
+static void check_knx_ink(lv_obj_t *chip)
+{
+    lv_draw_buf_t *image = lv_snapshot_take(chip, LV_COLOR_FORMAT_RGB888);
+    CHECK(image && image->header.w >= 40 && image->header.h >= 40);
+    unsigned ink = 0;
+    /* Compare the icon interior to the plain background, clear of rounded borders. */
+    for (int dy = -8; dy <= 8; ++dy) {
+        const uint8_t *row = image->data + (image->header.h / 2 + dy) * image->header.stride;
+        const uint8_t *bg = row + 5 * 3;
+        for (int dx = -10; dx <= 10; ++dx) {
+            const uint8_t *p = row + (image->header.w / 2 + dx) * 3;
+            if (abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > 60) ink++;
+        }
+    }
+    CHECK(ink > 20);
+    lv_draw_buf_destroy(image);
+}
+
+static void check_knx_toggle(void)
+{
+    sim_knx_set_enabled(false);
+    ui_pages_init();
+    ui_pages_set_topbar_status(NETWORK_ETH_READY, true, true);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *ha = lv_obj_get_parent(find_text(lv_screen_active(), MDI_GLYPH_HOME_ASSISTANT));
+    lv_obj_t *bar = lv_obj_get_parent(ha);
+    lv_obj_t *knx = knx_indicator(bar);
+    const int32_t original = lv_obj_get_x(ha);
+    CHECK(lv_obj_is_hidden(knx));
+    /* Toggle just KNX. No reload, HA change or explicit top-bar update. */
+    for (int enable = 1; enable >= 0; --enable) {
+        sim_knx_set_enabled(enable);
+        if (sim_clock_fixed()) {
+            sim_virtual_delay(2001);
+        } else {
+            for (lv_timer_t *t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) lv_timer_ready(t);
+        }
+        lv_timer_handler();
+        lv_obj_update_layout(bar);
+        CHECK(lv_obj_is_hidden(knx) == !enable);
+        if (enable) {
+            CHECK(lv_obj_get_x(ha) < original);
+            check_knx_ink(knx);
+            ui_pages_set_topbar_status(NETWORK_ETH_DOWN, false, false);
+            CHECK(!lv_obj_is_hidden(knx));
+            ui_pages_set_topbar_status(NETWORK_WIFI_STA, true, true);
+            CHECK(!lv_obj_is_hidden(knx));
+        } else {
+            CHECK(lv_obj_get_x(ha) == original);
+        }
+    }
+}
+
 int sim_screen_settings_regression(void)
 {
     extern bool g_sim_mqtt;
-    for (int state = 0; state < 16; state++) {
+    check_knx_toggle();
+    for (int state = 0; state < 32; state++) {
         g_sim_mqtt = (state & 1) != 0;
+        sim_knx_set_enabled((state & 16) != 0);
         ui_pages_init();
         ui_pages_set_topbar_status((state & 8) ? NETWORK_ETH_READY : (state & 2) ? NETWORK_WIFI_AP : NETWORK_WIFI_STA, true, true);
         ui_pages_set_alert_warning((state & 4) != 0);
         lv_obj_update_layout(lv_screen_active());
         lv_obj_t *gear = find_text(lv_screen_active(), APP_SYMBOL_SETTINGS);
         lv_obj_t *bar = lv_obj_get_parent(lv_obj_get_parent(gear));
-        if (lv_display_get_horizontal_resolution(lv_display_get_default()) >= 800) {
+        CHECK(lv_obj_is_hidden(knx_indicator(bar)) == !(state & 16));
+        if (lv_display_get_horizontal_resolution(lv_display_get_default()) >= 720) {
             lv_obj_t *assistant = ui_pages_create_topbar_action(bar, APP_SYMBOL_AI_AGENT, NULL, NULL);
             ui_pages_set_topbar_auxiliary(assistant);
             lv_obj_update_layout(assistant);
@@ -349,6 +421,7 @@ int sim_screen_settings_regression(void)
         }
     }
     g_sim_mqtt = false;
+    sim_knx_set_enabled(false);
     check_system_settings();
     check_appearance();
     sim_network_set_link(NETWORK_WIFI_DOWN);

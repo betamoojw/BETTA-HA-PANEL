@@ -12,6 +12,9 @@
 extern "C"
 {
 #endif
+/** @brief Read the effective enable preference without locking, even while routing is offline. */
+bool knx_service_enabled(void);
+
 /** @brief Return the global view revision so the UI can detect pending refreshes without locking. */
 uint32_t knx_widget_revision(void);
 

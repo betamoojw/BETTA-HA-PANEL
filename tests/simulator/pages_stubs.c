@@ -28,6 +28,10 @@ bool mqtt_mgr_is_connected(void) { return g_sim_mqtt; }
 const char *mqtt_mgr_device_id(void) { return g_sim_mqtt ? "betta-panel-3f2a" : ""; }
 bool update_check_available_version(char *out, size_t out_len) { if (out_len > 0) out[0] = '\0'; return false; }
 
+static bool s_knx_enabled;
+bool knx_service_enabled(void) { return s_knx_enabled; }
+void sim_knx_set_enabled(bool enabled) { s_knx_enabled = enabled; }
+
 static network_link_t s_link = NETWORK_WIFI_STA;
 
 void sim_network_set_link(network_link_t link)

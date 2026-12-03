@@ -90,13 +90,18 @@ extern "C" esp_err_t esp_knx_ip_start(esp_knx_ip_handle_t) {starts++;return fail
 extern "C" esp_err_t esp_knx_ip_stop(esp_knx_ip_handle_t) {stops++;return ESP_OK;}
 extern "C" esp_err_t esp_knx_ip_destroy(esp_knx_ip_handle_t) {return ESP_OK;}
 extern "C" esp_err_t esp_knx_ip_send(esp_knx_ip_handle_t,knx_address_t address,knx_command_t command,const uint8_t* data,size_t n) {
+    assert(knx_service_enabled()); // The worker holds the registry lock during a send.
     assert(command == KNX_COMMAND_WRITE);
     if (fail_send) return ESP_FAIL;
     writes.push_back({address, {data, data + n}});
     sends++;return ESP_OK;
 }
 static void status_is(const char* expected) {
-    cJSON* s=knx_status();assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s,"state")),expected));cJSON_Delete(s);
+    cJSON* s=knx_status();
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s,"state")),expected));
+    assert(knx_service_enabled() == (test_enabled != 0));
+    assert(knx_service_enabled() == !!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s,"enabled")));
+    cJSON_Delete(s);
 }
 static bool cached() {
     cJSON* o=knx_object("lamp");assert(o);bool v=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"valid"));cJSON_Delete(o);return v;
@@ -647,6 +652,7 @@ static void exercise_registry_capacity() {
     const auto saved=persisted;
     test_enabled=1;
     knx_init();
+    assert(knx_service_enabled()); // Restored before the worker has even started routing.
     int step=0;
     iteration=[&] {
         char error[160];
@@ -772,8 +778,13 @@ int main(int argc, char **argv) {
     tiles[7].knx_write_value = "on";
     ui_knx_layout_changed();
     knx_init();assert(test_worker);char error[200];
+    assert(!knx_service_enabled());
     assert(!knx_command("lamp",nullptr,"on",true,error,sizeof(error)));assert(starts==0);
+    test_storage_failure=true;
+    assert(!knx_enable(true,error,sizeof(error)) && !knx_service_enabled());
+    test_storage_failure=false;
     assert(knx_enable(true,error,sizeof(error)));
+    assert(knx_service_enabled());
     const std::string site_config = persisted;
     auto publish = [](knx_address_t address, bool on) {
         knx_telegram_t telegram{};

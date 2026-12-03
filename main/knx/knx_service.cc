@@ -38,7 +38,8 @@ std::vector<uint16_t> by_address;
 KnxRoutingParameters route;
 std::string configuration, error;
 const char *state = "disabled";
-bool enabled, valid_config, initialized;
+std::atomic<bool> enabled {false};
+bool valid_config, initialized;
 std::atomic<uint32_t> view_revision {1};
 uint32_t registry_revision = 1;
 uint32_t generation = 1, active_generation, received_count, sent_count, rejected_count;
@@ -402,7 +403,8 @@ extern "C" void knx_init(void)
     {
         initialized = true;
     }
-    ESP_LOGI("knx", "Configuration: %s, objects=%u, enabled=%d", ok ? "valid" : "invalid", static_cast<unsigned>(objects.size()), enabled);
+    ESP_LOGI("knx", "Configuration: %s, objects=%u, enabled=%d", ok ? "valid" : "invalid", static_cast<unsigned>(objects.size()),
+             enabled.load());
 }
 
 extern "C" bool knx_enable(bool value, char *out, size_t size)
@@ -586,6 +588,11 @@ extern "C" bool knx_command(const char *id, const char *address, const char *val
         }
     }
     return queue_command(object, value, write, out, size);
+}
+
+extern "C" bool knx_service_enabled(void)
+{
+    return enabled.load();
 }
 
 extern "C" uint32_t knx_widget_revision(void)

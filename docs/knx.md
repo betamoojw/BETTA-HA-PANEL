@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 -->
 # KNX
 
-KNXnet/IP connects configured communication objects over the panel's existing
-Wi-Fi connection. Open **Settings → KNXnet/IP** in the web editor. It is disabled
+KNXnet/IP connects configured communication objects over the panel's active
+Wi-Fi or Ethernet interface. Open **Settings → KNXnet/IP** in the web editor. It is disabled
 by default and does not require Home Assistant to relay KNX telegrams.
 
 Use a routing-capable KNX/IP router on the same multicast-capable LAN.
@@ -17,6 +17,15 @@ Choose an individual address that is unused in your KNX installation.
 3. Select **Save configuration**, then enable KNXnet/IP.
 4. Request a read of a known readable object.
 5. After bus feedback, select **Refresh cached values**.
+
+The [top bar](top-bar.md#status-chips) shows a K-shaped icon while KNX is
+enabled. It appears or disappears within about two seconds of a successful
+switch change, without a restart. It stays visible while waiting for the network.
+Confirm bus communication with a read and feedback from a known object.
+
+After the editor loads the switch state, you can change it during a status
+refresh. If you click again while saving, the editor saves your latest choice.
+If saving fails, it shows the error and restores the last confirmed setting.
 
 Imports remain drafts until saved. **Export draft** includes unsaved edits.
 **Reload saved** asks before discarding edits. Disabling retains the saved
@@ -69,7 +78,7 @@ Use your installation's addresses and datapoints; this example is synthetic.
 Each object needs a unique ID. Objects sharing a group address must use the same DPT. Use separate command and feedback objects
 when actuators have separate group addresses. A feedback object must be
 readable and may also be writable. The nat field must be false for Routing.
-The interface_identifier is a descriptive label; the panel uses its existing Wi-Fi interface.
+The `interface_identifier` is a descriptive label. Routing follows the active network interface.
 
 One registry can hold up to **512 communication objects**, including 512 distinct
 group addresses. The JSON file can contain up to **256 KiB (262,144 UTF-8 bytes)**,

@@ -102,6 +102,7 @@ nav = [
       { "Panel86 JD9365DA display validation" = "development/panel86-jd9365da-validation.md" },
       { "Panel86 System settings validation" = "development/panel86-system-settings-validation.md" },
       { "Panel86 voice and chime validation" = "development/panel86-voice-validation.md" },
+      { "Panel86 KNX top bar validation" = "development/panel86-knx-header-validation.md" },
       { "Screenshot resources" = "development/screenshot-resources.md" },
       { "S3 BMP screenshot validation" = "development/panels3-bmp-validation.md" },
       { "S3 startup and COM18 validation" = "development/panels3-startup-validation.md" },

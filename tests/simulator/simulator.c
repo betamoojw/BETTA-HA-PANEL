@@ -1288,6 +1288,7 @@ int main(int argc, char **argv)
     }
     /* The firmware's own top bar, navigation and page containers (ui_pages.c), so the frame is the real one. */
     lv_obj_t *screen = lv_screen_active();
+    sim_knx_set_enabled(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "topbar_knx")));
     ui_pages_init();
     ui_pages_set_clock_24h(!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
         cJSON_GetObjectItemCaseSensitive(root, "clock"), "format_24h")));

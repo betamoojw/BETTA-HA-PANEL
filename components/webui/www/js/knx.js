@@ -5,15 +5,18 @@ const KNX_MAX_CONFIG_BYTES = 262144;
 (() => {
   const node = id => document.getElementById(id);
   let loaded = false, dirty = false, busy = false, polling = false;
+  let savingSwitch = false, switchRevision = 0;
   let currentStatus = null, selectedObjects = [];
   const message = text => { node("knxMessage").textContent = text; };
-  const controls = ["knxEnabled", "knxImport", "knxExport", "knxFormat", "knxReload", "knxSave", "knxRead", "knxWrite", "knxRefresh"];
+  const controls = ["knxImport", "knxExport", "knxFormat", "knxReload", "knxSave", "knxRefresh"];
   function buttons() {
-    for (const id of controls) node(id).disabled = busy || !loaded;
-    node("knxConfig").disabled = busy || !loaded;
+    const blocked = busy || savingSwitch || polling || !loaded;
+    for (const id of controls) node(id).disabled = blocked;
+    node("knxEnabled").disabled = busy || !currentStatus;
+    node("knxConfig").disabled = busy || savingSwitch || !loaded;
     const o = selectedObjects[Number(node("knxObject").value)];
-    node("knxRead").disabled = busy || currentStatus?.state !== "running" || !o?.readable;
-    node("knxWrite").disabled = busy || currentStatus?.state !== "running" || !o?.writable;
+    node("knxRead").disabled = blocked || currentStatus?.state !== "running" || !o?.readable;
+    node("knxWrite").disabled = blocked || currentStatus?.state !== "running" || !o?.writable;
   }
   async function request(url, method = "GET", body, raw = false) {
     const controller = new AbortController();
@@ -27,6 +30,7 @@ const KNX_MAX_CONFIG_BYTES = 262144;
     } finally { clearTimeout(deadline); }
   }
   function showStatus(s) {
+    if (!currentStatus) message(dirty ? t("knx.unsaved") : "");
     currentStatus = s;
     node("knxEnabled").checked = !!s.enabled;
     node("knxOperations").hidden = !s.enabled;
@@ -69,7 +73,7 @@ const KNX_MAX_CONFIG_BYTES = 262144;
     return new TextEncoder().encode(pretty).length <= KNX_MAX_CONFIG_BYTES ? pretty : original;
   }
   async function action(fn) {
-    if (busy || polling) return;
+    if (busy || savingSwitch || polling) return;
     busy = true; buttons();
     try { await fn(); }
     catch (e) { message(t("knx.failed") + ": " + (e.message || e)); }
@@ -77,26 +81,49 @@ const KNX_MAX_CONFIG_BYTES = 262144;
   }
   async function poll() {
     const section = node("settingsKnxSection");
-    if (!section || section.classList.contains("hidden") || document.hidden || polling || busy) return;
+    if (!section || section.classList.contains("hidden") || document.hidden || polling || busy || savingSwitch) return;
     polling = true;
-    // Block mutations while a status read is pending, rather than let a stale
-    // poll undo a newer enable/disable result.
-    for (const id of controls) node(id).disabled = true;
+    const revision = switchRevision;
+    buttons();
     try {
       if (!loaded) {
         const config = await request("/api/knx/config", "GET", undefined, true);
         setSaved(config); loaded = true;
       }
-      showStatus(await request("/api/knx"));
-    } catch (e) { message(t("knx.failed") + ": " + (e.message || e)); }
+      const status = await request("/api/knx");
+      if (revision === switchRevision) showStatus(status);
+    } catch (e) {
+      if (revision === switchRevision) message(t("knx.failed") + ": " + (e.message || e));
+    }
     finally { polling = false; buttons(); }
   }
   node("knxConfig").addEventListener("input", () => { dirty = true; message(t("knx.unsaved")); });
-  node("knxEnabled").addEventListener("change", () => action(async () => {
-    const enabled = node("knxEnabled").checked;
-    try { showStatus(await request("/api/knx", "PUT", JSON.stringify({enabled}))); }
-    catch (e) { node("knxEnabled").checked = !!currentStatus?.enabled; throw e; }
-  }));
+  node("knxEnabled").addEventListener("change", async () => {
+    const toggle = node("knxEnabled");
+    if (toggle.disabled) return;
+    ++switchRevision; // Discard any status read started before this click.
+    if (savingSwitch) return;
+    savingSwitch = true;
+    buttons();
+    message(t("settings.screen.saving"));
+    try {
+      // Keep the latest choice in the checkbox and send one update at a time.
+      for (;;) {
+        const enabled = toggle.checked, revision = switchRevision;
+        try {
+          currentStatus = await request("/api/knx", "PUT", JSON.stringify({enabled}));
+          if (toggle.checked === enabled) break;
+        } catch (e) {
+          if (revision === switchRevision) throw e;
+        }
+      }
+      message(dirty ? t("knx.unsaved") : "");
+    } catch (e) { message(t("knx.failed") + ": " + (e.message || e)); }
+    finally {
+      savingSwitch = false;
+      showStatus(currentStatus);
+    }
+  });
   node("knxSave").addEventListener("click", () => action(async () => {
     validate(node("knxConfig").value);
     showStatus(await request("/api/knx/config", "PUT", node("knxConfig").value));

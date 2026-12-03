@@ -29,6 +29,7 @@
 #include "esp_timer.h"
 
 #include "app_config.h"
+#include "knx/knx_widget.h"
 #include "net/mqtt_mgr.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
@@ -95,12 +96,13 @@ static lv_coord_t s_clock_shift;
 static bool s_clock_24h = true;
 static lv_obj_t *s_api_chip = NULL;  /* Home Assistant chip */
 static lv_obj_t *s_mqtt_chip = NULL; /* MQTT chip, visible while MQTT is started */
+static lv_obj_t *s_knx_chip = NULL;
 static lv_obj_t *s_crash_warning = NULL;
 static lv_coord_t s_wifi_chip_w = 0; /* the Wi-Fi chip's width as set (its box is only measured after a layout pass) */
 static lv_obj_t *s_api_icon = NULL;  /* text fallback inside s_api_chip when the glyph font is missing */
 static lv_obj_t *s_api_ha_glyph = NULL;
 static lv_obj_t *s_api_mqtt_glyph = NULL;
-static lv_timer_t *s_mqtt_status_timer = NULL;
+static lv_timer_t *s_integration_timer = NULL;
 static lv_obj_t *s_nav_bar = NULL;
 static lv_obj_t *s_nav_home_button = NULL;
 static lv_obj_t *s_nav_home_label = NULL;
@@ -136,9 +138,7 @@ static uint32_t s_betta_last_ms = 0;
 
 #define TOPBAR_ICON_FONT APP_FONT_SYMBOL_MEDIUM
 
-/* Right-hand status chips, from the screen edge inwards: Wi-Fi, MQTT (only while MQTT is started) and Home
- * Assistant, one chip per icon so each frame hugs its symbol. Every chip has the same width; the touch area is
- * enlarged beyond the frame (TOPBAR_CHIP_TOUCH_PAD). */
+/* Right-hand chips share a frame size. Enlarge the touch area of each action beyond its frame. */
 #define TOPBAR_STATUS_CHIP_W  (APP_VIEW_WIDTH < 700 ? 40 : (APP_VIEW_WIDTH < 1000 ? 52 : 60))
 #define TOPBAR_WIFI_AP_CHIP_W 96 /* "AP" + symbol while the setup access point is up */
 #if defined(CONFIG_APP_PANEL_VARIANT_TAB5_1280)
@@ -851,8 +851,7 @@ static lv_color_t ui_pages_status_glyph_color(bool connected)
     return connected ? lv_color_hex(TOPBAR_STATUS_CONNECTED_COLOR) : lv_color_hex(APP_UI_COLOR_TOPBAR_STATUS_OFF);
 }
 
-/* Positions the right-hand chips from the screen edge inwards: Wi-Fi, MQTT when started, Home Assistant. Called
- * whenever the Wi-Fi chip changes width (the setup AP's "AP" text) or MQTT starts or stops. */
+/* Pack the visible chips from the gear inwards, then place the clock and left items in the remaining space. */
 static void ui_pages_layout_topbar_right(void)
 {
     if (s_wifi_chip == NULL || s_api_chip == NULL || s_settings_chip == NULL)
@@ -867,6 +866,11 @@ static void ui_pages_layout_topbar_right(void)
     if (s_mqtt_chip != NULL && !lv_obj_is_hidden(s_mqtt_chip))
     {
         lv_obj_align(s_mqtt_chip, LV_ALIGN_RIGHT_MID, x, 0);
+        x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
+    }
+    if (s_knx_chip != NULL && !lv_obj_is_hidden(s_knx_chip))
+    {
+        lv_obj_align(s_knx_chip, LV_ALIGN_RIGHT_MID, x, 0);
         x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
     }
     lv_obj_align(s_api_chip, LV_ALIGN_RIGHT_MID, x, 0);
@@ -906,20 +910,58 @@ void ui_pages_set_alert_warning(bool visible)
     }
 }
 
-/* MQTT has no push notification into the UI, so the glyph is polled: hidden
- * while MQTT is disabled (client never started), blue when connected,
- * "off" colored while a started client is disconnected. */
-static void ui_pages_refresh_mqtt_glyph(void)
+/* A K-shaped bus with two terminals, drawn at the same scale as the header icons. */
+static void draw_knx_icon(lv_event_t *event)
 {
-    if (s_api_mqtt_glyph == NULL || s_mqtt_chip == NULL || s_api_chip == NULL)
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_target_obj(event), &area);
+    const int x = (area.x1 + area.x2) / 2, y = (area.y1 + area.y2) / 2;
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.color = lv_color_hex(APP_UI_COLOR_TOPBAR_TEXT);
+    line.width = 3;
+    line.round_start = line.round_end = 1;
+    line.p1.x = line.p2.x = x - 8;
+    line.p1.y = y - 9;
+    line.p2.y = y + 9;
+    lv_draw_line(layer, &line);
+    lv_draw_rect_dsc_t node;
+    lv_draw_rect_dsc_init(&node);
+    node.bg_color = line.color;
+    node.bg_opa = LV_OPA_COVER;
+    node.radius = LV_RADIUS_CIRCLE;
+    line.p1.y = y;
+    line.p2.x = x + 6;
+    for (int side = -1; side <= 1; side += 2)
     {
-        return;
+        int cy = y + side * 8;
+        line.p2.y = cy;
+        lv_draw_line(layer, &line);
+        lv_area_t terminal = {x + 3, cy - 3, x + 9, cy + 3};
+        lv_draw_rect(layer, &node, &terminal);
     }
-    const bool started = mqtt_mgr_is_started();
-    if (lv_obj_is_hidden(s_mqtt_chip) == started)
+}
+
+/* The effective KNX preference survives link loss. Routing alone cannot confirm bus reachability. */
+static void ui_pages_refresh_integrations(void)
+{
+    bool changed = false;
+    const bool enabled = knx_service_enabled();
+    if (s_knx_chip && lv_obj_is_hidden(s_knx_chip) == enabled)
+    {
+        lv_obj_set_hidden(s_knx_chip, !enabled);
+        changed = true;
+    }
+    const bool started = s_api_mqtt_glyph && mqtt_mgr_is_started();
+    if (s_mqtt_chip && lv_obj_is_hidden(s_mqtt_chip) == started)
     {
         lv_obj_set_hidden(s_mqtt_chip, !started);
-        ui_pages_layout_topbar_right(); /* the HA chip makes room for the MQTT chip */
+        changed = true;
+    }
+    if (changed)
+    {
+        ui_pages_layout_topbar_right();
     }
     if (started)
     {
@@ -927,10 +969,10 @@ static void ui_pages_refresh_mqtt_glyph(void)
     }
 }
 
-static void ui_pages_mqtt_status_timer_cb(lv_timer_t *timer)
+static void ui_pages_integration_timer_cb(lv_timer_t *timer)
 {
     (void) timer;
-    ui_pages_refresh_mqtt_glyph();
+    ui_pages_refresh_integrations();
 }
 
 /* One status chip: a framed square-ish box that centers a single glyph. */
@@ -1094,6 +1136,10 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
     s_api_chip = ui_pages_create_status_chip(s_topbar, ui_pages_ha_chip_event_cb, NULL);
     s_mqtt_chip = ui_pages_create_status_chip(s_topbar, ui_pages_mqtt_chip_event_cb, NULL);
     lv_obj_set_hidden(s_mqtt_chip, true); /* shown once MQTT is started */
+    s_knx_chip = ui_pages_create_status_chip(s_topbar, NULL, NULL);
+    lv_obj_set_clickable(s_knx_chip, false);
+    lv_obj_set_hidden(s_knx_chip, !knx_service_enabled());
+    lv_obj_add_event_cb(s_knx_chip, draw_knx_icon, LV_EVENT_DRAW_MAIN_END, NULL);
     s_crash_warning = ui_pages_create_topbar_action(s_topbar, APP_SYMBOL_ALERT, ui_pages_alert_clicked, NULL);
     lv_obj_set_style_text_color(lv_obj_get_child(s_crash_warning, 0), lv_color_hex(0xFBC02D), 0);
     lv_obj_set_hidden(s_crash_warning, true);
@@ -1120,10 +1166,10 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
         lv_obj_set_style_text_color(s_api_icon, ui_pages_status_glyph_color(false), LV_PART_MAIN);
     }
 
-    ui_pages_refresh_mqtt_glyph();
-    if (s_mqtt_status_timer == NULL)
+    ui_pages_refresh_integrations();
+    if (s_integration_timer == NULL)
     {
-        s_mqtt_status_timer = lv_timer_create(ui_pages_mqtt_status_timer_cb, 2000, NULL);
+        s_integration_timer = lv_timer_create(ui_pages_integration_timer_cb, 2000, NULL);
     }
 
     s_settings_chip = ui_pages_create_topbar_action(s_topbar, APP_SYMBOL_SETTINGS, ui_pages_settings_clicked, NULL);
@@ -1238,14 +1284,15 @@ void ui_pages_init(void)
     s_api_icon = NULL;
     s_api_chip = NULL;
     s_mqtt_chip = NULL;
+    s_knx_chip = NULL;
     s_crash_warning = NULL;
     s_auxiliary_chip = NULL;
     s_api_ha_glyph = NULL;
     s_api_mqtt_glyph = NULL;
-    if (s_mqtt_status_timer != NULL)
+    if (s_integration_timer != NULL)
     {
-        lv_timer_delete(s_mqtt_status_timer);
-        s_mqtt_status_timer = NULL;
+        lv_timer_delete(s_integration_timer);
+        s_integration_timer = NULL;
     }
     s_nav_bar = NULL;
     s_nav_home_button = NULL;
@@ -1602,7 +1649,7 @@ void ui_pages_set_topbar_status(network_link_t link, bool api_connected, bool ap
         lv_obj_set_style_text_color(s_api_icon, api_color, LV_PART_MAIN);
         lv_obj_set_style_text_opa(s_api_icon, api_opa, LV_PART_MAIN);
     }
-    ui_pages_refresh_mqtt_glyph();
+    ui_pages_refresh_integrations();
 }
 
 void ui_pages_set_topbar_left_slots(const char *slot_1, const char *slot_2, const char *slot_3)

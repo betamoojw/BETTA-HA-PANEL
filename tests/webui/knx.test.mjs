@@ -60,6 +60,171 @@ test("load, edit, save, disable/re-enable and reload preserve the whole configur
   assert.equal(reload.node("knxEnabled").checked,true);
   assert.deepEqual(JSON.parse(reload.node("knxConfig").value),s.model.configuration);
 });
+test("KNX switch follows the saved flag through network loss and a rejected change", async () => {
+  let state = "waiting_for_network", reject = true;
+  const writes = [];
+  const s = setup({}, {fetch: async (url, {method, body}) => {
+    if (url === "/api/knx/config") return {ok: true, text: async () => JSON.stringify(config)};
+    assert.equal(url, "/api/knx");
+    if (method === "PUT") {
+      writes.push(JSON.parse(body));
+      if (reject) return {ok: false, text: async () => "Save failed"};
+      state = "disabled";
+    }
+    return {ok: true, json: async () => ({state, enabled: state !== "disabled", object_count: 2})};
+  }});
+  const toggle = s.node("knxEnabled");
+  await s.poll();
+  assert.equal(toggle.checked, true);
+  assert.equal(s.node("knxRead").disabled, true);
+  toggle.checked = false;
+  await s.fire("knxEnabled", "change");
+  assert.match(s.node("knxMessage").textContent, /Save failed/);
+  assert.equal(toggle.checked, true);
+  state = "running";
+  await s.poll();
+  assert.equal(toggle.checked, true);
+  assert.equal(s.node("knxRead").disabled, false);
+  reject = false;
+  s.node("knxConfig").value = "draft";
+  await s.fire("knxConfig", "input");
+  toggle.checked = false;
+  await s.fire("knxEnabled", "change");
+  assert.equal(toggle.checked, false);
+  assert.equal(s.node("knxOperations").hidden, true);
+  assert.equal(s.node("knxConfig").value, "draft");
+  assert.equal(s.node("knxMessage").textContent, "knx.unsaved");
+  assert.deepEqual(writes, [{enabled: false}, {enabled: false}]);
+});
+test("object selection cannot unlock the KNX switch before the first valid status", async () => {
+  let release;
+  const s = setup({}, {fetch: async url => {
+    if (url === "/api/knx/config") return {ok: true, text: async () => JSON.stringify(config)};
+    return new Promise(resolve => { release = resolve; });
+  }});
+  const toggle = s.node("knxEnabled");
+  const first = s.poll();
+  await new Promise(resolve => setImmediate(resolve));
+  release({ok: false, text: async () => "Unavailable"});
+  await first;
+  assert.equal(toggle.disabled, true);
+  assert.equal(s.node("knxConfig").disabled, false);
+  for (const [index, enabled] of [true, false].entries()) {
+    const poll = s.poll();
+    await s.fire("knxObject", "change");
+    assert.equal(toggle.disabled, index === 0);
+    assert.equal(s.node("knxRead").disabled, true);
+    release({ok: true, json: async () => ({enabled, state: enabled ? "running" : "disabled", object_count: 2})});
+    await poll;
+    assert.equal(toggle.disabled, false);
+    assert.equal(toggle.checked, enabled);
+    assert.equal(s.node("knxMessage").textContent, "");
+  }
+});
+function controlledSwitch() {
+  const pending = [];
+  const s = setup({}, {fetch: (url, {method, body}) => {
+    if (url === "/api/knx/config" && method === "GET") return {ok: true, text: () => JSON.stringify(config)};
+    assert.equal(url, "/api/knx");
+    return new Promise(resolve => pending.push({
+      method, body: body && JSON.parse(body),
+      reply: enabled => resolve({ok: true, json: () => ({
+        enabled, state: enabled ? "running" : "disabled", object_count: 2
+      })}),
+      fail: () => resolve({ok: false, text: () => "Unavailable"})
+    }));
+  }});
+  const toggle = s.node("knxEnabled");
+  function click() {
+    assert.equal(toggle.disabled, false);
+    toggle.checked = !toggle.checked;
+    return s.fire("knxEnabled", "change");
+  }
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  return {...s, pending, toggle, click, tick, async load() {
+    const reading = s.poll();
+    await tick();
+    pending.shift().reply(true);
+    await reading;
+  }};
+}
+test("a disable click during polling wins over an old status or error", async () => {
+  for (const order of ["before", "after", "error"]) {
+    const s = controlledSwitch();
+    await s.load();
+    s.node("knxConfig").value = "draft";
+    await s.fire("knxConfig", "input");
+    const poll = s.poll();
+    const stale = s.pending.shift();
+    assert.equal(stale.method, "GET");
+    const saving = s.click();
+    const put = s.pending.shift();
+    assert.equal(put.method, "PUT");
+    assert.deepEqual(put.body, {enabled:false});
+    if (order === "before") {
+      stale.reply(true);
+      await poll;
+      assert.equal(s.toggle.checked, false);
+      assert.equal(s.node("knxRead").disabled, true);
+    }
+    put.reply(false);
+    await saving;
+    if (order === "after") stale.reply(true);
+    if (order === "error") stale.fail();
+    await poll;
+    assert.equal(s.toggle.checked, false);
+    assert.equal(s.node("knxOperations").hidden, true);
+    assert.match(s.node("knxStatus").textContent, /disabled/);
+    assert.equal(s.node("knxMessage").textContent, "knx.unsaved");
+    assert.equal(s.node("knxConfig").value, "draft");
+    assert.equal(s.pending.length, 0);
+  }
+});
+test("rapid switch changes serialize writes and keep the latest choice, even after rejection", async () => {
+  for (const failFirst of [false, true]) {
+    const s = controlledSwitch();
+    await s.load();
+    const saving = s.click(); // off, then on/off/on before the first response
+    s.click(); s.click(); s.click();
+    await s.poll();
+    await s.fire("knxObject", "change");
+    assert.equal(s.node("knxRead").disabled, true);
+    assert.equal(s.pending.length, 1);
+    const first = s.pending.shift();
+    assert.deepEqual(first.body, {enabled:false});
+    if (failFirst) first.fail(); else first.reply(false);
+    await s.tick();
+    assert.equal(s.toggle.checked, true);
+    assert.equal(s.pending.length, 1);
+    const last = s.pending.shift();
+    assert.deepEqual(last.body, {enabled:true});
+    last.reply(true);
+    await saving;
+    assert.equal(s.toggle.checked, true);
+    assert.equal(s.node("knxOperations").hidden, false);
+    assert.equal(s.node("knxMessage").textContent, "");
+    assert.equal(s.node("knxRead").disabled, false);
+    assert.equal(s.pending.length, 0);
+  }
+});
+test("a rejected final choice restores the last confirmed switch state and allows a retry", async () => {
+  const s = controlledSwitch();
+  await s.load();
+  const saving = s.click();
+  s.click();
+  s.pending.shift().reply(false);
+  await s.tick();
+  s.pending.shift().fail();
+  await saving;
+  assert.equal(s.toggle.checked, false);
+  assert.equal(s.node("knxOperations").hidden, true);
+  assert.match(s.node("knxMessage").textContent, /Unavailable/);
+  const retry = s.click();
+  s.pending.shift().reply(true);
+  await retry;
+  assert.equal(s.toggle.checked, true);
+  assert.equal(s.node("knxMessage").textContent, "");
+});
 test("the example is a draft until save, exports as knxConfig.json and reloads intact", async () => {
   const s = setup();
   await s.poll();

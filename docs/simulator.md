@@ -105,8 +105,9 @@ changes only images whose widget changed; `--variant paneljc|tab5` renders the h
 - States are a snapshot and can differ from a device screenshot (`scripts/panel_screenshot.sh <ip>`). Check on the panel before
   claiming hardware behaviour.
 
-Fixtures may set `"topbar_ai": true` to render the shared AI agent icon for
-header appearance checks. This is a synthetic action without a voice session.
+For header appearance checks, set `"topbar_ai": true` or `"topbar_knx": true`
+at the root of the fixture. Both icons can appear together. These options
+simulate enabled features without opening a voice session or sending telegrams.
 
 Use `"alert_demo": true` and `"open_popup": "alerts"` for synthetic alert details.
 `--regression alerts` checks policies, visibility, expiry, recovery and popup lifecycle.

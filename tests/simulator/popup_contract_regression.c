@@ -7,6 +7,7 @@
 #include "lvgl.h"
 #include "ui/ui_popup.h"
 #include "ui/ui_conn_popup.h"
+#include "ui/ui_pages.h"
 #include "ui/ui_energy_timeline_popup.h"
 #include "ui/ui_widget_factory.h"
 #include "ui/widgets/weather_tile_internal.h"
@@ -149,6 +150,72 @@ static lv_obj_t *find_text(lv_obj_t *root, const char *text)
     return NULL;
 }
 
+static void network_dialog(void (*advance)(uint32_t))
+{
+    char saved_language[APP_UI_LANGUAGE_MAX_LEN];
+    snprintf(saved_language, sizeof(saved_language), "%s", ui_i18n_get_language());
+    CHECK(ui_i18n_init("en") == ESP_OK);
+    sim_network_set_link(NETWORK_ETH_READY);
+    ui_pages_init();
+    ui_pages_set_topbar_status(NETWORK_ETH_READY, true, true);
+    lv_obj_t *icon = find_text(lv_screen_active(), APP_SYMBOL_ETHERNET);
+    CHECK(icon && !find_text(lv_screen_active(), "ETH"));
+    lv_font_glyph_dsc_t glyph = {0};
+    CHECK(lv_font_get_glyph_dsc(lv_obj_get_style_text_font(icon, 0), &glyph, 0xF0318, 0) && !glyph.is_placeholder);
+    lv_obj_send_event(lv_obj_get_parent(icon), LV_EVENT_CLICKED, NULL);
+    ui_conn_popup_process_network();
+    lv_obj_t *overlay = lv_obj_get_child(lv_layer_top(), -1);
+    CHECK(overlay && find_text(overlay, "Ethernet") && !find_text(overlay, "Wi-Fi"));
+    CHECK(find_text(overlay, "PHY: IP101 (RMII)") && find_text(overlay, "Link: 100 Mbit/s (Full duplex)"));
+    CHECK(find_text(overlay, "Gateway: 198.51.100.1") && find_text(overlay, "MAC: 02:00:00:00:00:02"));
+    CHECK(find_text(overlay, "Netmask: 255.255.255.0"));
+    const network_link_t transitions[] = {NETWORK_WIFI_STA, NETWORK_WIFI_AP, NETWORK_ETH_WAIT_IP, NETWORK_ETH_DOWN, NETWORK_ETH_READY};
+    for (size_t i = 0; i < sizeof(transitions) / sizeof(transitions[0]); i++)
+    {
+        sim_network_set_link(transitions[i]);
+        ui_pages_set_topbar_status(transitions[i], true, true);
+        advance(2100);
+        ui_conn_popup_process_network();
+        CHECK(overlay == lv_obj_get_child(lv_layer_top(), -1));
+        CHECK(find_text(overlay, network_link_is_ethernet(transitions[i]) ? "Ethernet" : "Wi-Fi"));
+        if (transitions[i] == NETWORK_WIFI_STA)
+        {
+            CHECK(find_text(overlay, "BSSID: 02:00:00:00:00:09") && find_text(overlay, "Channel: 6"));
+            CHECK(find_text(overlay, "PHY: 802.11n (HT20)") && find_text(overlay, "Gateway: 192.0.2.1"));
+            CHECK(!find_text(overlay, "PHY: IP101 (RMII)"));
+        }
+        else if (transitions[i] == NETWORK_WIFI_AP)
+        {
+            CHECK(find_text(overlay, "Password: demo-only") && !find_text(overlay, "BSSID: 02:00:00:00:00:09"));
+        }
+        else
+        {
+            CHECK(!find_text(overlay, "Password: demo-only") && !find_text(overlay, "Gateway: 192.0.2.1"));
+            CHECK(find_text(overlay, transitions[i] == NETWORK_ETH_DOWN      ? "Status: Not connected"
+                                     : transitions[i] == NETWORK_ETH_WAIT_IP ? "Status: Link up, waiting for IP"
+                                                                             : "Status: Connected"));
+        }
+        sim_popup_contract_check();
+    }
+    close_current();
+    sim_network_set_link(NETWORK_WIFI_STA);
+    ui_pages_set_topbar_status(NETWORK_WIFI_STA, true, true);
+    lv_obj_send_event(lv_obj_get_parent(icon), LV_EVENT_CLICKED, NULL);
+    ui_conn_popup_process_network();
+    CHECK(find_text(lv_layer_top(), "Wi-Fi"));
+    close_current();
+    ui_conn_popup_show_network();
+    close_current();
+    ui_conn_popup_process_network();
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
+    ui_conn_popup_show_network();
+    ui_conn_popup_show_ha();
+    ui_conn_popup_process_network();
+    CHECK(find_text(lv_layer_top(), "Home Assistant") && !find_text(lv_layer_top(), "Wi-Fi"));
+    close_current();
+    CHECK(ui_i18n_init(saved_language) == ESP_OK);
+}
+
 static void reconnect_dialogs(void (*advance)(uint32_t))
 {
     const bool online = ha_client_is_connected();
@@ -242,12 +309,13 @@ void sim_popup_contract_regression(void (*advance)(uint32_t))
     }
     ui_fonts_set_user_step(original_step);
     CHECK(theme_palette_activate_by_id(original_theme) == ESP_OK); ui_style_set(original);
-    void (*connections[])(void) = {ui_conn_popup_show_wifi, ui_conn_popup_show_ha, ui_conn_popup_show_mqtt};
+    void (*connections[])(void) = {ui_conn_popup_show_network, ui_conn_popup_show_ha, ui_conn_popup_show_mqtt};
     for (size_t i = 0; i < 3; i++) {
         connections[i](); sim_popup_contract_check();
         close_current();
     }
     additional_dialogs();
+    network_dialog(advance);
     reconnect_dialogs(advance);
     ui_fonts_set_user_step(original_step);
     CHECK(theme_palette_activate_by_id(original_theme) == ESP_OK); ui_style_set(original);

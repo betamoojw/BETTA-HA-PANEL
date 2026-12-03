@@ -129,10 +129,8 @@ static int64_t s_now_ms = 30000;
 static lv_obj_t *s_refresh_label;
 static unsigned s_refreshes, s_frames;
 
-static bool net_mgr_is_connected(void) { return true; }
-static bool net_mgr_uses_ethernet(void) { return false; }
+network_link_t network_display_link(void) { return NETWORK_WIFI_STA; }
 static bool mqtt_mgr_is_connected(void) { return false; }
-static bool wifi_mgr_is_setup_ap_active(void) { return false; }
 static int64_t esp_timer_get_time(void) { return s_now_ms * 1000; }
 const char *ui_i18n_get(const char *key, const char *fallback) { (void)key; return fallback; }
 
@@ -147,9 +145,9 @@ static void ui_runtime_check_alerts(const char *entity_id) { assert(entity_id ==
 void ui_alert_center_refresh(uint64_t now_ms) { assert(now_ms == (uint64_t)s_now_ms); }
 void ui_pages_set_topbar_datetime(const struct tm *info) { assert(info != NULL); }
 
-void ui_pages_set_topbar_status(bool wifi, bool setup_ap, bool connected, bool synced)
+void ui_pages_set_topbar_status(network_link_t link, bool connected, bool synced)
 {
-    assert(wifi && !setup_ap);
+    assert(link == NETWORK_WIFI_STA);
     s_topbar_connected = connected;
     s_topbar_synced = synced;
 }

@@ -27,6 +27,10 @@ Connect RJ45 to a network with DHCP. The panel prefers Ethernet after link and I
 A configured Wi-Fi station supplies the fallback route. Settings → Network reports the active
 interface. Without an upstream connection the setup AP and editor remain available.
 Connecting the cable after startup can bring up the dashboard without cycling relay outputs.
+The [top-bar network icon](../top-bar.md#connection-details) follows the usable route.
+Ethernet takes priority once it has an IPv4 address. Until then, a connected Wi-Fi station
+keeps its icon and address. With neither route, the card shows the setup AP when active
+or the IP101 cable and lease status. Link loss clears the old route's address from the card.
 
 ## Relays and RS485
 

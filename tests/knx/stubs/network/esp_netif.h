@@ -17,6 +17,9 @@ typedef enum { ESP_NETIF_DNS_MAIN, ESP_NETIF_DNS_BACKUP } esp_netif_dns_type_t;
 #define IP2STR(ip) ((const uint8_t *)&(ip)->addr)[0], ((const uint8_t *)&(ip)->addr)[1], \
                   ((const uint8_t *)&(ip)->addr)[2], ((const uint8_t *)&(ip)->addr)[3]
 esp_netif_t *esp_netif_get_handle_from_ifkey(const char *key);
+esp_netif_t *esp_netif_get_default_netif(void);
+esp_err_t esp_netif_set_default_netif(esp_netif_t *netif);
+#define ESP_ERROR_CHECK_WITHOUT_ABORT(call) ((void)(call))
 esp_err_t esp_netif_get_ip_info(esp_netif_t *netif, esp_netif_ip_info_t *ip);
 esp_err_t esp_netif_get_dns_info(esp_netif_t *netif, esp_netif_dns_type_t type, esp_netif_dns_info_t *dns);
 esp_err_t esp_netif_get_mac(esp_netif_t *netif, uint8_t mac[]);

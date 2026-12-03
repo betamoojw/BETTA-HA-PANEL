@@ -38,7 +38,6 @@
 #include "ha/ha_quote.h"
 #include "layout/layout_store.h"
 #include "net/wifi_mgr.h"
-#include "net/net_mgr.h"
 #include "util/coredump_archive.h"
 #include "ui/ui_alert_center.h"
 #include "ui/alert_policy.h"
@@ -55,6 +54,7 @@
 #include "ui/ui_notification_popup.h"
 #include "ui/ui_history_popup.h"
 #include "ui/ui_pages.h"
+#include "ui/ui_conn_popup.h"
 #include "ui/ui_display_protection.h"
 #include "settings/screen_settings_service.h"
 #include "ui/ui_widget_factory.h"
@@ -235,8 +235,7 @@ typedef struct
     int day;
     int month;
     int year;
-    bool wifi_connected;
-    bool wifi_setup_ap_active;
+    network_link_t network_link;
     bool ha_connected;
     bool ha_initial_sync_done;
 } ui_topbar_cache_t;
@@ -745,10 +744,11 @@ static void ui_runtime_refresh_topbar(void)
     bool ha_connected = s_topbar_cache.ha_connected;
     bool ha_initial_sync_done = s_topbar_cache.ha_initial_sync_done;
     bool ha_status_available = ha_client_try_ui_status(&ha_connected, &ha_initial_sync_done);
-    bool wifi_connected = net_mgr_is_connected();
+    network_link_t link = network_display_link();
+    bool upstream_ready = link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA;
     uint64_t now_ms = esp_timer_get_time() / 1000;
     unsigned connection_alerts =
-        alert_policy_connections(now_ms, s_alert_wifi_expected, wifi_connected, s_alert_ha_expected, ha_status_available, ha_connected,
+        alert_policy_connections(now_ms, s_alert_wifi_expected, upstream_ready, s_alert_ha_expected, ha_status_available, ha_connected,
                                  s_alert_mqtt_expected, mqtt_mgr_is_connected());
     if (connection_alerts & ALERT_CONNECTION_WIFI_DOWN)
     {
@@ -792,15 +792,10 @@ static void ui_runtime_refresh_topbar(void)
     struct tm info = {0};
     localtime_r(&now, &info);
 
-    bool wifi_setup_ap_active = wifi_mgr_is_setup_ap_active();
-
     bool datetime_changed = !s_topbar_cache.valid || info.tm_min != s_topbar_cache.minute || info.tm_hour != s_topbar_cache.hour ||
                             info.tm_mday != s_topbar_cache.day || info.tm_mon != s_topbar_cache.month ||
                             info.tm_year != s_topbar_cache.year;
-    static bool last_ethernet;
-    bool ethernet = net_mgr_uses_ethernet();
-    bool status_changed = ethernet != last_ethernet || !s_topbar_cache.valid || wifi_connected != s_topbar_cache.wifi_connected ||
-                          wifi_setup_ap_active != s_topbar_cache.wifi_setup_ap_active || ha_connected != s_topbar_cache.ha_connected ||
+    bool status_changed = !s_topbar_cache.valid || link != s_topbar_cache.network_link || ha_connected != s_topbar_cache.ha_connected ||
                           ha_initial_sync_done != s_topbar_cache.ha_initial_sync_done;
 
     if (datetime_changed)
@@ -809,18 +804,16 @@ static void ui_runtime_refresh_topbar(void)
     }
     if (status_changed)
     {
-        ui_pages_set_topbar_status(wifi_connected, wifi_setup_ap_active, ha_connected, ha_initial_sync_done);
+        ui_pages_set_topbar_status(link, ha_connected, ha_initial_sync_done);
     }
 
-    last_ethernet = ethernet;
     s_topbar_cache.valid = true;
     s_topbar_cache.minute = info.tm_min;
     s_topbar_cache.hour = info.tm_hour;
     s_topbar_cache.day = info.tm_mday;
     s_topbar_cache.month = info.tm_mon;
     s_topbar_cache.year = info.tm_year;
-    s_topbar_cache.wifi_connected = wifi_connected;
-    s_topbar_cache.wifi_setup_ap_active = wifi_setup_ap_active;
+    s_topbar_cache.network_link = link;
     s_topbar_cache.ha_connected = ha_connected;
     s_topbar_cache.ha_initial_sync_done = ha_initial_sync_done;
 }
@@ -2251,6 +2244,8 @@ static void ui_runtime_task(void *arg)
     {
         ui_watchdog_beat_runtime();
         screen_settings_process(); /* Flash writes must run outside the LVGL lock. */
+        ui_conn_popup_process_network();
+        ui_pages_process_wifi_signal();
         app_event_t event = {0};
         while (app_events_receive(&event, 0))
         {

@@ -149,7 +149,7 @@ int sim_license_warning_regression(void)
         ui_fonts_set_user_step(step);
         g_sim_mqtt = true; ui_pages_init();
         ui_pages_set_alert_warning(true);
-        ui_pages_set_topbar_status(true, true, true, true);
+        ui_pages_set_topbar_status(NETWORK_WIFI_AP, true, true);
         lv_obj_t *gear = find(screen, APP_SYMBOL_SETTINGS); assert(gear);
         lv_obj_t *control = lv_obj_get_parent(gear);
         bar = lv_obj_get_parent(control);

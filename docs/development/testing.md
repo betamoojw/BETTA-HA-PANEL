@@ -41,7 +41,7 @@ Device tests remain deliberate, separately authorized actions; they are not trig
 
 Native dialogs share `ui_popup_card_create()` and semantic label roles. The controls suite checks the base in
 all six built-in themes and four styles at Standard/Largest text, including an unstyled legacy label and the
-real close-button event. It also opens connectivity, Room, weather-report/day and Energy-detail dialogs.
+real close-button event. It opens connectivity, Room, weather-report/day and Energy-detail dialogs. The network case taps the real chip and checks title, rows and stale-address removal during Ethernet, station, setup AP and link-loss transitions.
 
 The existing control, wallbox, printer, history, energy, notification and price suites audit their opened cards
 through `sim_popup_contract_check()`. Solar popup cases cover content, theme colours, missing values, repeated

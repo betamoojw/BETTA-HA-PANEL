@@ -136,10 +136,13 @@ def render_panels(wide, compact, devices, output, appearance_only=False, setup_o
     mqtt_topbar["frame"]["mqtt"] = True
     topbars += [("paneljc", mqtt_topbar, "topbar", "glow", "topbar-10-inch-mqtt")]
     popups = []
-    for kind in ("wifi", "ha", "mqtt"):
+    for kind in ("wifi", "ethernet", "ha", "mqtt"):
         popup = copy.deepcopy(mqtt_topbar)
         popup["open_popup"] = kind
-        popups.append(("paneljc", popup, "topbar", "glow", f"popup-{kind}"))
+        if kind == "ethernet":
+            popup["frame"]["network"] = "ethernet"
+        variant = "panel4" if kind in ("wifi", "ethernet") else "paneljc"
+        popups.append((variant, popup, "topbar", "glow", f"popup-{kind}"))
     report_fixture = copy.deepcopy(wide)
     forecast = next(widget for widget in report_fixture["pages"][0]["widgets"] if widget["type"] == "weather_tile" and widget.get("weather_view") == "days")
     forecast.update(id="weather_report", rect={"x": 16, "y": 16, "w": 680, "h": 520})
@@ -210,7 +213,7 @@ def render_panels(wide, compact, devices, output, appearance_only=False, setup_o
                     image = image.crop((0, 0, image.width, TOP_BAR_H))
                 elif name.startswith("popup-"):
                     # The popup is centred; its height follows the rows (Home Assistant also lists the firmware).
-                    if name == "popup-ha":
+                    if name in ("popup-ha", "popup-wifi", "popup-ethernet"):
                         card = next(row for line in dump.read_text().splitlines()
                                     if (row := json.loads(line)).get("widget") == "popup"
                                     and row.get("depth") == 2 and row.get("kind") == "obj")

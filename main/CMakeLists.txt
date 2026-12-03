@@ -326,6 +326,7 @@ idf_component_register(
         "net/wifi_mgr.c"
         "net/eth_mgr.c"
         "net/net_mgr.c"
+        "net/network_info.c"
         "net/wifi_diag_store.c"
         "net/c6_memory.c"
         "net/c6_memory_state.c"

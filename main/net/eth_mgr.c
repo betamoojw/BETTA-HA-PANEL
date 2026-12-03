@@ -13,9 +13,7 @@
 #include "sdkconfig.h"
 
 #if CONFIG_APP_ETHERNET_IP101
-#  if CONFIG_APP_PANEL_86_ETH_2RO
-#    include "net/net_mgr.h"
-#  endif
+#  include "net/net_mgr.h"
 #  include "esp_eth.h"
 #  include "esp_eth_mac_esp.h"
 #  include "esp_eth_netif_glue.h"
@@ -73,9 +71,7 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     {
         return;
     }
-#  if CONFIG_APP_PANEL_86_ETH_2RO
     net_mgr_sync_default_route();
-#  endif
 }
 
 esp_err_t eth_mgr_init(void)
@@ -261,3 +257,20 @@ esp_err_t eth_mgr_last_error(void)
     return ESP_ERR_NOT_SUPPORTED;
 }
 #endif
+
+void eth_mgr_link_mode(int *speed_mbps, bool *full_duplex)
+{
+    *speed_mbps = 0;
+    *full_duplex = false;
+#if CONFIG_APP_ETHERNET_IP101
+    eth_speed_t speed;
+    eth_duplex_t duplex;
+    if (eth_mgr_link_up() && esp_eth_ioctl(s_driver, ETH_CMD_G_SPEED, &speed) == ESP_OK &&
+        esp_eth_ioctl(s_driver, ETH_CMD_G_DUPLEX_MODE, &duplex) == ESP_OK && eth_mgr_link_up() &&
+        (speed == ETH_SPEED_100M || speed == ETH_SPEED_10M) && (duplex == ETH_DUPLEX_FULL || duplex == ETH_DUPLEX_HALF))
+    {
+        *speed_mbps = speed == ETH_SPEED_100M ? 100 : 10;
+        *full_duplex = duplex == ETH_DUPLEX_FULL;
+    }
+#endif
+}

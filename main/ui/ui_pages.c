@@ -19,6 +19,7 @@
 #include "ui/ui_alert_center.h"
 
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -31,7 +32,7 @@
 #include "net/mqtt_mgr.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
-#include "net/net_mgr.h"
+#include "drivers/display_init.h"
 #include "settings/runtime_settings.h"
 #include "ui/fonts/app_symbols.h"
 #include "ui/theme/ui_typography.h"
@@ -417,8 +418,8 @@ static void ui_pages_wifi_chip_event_cb(lv_event_t *event)
     {
         return;
     }
-    ESP_LOGI("ui_pages", "top bar chip tapped: wifi");
-    ui_conn_popup_show_wifi();
+    ESP_LOGI("ui_pages", "top bar chip tapped: network");
+    ui_conn_popup_show_network();
 }
 
 static void ui_pages_ha_chip_event_cb(lv_event_t *event)
@@ -1303,7 +1304,7 @@ void ui_pages_init(void)
     struct tm info = {0};
     localtime_r(&now, &info);
     ui_pages_set_topbar_datetime(&info);
-    ui_pages_set_topbar_status(false, false, false, false);
+    ui_pages_set_topbar_status(network_display_link(), false, false);
     ui_pages_apply_tab_style(0);
 }
 
@@ -1482,12 +1483,12 @@ uint16_t ui_pages_count(void)
     return s_page_count;
 }
 
-/* The Wi-Fi symbol shows the signal in three steps while connected, polled every 30 s without
- * blocking (wifi_mgr_try_get_sta_rssi(); a busy Wi-Fi API just skips a round). */
+/* The LVGL timer requests a radio sample. ESP-Hosted RPC runs outside the display lock. */
 #define TOPBAR_WIFI_SIGNAL_POLL_MS 30000
 static lv_timer_t *s_wifi_signal_timer = NULL;
 static int s_wifi_signal_level = WIFI_SIGNAL_UNKNOWN;
 static bool s_wifi_show_signal = false;
+static atomic_bool s_wifi_signal_requested;
 
 static const char *ui_pages_wifi_signal_symbol(int level)
 {
@@ -1505,24 +1506,33 @@ static const char *ui_pages_wifi_signal_symbol(int level)
 static void ui_pages_wifi_signal_timer_cb(lv_timer_t *timer)
 {
     (void) timer;
-    if (!s_wifi_show_signal || s_wifi_icon == NULL)
+    if (s_wifi_show_signal && s_wifi_icon)
+    {
+        atomic_store(&s_wifi_signal_requested, true);
+    }
+}
+
+void ui_pages_process_wifi_signal(void)
+{
+    if (!atomic_exchange(&s_wifi_signal_requested, false))
     {
         return;
     }
     int8_t rssi = 0;
-    if (wifi_mgr_try_get_sta_rssi(&rssi) != ESP_OK)
+    if (wifi_mgr_try_get_sta_rssi(&rssi) != ESP_OK || !display_lock(20))
     {
         return;
     }
     const int level = wifi_signal_level(rssi, s_wifi_signal_level);
-    if (level != s_wifi_signal_level)
+    if (s_wifi_show_signal && s_wifi_icon && level != s_wifi_signal_level && network_display_link() == NETWORK_WIFI_STA)
     {
         s_wifi_signal_level = level;
         lv_label_set_text(s_wifi_icon, ui_pages_wifi_signal_symbol(level));
     }
+    display_unlock();
 }
 
-void ui_pages_set_topbar_status(bool wifi_connected, bool wifi_setup_ap_active, bool api_connected, bool api_initial_sync_done)
+void ui_pages_set_topbar_status(network_link_t link, bool api_connected, bool api_initial_sync_done)
 {
     ui_conn_popup_set_api_status(api_connected, api_initial_sync_done);
     lv_color_t on = lv_color_hex(APP_UI_COLOR_TOPBAR_STATUS_ON);
@@ -1533,17 +1543,17 @@ void ui_pages_set_topbar_status(bool wifi_connected, bool wifi_setup_ap_active, 
         char wifi_text[32] = {0};
         snprintf(wifi_text, sizeof(wifi_text), "%s", APP_SYMBOL_WIFI_OFF);
         lv_color_t wifi_color = off;
-        if (net_mgr_uses_ethernet())
+        if (network_link_is_ethernet(link))
         {
-            snprintf(wifi_text, sizeof(wifi_text), "ETH");
-            wifi_color = ui_pages_status_glyph_color(true);
+            snprintf(wifi_text, sizeof(wifi_text), "%s", APP_SYMBOL_ETHERNET);
+            wifi_color = ui_pages_status_glyph_color(link == NETWORK_ETH_READY);
         }
-        else if (wifi_setup_ap_active)
+        else if (link == NETWORK_WIFI_AP)
         {
             snprintf(wifi_text, sizeof(wifi_text), "%s %s", ui_i18n_get("topbar.ap", "AP"), APP_SYMBOL_WIFI);
             wifi_color = on;
         }
-        else if (wifi_connected)
+        else if (link == NETWORK_WIFI_STA)
         {
             /* Same blue as the Home Assistant/MQTT glyphs once actually joined to a network,
              * not just the neutral "on" gray -- matches ui_pages_status_glyph_color() below. */
@@ -1554,7 +1564,7 @@ void ui_pages_set_topbar_status(bool wifi_connected, bool wifi_setup_ap_active, 
             snprintf(wifi_text, sizeof(wifi_text), "%s", ui_pages_wifi_signal_symbol(s_wifi_signal_level));
             wifi_color = ui_pages_status_glyph_color(true);
         }
-        const bool show_signal = wifi_connected && !wifi_setup_ap_active && !net_mgr_uses_ethernet();
+        const bool show_signal = link == NETWORK_WIFI_STA;
         if (show_signal && !s_wifi_show_signal)
         {
             if (s_wifi_signal_timer == NULL)
@@ -1567,10 +1577,9 @@ void ui_pages_set_topbar_status(bool wifi_connected, bool wifi_setup_ap_active, 
             }
         }
         s_wifi_show_signal = show_signal;
-        lv_obj_set_style_text_font(s_wifi_icon, net_mgr_uses_ethernet() ? TOPBAR_DATE_FONT : TOPBAR_ICON_FONT, LV_PART_MAIN);
         lv_label_set_text(s_wifi_icon, wifi_text);
         lv_obj_set_style_text_color(s_wifi_icon, wifi_color, LV_PART_MAIN);
-        const lv_coord_t wifi_w = (wifi_setup_ap_active || net_mgr_uses_ethernet()) ? TOPBAR_WIFI_AP_CHIP_W : TOPBAR_STATUS_CHIP_W;
+        const lv_coord_t wifi_w = (link == NETWORK_WIFI_AP) ? TOPBAR_WIFI_AP_CHIP_W : TOPBAR_STATUS_CHIP_W;
         if (s_wifi_chip_w != wifi_w)
         {
             s_wifi_chip_w = wifi_w;

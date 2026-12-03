@@ -29,7 +29,7 @@
 #include "net/setup_passphrase.h"
 #include "net/wifi_diag_store.h"
 #include "net/c6_memory.h"
-#if CONFIG_APP_PANEL_86_ETH_2RO
+#if CONFIG_APP_ETHERNET_IP101
 #  include "net/net_mgr.h"
 #endif
 
@@ -717,7 +717,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         s_diag_reconnect_attempts = 0;
         fail_notified = false;
         s_wifi_connected = true;
-#if CONFIG_APP_PANEL_86_ETH_2RO
+#if CONFIG_APP_ETHERNET_IP101
         net_mgr_sync_default_route();
 #endif
         c6_memory_allow(!s_c6_update_deferred);
@@ -2038,23 +2038,43 @@ esp_err_t wifi_mgr_get_ap_ip(char *out, size_t out_len)
 #endif
 }
 
-esp_err_t wifi_mgr_get_sta_ap_info(wifi_mgr_sta_ap_info_t *out_info)
+static esp_err_t wifi_mgr_read_sta_info(wifi_mgr_sta_ap_info_t *out_info, char *phy, size_t size)
 {
 #if !SOC_WIFI_SUPPORTED && !CONFIG_ESP_HOSTED
     (void) out_info;
+    (void) phy;
+    (void) size;
     return ESP_ERR_NOT_SUPPORTED;
 #else
     if (out_info == NULL)
     {
         return ESP_ERR_INVALID_ARG;
     }
-    if (s_wifi_api_mutex == NULL || xSemaphoreTake(s_wifi_api_mutex, pdMS_TO_TICKS(2000)) != pdTRUE)
+    if (s_wifi_api_mutex == NULL || xSemaphoreTake(s_wifi_api_mutex, phy ? 0 : pdMS_TO_TICKS(2000)) != pdTRUE)
     {
         return ESP_ERR_TIMEOUT;
     }
 
     wifi_ap_record_t ap_info = {0};
     esp_err_t err = esp_wifi_sta_get_ap_info(&ap_info);
+    wifi_phy_mode_t mode;
+    if (err == ESP_OK && phy && esp_wifi_sta_get_negotiated_phymode(&mode) == ESP_OK)
+    {
+        static const char *const modes[] = {
+            [WIFI_PHY_MODE_LR] = "LR",
+            [WIFI_PHY_MODE_11B] = "802.11b",
+            [WIFI_PHY_MODE_11G] = "802.11g",
+            [WIFI_PHY_MODE_11A] = "802.11a",
+            [WIFI_PHY_MODE_HT20] = "802.11n (HT20)",
+            [WIFI_PHY_MODE_HT40] = "802.11n (HT40)",
+            [WIFI_PHY_MODE_HE20] = "802.11ax (HE20)",
+            [WIFI_PHY_MODE_VHT20] = "802.11ac (VHT20)",
+        };
+        if ((unsigned) mode < sizeof(modes) / sizeof(modes[0]) && modes[mode])
+        {
+            snprintf(phy, size, "%s", modes[mode]);
+        }
+    }
     xSemaphoreGive(s_wifi_api_mutex);
     if (err != ESP_OK)
     {
@@ -2068,6 +2088,47 @@ esp_err_t wifi_mgr_get_sta_ap_info(wifi_mgr_sta_ap_info_t *out_info)
     out_info->channel = ap_info.primary;
     memcpy(out_info->bssid, ap_info.bssid, sizeof(out_info->bssid));
     return ESP_OK;
+#endif
+}
+
+esp_err_t wifi_mgr_get_sta_ap_info(wifi_mgr_sta_ap_info_t *out_info)
+{
+    return wifi_mgr_read_sta_info(out_info, NULL, 0);
+}
+
+esp_err_t wifi_mgr_get_sta_link(wifi_mgr_sta_ap_info_t *out_info, char *phy, size_t size)
+{
+    if (!phy || !size)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+    phy[0] = '\0';
+    return wifi_mgr_read_sta_info(out_info, phy, size);
+}
+
+void wifi_mgr_get_setup_link(uint8_t *channel, char *phy, size_t size)
+{
+    *channel = 0;
+    phy[0] = '\0';
+#if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
+    if (wifi_mgr_api_lock(0))
+    {
+        wifi_second_chan_t secondary;
+        uint8_t primary, protocols;
+        if (esp_wifi_get_channel(&primary, &secondary) == ESP_OK)
+        {
+            *channel = primary;
+        }
+        if (esp_wifi_get_protocol(WIFI_IF_AP, &protocols) == ESP_OK && protocols)
+        {
+            snprintf(phy, size, "802.11%s%s%s%s%s", (protocols & WIFI_PROTOCOL_11B) ? " b" : "",
+                     (protocols & WIFI_PROTOCOL_11G) ? " g" : "", (protocols & WIFI_PROTOCOL_11N) ? " n" : "",
+                     (protocols & WIFI_PROTOCOL_11AX) ? " ax" : "", (protocols & WIFI_PROTOCOL_LR) ? " LR" : "");
+        }
+        wifi_mgr_api_unlock();
+    }
+#else
+    (void) size;
 #endif
 }
 

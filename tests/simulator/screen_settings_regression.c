@@ -11,6 +11,7 @@
 #include "ui/ui_screen_settings.h"
 #include "ui/ui_display_protection.h"
 #include "ui/ui_pages.h"
+#include "host_adapters.h"
 #include "ui/ui_transition.h"
 #include "ui/fonts/app_symbols.h"
 #include "ui/ui_i18n.h"
@@ -190,10 +191,10 @@ static void check_bounds(lv_obj_t *object, lv_obj_t *viewport)
 int sim_screen_settings_regression(void)
 {
     extern bool g_sim_mqtt;
-    for (int state = 0; state < 8; state++) {
+    for (int state = 0; state < 16; state++) {
         g_sim_mqtt = (state & 1) != 0;
         ui_pages_init();
-        ui_pages_set_topbar_status(true, (state & 2) != 0, true, true);
+        ui_pages_set_topbar_status((state & 8) ? NETWORK_ETH_READY : (state & 2) ? NETWORK_WIFI_AP : NETWORK_WIFI_STA, true, true);
         ui_pages_set_alert_warning((state & 4) != 0);
         lv_obj_update_layout(lv_screen_active());
         lv_obj_t *gear = find_text(lv_screen_active(), APP_SYMBOL_SETTINGS);
@@ -227,6 +228,7 @@ int sim_screen_settings_regression(void)
     }
     g_sim_mqtt = false;
     check_system_settings();
+    sim_network_set_link(NETWORK_WIFI_DOWN);
     const char *languages[] = {"en", "de", "es", "fr", "pl", "zh-cn", "zh-tw"};
     for (unsigned lang = 0; lang < sizeof(languages) / sizeof(languages[0]); lang++) {
         CHECK(ui_i18n_init(languages[lang]) == ESP_OK);

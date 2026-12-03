@@ -1529,7 +1529,10 @@ int main(int argc, char **argv)
     }
     const char *popup = json_string(root, "open_popup");
     if (strcmp(popup, "alerts") == 0) ui_alert_center_open();
-    else if (strcmp(popup, "wifi") == 0) ui_conn_popup_show_wifi();
+    else if (strcmp(popup, "wifi") == 0 || strcmp(popup, "ethernet") == 0) {
+        ui_conn_popup_show_network();
+        ui_conn_popup_process_network();
+    }
     else if (strcmp(popup, "ha") == 0) ui_conn_popup_show_ha();
     else if (strcmp(popup, "mqtt") == 0) ui_conn_popup_show_mqtt();
     else if (strcmp(popup, "boot") == 0) {
@@ -1596,6 +1599,8 @@ int main(int argc, char **argv)
     int64_t deadline_us = exit_after_ms > 0 ? esp_timer_get_time() + (int64_t)exit_after_ms * 1000 : INT64_MAX;
     while (esp_timer_get_time() < deadline_us) { /* virtual time on the fixed clock: lv_delay_ms() advances it */
         lv_timer_handler();
+        ui_pages_process_wifi_signal();
+        ui_conn_popup_process_network();
         lv_delay_ms(5);
     }
     if (screenshot_path != NULL && !save_screenshot(display, screenshot_path)) {

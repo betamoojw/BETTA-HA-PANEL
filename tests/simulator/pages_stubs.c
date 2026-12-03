@@ -9,6 +9,7 @@
 
 #include "esp_app_desc.h"
 #include "net/mqtt_mgr.h"
+#include "host_adapters.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
 #include "settings/runtime_settings.h"
@@ -27,10 +28,82 @@ bool mqtt_mgr_is_connected(void) { return g_sim_mqtt; }
 const char *mqtt_mgr_device_id(void) { return g_sim_mqtt ? "betta-panel-3f2a" : ""; }
 bool update_check_available_version(char *out, size_t out_len) { if (out_len > 0) out[0] = '\0'; return false; }
 
-bool wifi_mgr_is_connected(void) { return true; }
-bool wifi_mgr_is_setup_ap_active(void) { return false; }
-const char *wifi_mgr_get_setup_ap_ssid(void) { return ""; }
-const char *wifi_mgr_get_setup_ap_password(void) { return ""; }
+static network_link_t s_link = NETWORK_WIFI_STA;
+
+void sim_network_set_link(network_link_t link)
+{
+    s_link = link;
+}
+
+network_link_t network_display_link(void)
+{
+    return s_link;
+}
+
+bool wifi_mgr_is_connected(void)
+{
+    return s_link == NETWORK_WIFI_STA;
+}
+
+bool wifi_mgr_is_setup_ap_active(void)
+{
+    return s_link == NETWORK_WIFI_AP;
+}
+
+const char *wifi_mgr_get_setup_ap_ssid(void)
+{
+    return wifi_mgr_is_setup_ap_active() ? "Demo setup" : "";
+}
+
+const char *wifi_mgr_get_setup_ap_password(void)
+{
+    return wifi_mgr_is_setup_ap_active() ? "demo-only" : "";
+}
+
+void network_info_read(network_info_t *out)
+{
+    *out = (network_info_t) {.link = s_link};
+    if (network_link_is_ethernet(s_link))
+    {
+        strcpy(out->mac, "02:00:00:00:00:02");
+        strcpy(out->phy, "IP101 (RMII)");
+        if (s_link != NETWORK_ETH_DOWN)
+        {
+            out->speed_mbps = 100;
+            out->full_duplex = true;
+        }
+        if (s_link == NETWORK_ETH_READY)
+        {
+            strcpy(out->ip, "198.51.100.20");
+            strcpy(out->gateway, "198.51.100.1");
+        }
+    }
+    else if (s_link == NETWORK_WIFI_STA)
+    {
+        strcpy(out->ip, "192.0.2.10");
+        strcpy(out->gateway, "192.0.2.1");
+        strcpy(out->mac, "02:00:00:00:00:01");
+        strcpy(out->ssid, "Demo home");
+        strcpy(out->bssid, "02:00:00:00:00:09");
+        strcpy(out->phy, "802.11n (HT20)");
+        out->channel = 6;
+        out->rssi = -68;
+        out->have_signal = true;
+    }
+    else if (s_link == NETWORK_WIFI_AP)
+    {
+        strcpy(out->ip, "192.168.4.1");
+        strcpy(out->gateway, "192.168.4.1");
+        strcpy(out->mac, "02:00:00:00:00:03");
+        strcpy(out->ssid, "Demo setup");
+        strcpy(out->phy, "802.11 b g n");
+        out->channel = 1;
+    }
+    if (out->ip[0])
+    {
+        strcpy(out->netmask, "255.255.255.0");
+    }
+}
 esp_err_t wifi_mgr_get_sta_ip(char *out, size_t out_len) { snprintf(out, out_len, "192.0.2.10"); return ESP_OK; }
 esp_err_t wifi_mgr_get_ap_ip(char *out, size_t out_len) { snprintf(out, out_len, "192.168.4.1"); return ESP_OK; }
 esp_err_t wifi_mgr_get_sta_ap_info(wifi_mgr_sta_ap_info_t *out)

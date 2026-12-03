@@ -167,16 +167,16 @@ acceptance must still exercise language switching and translation export.
 ## Panel10 Chinese font compression
 
 Panel10 embeds the Chinese TrueType subset for the panel catalogs as a zlib
-stream. The subset covering the KNX operating preset labels contains 979
-codepoints. Its 286,900 bytes compress to 188,752 bytes with Zopfli, saving
-98,148 bytes before decoder code and alignment. Other boards and the simulator use the
+stream. The subset covering the KNX operating presets and network diagnostics contains 988
+codepoints. Its 289,344 bytes compress to 190,250 bytes with Zopfli, saving
+99,094 bytes before decoder code and alignment. Other boards and the simulator use the
 original font array. Source attribution and the SIL OFL license are in
 `main/ui/fonts/`.
 
 The first text-font setup requests its CJK fallback, even with English selected,
-and expands one 286,900-byte PSRAM buffer shared by every size for the boot
+and expands one 289,344-byte PSRAM buffer shared by every size for the boot
 lifetime. With Panel10's read-only-data-in-PSRAM profile the compressed copy
-also occupies PSRAM. The CJK face alone adds an estimated 188,752 bytes plus
+also occupies PSRAM. The CJK face alone adds an estimated 190,250 bytes plus
 alignment, with temporary zlib work memory during decoding.
 
 The decoder requires a complete zlib stream, exact expanded length, no trailing

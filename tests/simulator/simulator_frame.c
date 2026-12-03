@@ -2,6 +2,7 @@
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
 #include "simulator_frame.h"
+#include "host_adapters.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,7 @@ extern bool g_sim_mqtt;
 void simulator_frame_apply(const cJSON *frame)
 {
     g_sim_mqtt = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(frame, "mqtt"));
+    sim_network_set_link(strcmp(field(frame, "network"), "ethernet") == 0 ? NETWORK_ETH_READY : NETWORK_WIFI_STA);
     const cJSON *left_items = cJSON_GetObjectItemCaseSensitive(frame, "left_items");
     if (cJSON_IsArray(left_items)) {
         const cJSON *first = cJSON_GetArrayItem(left_items, 0);
@@ -45,7 +47,7 @@ void simulator_frame_apply(const cJSON *frame)
         tm_now.tm_min = minute;
     }
     ui_pages_set_topbar_datetime(&tm_now);
-    ui_pages_set_topbar_status(true, false, true, true);
+    ui_pages_set_topbar_status(network_display_link(), true, true);
     ui_pages_set_alert_warning(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(frame, "crash_warning")));
 
     const char *weather = field(frame, "weather_temperature");

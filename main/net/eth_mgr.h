@@ -22,6 +22,8 @@ esp_err_t eth_mgr_wait_for_ip(uint32_t timeout_ms);
 bool eth_mgr_is_active(void);
 /** @return True when the physical link is up, independently of DHCP. */
 bool eth_mgr_link_up(void);
+/** @brief Copy the negotiated IP101 speed and duplex. Zero speed means unavailable. */
+void eth_mgr_link_mode(int *speed_mbps, bool *full_duplex);
 /** @return True only when the link and interface are up and the lease is usable. */
 bool eth_mgr_has_ip(void);
 /** @return Last initialization result, not a live link status. */

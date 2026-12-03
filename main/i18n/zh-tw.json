@@ -1,7 +1,13 @@
 {
   "lvgl": {
     "knx": {
-      "preset": {"Auto":"自動","Comfort":"舒適","Standby":"待機","Economy":"節能","Building Protection":"建築保護"}
+      "preset": {
+        "Auto": "自動",
+        "Comfort": "舒適",
+        "Standby": "待機",
+        "Economy": "節能",
+        "Building Protection": "建築保護"
+      }
     },
     "common": {
       "on": "開",
@@ -978,7 +984,14 @@
     },
     "network": {
       "ethernet": "乙太網",
-      "interface": "網路連線"
+      "interface": "網路連線",
+      "netmask": "子網路遮罩",
+      "gateway": "閘道",
+      "link": "連線",
+      "channel": "頻道",
+      "full_duplex": "全雙工",
+      "half_duplex": "半雙工",
+      "wait_ip": "已連線，等待 IP"
     },
     "license_lcd": {
       "missing": "未授權",

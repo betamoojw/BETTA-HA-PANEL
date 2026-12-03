@@ -115,6 +115,10 @@ bool wifi_mgr_get_c6_version(char *out, size_t out_len);
 esp_err_t wifi_mgr_get_ap_ip(char *out, size_t out_len);
 /** @brief Copy association metadata using the serialized Wi-Fi API; may wait for its mutex. */
 esp_err_t wifi_mgr_get_sta_ap_info(wifi_mgr_sta_ap_info_t *out_info);
+/** @brief Sample association and negotiated station PHY without waiting for a busy radio mutex. */
+esp_err_t wifi_mgr_get_sta_link(wifi_mgr_sta_ap_info_t *out_info, char *phy, size_t size);
+/** @brief Sample the setup AP's current channel and enabled protocols. Requires a background caller. */
+void wifi_mgr_get_setup_link(uint8_t *channel, char *phy, size_t size);
 /** @brief Try to read RSSI without waiting for the Wi-Fi API mutex.
  * @retval ESP_ERR_TIMEOUT The Wi-Fi API could not be acquired; leave the reading unchanged.
  */

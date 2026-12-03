@@ -1,7 +1,13 @@
 {
   "lvgl": {
     "knx": {
-      "preset": {"Auto":"Automatyczny","Comfort":"Komfort","Standby":"Czuwanie","Economy":"Oszczędny","Building Protection":"Ochrona budynku"}
+      "preset": {
+        "Auto": "Automatyczny",
+        "Comfort": "Komfort",
+        "Standby": "Czuwanie",
+        "Economy": "Oszczędny",
+        "Building Protection": "Ochrona budynku"
+      }
     },
     "common": {
       "on": "WŁ.",
@@ -978,7 +984,14 @@
     },
     "network": {
       "ethernet": "Ethernet",
-      "interface": "Połączenie"
+      "interface": "Połączenie",
+      "netmask": "Maska sieci",
+      "gateway": "Brama",
+      "link": "Łącze",
+      "channel": "Kanał",
+      "full_duplex": "Pełny dupleks",
+      "half_duplex": "Półdupleks",
+      "wait_ip": "Łącze aktywne, trwa oczekiwanie na IP"
     },
     "license_lcd": {
       "missing": "Brak licencji",

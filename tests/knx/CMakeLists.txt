@@ -34,8 +34,9 @@ add_executable(xiaozhi_mcp_network_test test_mcp_network.c
   "${ROOT}/main/xiaozhi/xiaozhi_mcp_network.c" "${CJSON_DIR}/cJSON.c")
 target_include_directories(xiaozhi_mcp_network_test PRIVATE stubs/network stubs "${ROOT}/tests/host/stubs" "${ROOT}/main" "${CJSON_DIR}")
 add_test(NAME xiaozhi_mcp_network COMMAND xiaozhi_mcp_network_test)
-add_executable(net_mgr_test test_net_mgr.c "${ROOT}/main/net/net_mgr.c" "${ROOT}/main/util/auto_update.c" "${CJSON_DIR}/cJSON.c")
+add_executable(net_mgr_test test_net_mgr.c "${ROOT}/main/net/net_mgr.c" "${ROOT}/main/net/network_info.c" "${ROOT}/main/util/auto_update.c" "${CJSON_DIR}/cJSON.c")
 target_include_directories(net_mgr_test PRIVATE stubs/network stubs "${ROOT}/tests/host/stubs" "${ROOT}/main" "${CJSON_DIR}")
+target_compile_definitions(net_mgr_test PRIVATE CONFIG_APP_ETHERNET_IP101=1)
 add_test(NAME net_mgr COMMAND net_mgr_test)
 add_executable(xiaozhi_mcp_ha_test test_mcp_ha.c
   "${ROOT}/main/xiaozhi/xiaozhi_mcp_ha.c" "${ROOT}/main/ha/ha_model.c"

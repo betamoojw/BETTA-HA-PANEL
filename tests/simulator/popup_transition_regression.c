@@ -114,11 +114,11 @@ int sim_popup_transition_regression(void)
     ticks = lv_tick_get(); lv_tick_set_cb(now); sim_host_set_online(true);
     for (unsigned mode = 0; mode < 2; mode++) {
         animated = mode != 0; ui_transition_configure(animated);
-        phase = "Wi-Fi"; ui_conn_popup_show_wifi(); dismiss();
+        phase = "Wi-Fi"; ui_conn_popup_show_network(); dismiss();
         phase = "HA"; ui_conn_popup_show_ha(); dismiss();
         phase = "MQTT"; ui_conn_popup_show_mqtt(); dismiss();
         if (animated) {
-            ui_conn_popup_show_wifi(); lv_obj_t *old = opened();
+            ui_conn_popup_show_network(); lv_obj_t *old = opened();
             click(button(old, APP_SYMBOL_CLOSE)); ui_conn_popup_show_ha(); dismiss();
         }
         phase = "Alerts"; ui_alert_center_open(); dismiss();

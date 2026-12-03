@@ -6,12 +6,13 @@
  * ui_pages.c. See ui_conn_popup.h.
  */
 /** @file
- * @brief Present Wi-Fi, Home Assistant, and MQTT diagnostics from top-bar connectivity controls.
+ * @brief Present network, Home Assistant, and MQTT diagnostics from top-bar connectivity controls.
  */
 #include "ui/ui_transition.h"
 #include "ui/ui_conn_popup.h"
 
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,8 @@
 #include "net/mqtt_mgr.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
-#include "net/net_mgr.h"
+#include "net/network_info.h"
+#include "drivers/display_init.h"
 #include "settings/runtime_settings.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/ui_style.h"
@@ -120,19 +122,6 @@ static lv_obj_t *conn_popup_add_row(lv_obj_t *body, int width, const conn_popup_
     return lbl;
 }
 
-/* Re-settable text for a live-refreshed (non-header) row: same "label: value" format
- * conn_popup_add_row used at creation, called again on the label it already made. */
-static void conn_popup_set_row_text(lv_obj_t *label, const conn_popup_row_t *row)
-{
-    if (label == NULL || row->header)
-    {
-        return;
-    }
-    char buf[200] = {0};
-    conn_popup_row_text(row, buf, sizeof(buf));
-    lv_label_set_text(label, buf);
-}
-
 static conn_popup_row_t *conn_popup_push(conn_popup_row_t *rows, int *count, const char *label, bool header)
 {
     if (*count >= CONN_POPUP_MAX_ROWS)
@@ -172,21 +161,31 @@ static void conn_popup_host_from_url(const char *url, char *out, size_t out_len)
 
 typedef enum
 {
-    CONN_POPUP_WIFI = 0,
+    CONN_POPUP_NETWORK = 0,
     CONN_POPUP_HA,   /* Home Assistant and this panel's firmware */
     CONN_POPUP_MQTT, /* the MQTT client */
 } conn_popup_kind_t;
 
-/* The popup used to be built once and never touched again -- SSID/IP/signal or HA/MQTT connection
- * status stayed frozen at whatever they were the moment it opened, however long it stayed open. A
- * timer (same pattern as ui_pages_mqtt_status_timer_cb's topbar glyph) now re-derives the same rows
- * every 2 s and updates each row's label text in place, mirroring the connectivity chip that opened
- * the popup rather than a menu built once from a database snapshot. */
 static lv_timer_t *s_conn_popup_timer = NULL;
 static conn_popup_kind_t s_conn_popup_kind;
 static lv_obj_t *s_conn_popup_row_labels[CONN_POPUP_MAX_ROWS];
 static int s_conn_popup_row_count = 0;
 static lv_obj_t *s_conn_retry_button, *s_conn_retry_label, *s_conn_retry_hint;
+
+static lv_obj_t *s_conn_title, *s_conn_body;
+static int s_conn_body_y;
+static network_info_t s_network;
+static unsigned s_network_generation; /* Only accessed under the display lock. */
+static atomic_uint s_network_request; /* Zero when no background sample is needed. */
+
+static const char *conn_popup_title(conn_popup_kind_t kind)
+{
+    if (kind == CONN_POPUP_NETWORK)
+    {
+        return network_link_is_ethernet(s_network.link) ? ui_i18n_get("network.ethernet", "Ethernet") : ui_i18n_get("conn.wifi", "Wi-Fi");
+    }
+    return kind == CONN_POPUP_HA ? ui_i18n_get("conn.ha", "Home Assistant") : ui_i18n_get("conn.mqtt", "MQTT");
+}
 
 static void conn_popup_retry_update(void)
 {
@@ -242,10 +241,99 @@ static int conn_popup_place_rows(const conn_popup_row_t *rows, int count)
     return count > 0 ? y - 6 : 0;
 }
 
-/* Each top bar chip opens its own card: Wi-Fi, Home Assistant (with the firmware version) or MQTT. */
-/* Builds the current row values for `kind` fresh every time -- called once when the popup opens and
- * again on every refresh tick, so this is the only place that knows how to read Wi-Fi/HA/MQTT status
- * into a row list. */
+static void network_row(conn_popup_row_t *rows, int *count, const char *label, const char *value)
+{
+    conn_popup_row_t *row = conn_popup_push(rows, count, label, false);
+    if (row)
+    {
+        snprintf(row->value, sizeof(row->value), "%s", value);
+    }
+}
+
+static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
+{
+    network_link_t link = s_network.link;
+    bool wired = network_link_is_ethernet(link);
+    bool setup = link == NETWORK_WIFI_AP;
+    const char *status = ui_i18n_get("conn.disconnected", "Not connected");
+    if (link == NETWORK_ETH_WAIT_IP)
+    {
+        status = ui_i18n_get("network.wait_ip", "Link up, waiting for IP");
+    }
+    else if (setup)
+    {
+        status = ui_i18n_get("wifi.info.setup_ap", "Setup AP active");
+    }
+    else if (link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA)
+    {
+        status = ui_i18n_get("conn.connected", "Connected");
+    }
+    network_row(rows, count, ui_i18n_get("conn.status", "Status"), status);
+    if (setup || link == NETWORK_WIFI_STA)
+    {
+        network_row(rows, count, ui_i18n_get("settings.wifi.ssid", "SSID"), s_network.ssid);
+        if (setup)
+        {
+            network_row(rows, count, ui_i18n_get("boot.setup_ap_password", "Password"), wifi_mgr_get_setup_ap_password());
+        }
+    }
+    network_row(rows, count, ui_i18n_get("wifi.info.ip", "IP address"), s_network.ip);
+    network_row(rows, count, ui_i18n_get("network.netmask", "Netmask"), s_network.netmask);
+    network_row(rows, count, ui_i18n_get("network.gateway", "Gateway"), s_network.gateway);
+    network_row(rows, count, "MAC", s_network.mac);
+    network_row(rows, count, "PHY", s_network.phy);
+    char text[96] = "";
+    if (wired)
+    {
+        const char *link_state =
+            link == NETWORK_ETH_DOWN ? ui_i18n_get("conn.disconnected", "Not connected") : ui_i18n_get("conn.connected", "Connected");
+        if (s_network.speed_mbps)
+        {
+            snprintf(text, sizeof(text), "%d Mbit/s (%s)", s_network.speed_mbps,
+                     s_network.full_duplex ? ui_i18n_get("network.full_duplex", "Full duplex")
+                                           : ui_i18n_get("network.half_duplex", "Half duplex"));
+        }
+        network_row(rows, count, ui_i18n_get("network.link", "Link"), text[0] ? text : link_state);
+    }
+    else if (setup || link == NETWORK_WIFI_STA)
+    {
+        if (s_network.channel)
+        {
+            snprintf(text, sizeof(text), "%u", s_network.channel);
+        }
+        network_row(rows, count, ui_i18n_get("network.channel", "Channel"), text);
+        if (!setup)
+        {
+            network_row(rows, count, "BSSID", s_network.bssid);
+            text[0] = '\0';
+            if (s_network.have_signal)
+            {
+                snprintf(text, sizeof(text), "%d dBm (%s)", (int) s_network.rssi, wifi_info_signal_quality(s_network.rssi));
+            }
+            network_row(rows, count, ui_i18n_get("wifi.info.signal", "Signal strength"), text);
+        }
+    }
+    else
+    {
+        wifi_mgr_diag_t diag = {0};
+        wifi_mgr_get_diag(&diag);
+        if (diag.disconnect_count)
+        {
+            int64_t since_s = (esp_timer_get_time() / 1000 - diag.last_disconnect_uptime_ms) / 1000;
+            snprintf(text, sizeof(text), "%s (%" PRId64 "s)", wifi_mgr_reason_to_str(diag.last_disconnect_reason), since_s);
+            network_row(rows, count, ui_i18n_get("conn.diag_reason", "Last disconnect reason"), text);
+            snprintf(text, sizeof(text), "%" PRIu32, diag.reconnect_attempts);
+            network_row(rows, count, ui_i18n_get("conn.diag_reconnects", "Reconnect attempts"), text);
+            if (diag.hard_recover_count)
+            {
+                snprintf(text, sizeof(text), "%" PRIu32 " (%s)", diag.hard_recover_count,
+                         esp_err_to_name((esp_err_t) diag.last_hard_recover_err));
+                network_row(rows, count, ui_i18n_get("conn.diag_hard_recover", "C6 hard recover"), text);
+            }
+        }
+    }
+}
+
 static void conn_popup_build_rows(conn_popup_kind_t kind, conn_popup_row_t *rows, int *row_count)
 {
     *row_count = 0;
@@ -255,75 +343,10 @@ static void conn_popup_build_rows(conn_popup_kind_t kind, conn_popup_row_t *rows
     const char *txt_connected = ui_i18n_get("conn.connected", "Connected");
     const char *txt_disconnected = ui_i18n_get("conn.disconnected", "Not connected");
 
-    if (kind == CONN_POPUP_WIFI)
+    if (kind == CONN_POPUP_NETWORK)
     {
-        if (wifi_mgr_is_setup_ap_active())
-        {
-            row = conn_popup_push(rows, row_count, txt_status, false);
-            snprintf(row->value, sizeof(row->value), "%s", ui_i18n_get("wifi.info.setup_ap", "Setup AP active"));
-            row = conn_popup_push(rows, row_count, ui_i18n_get("settings.wifi.ssid", "SSID"), false);
-            snprintf(row->value, sizeof(row->value), "%s", wifi_mgr_get_setup_ap_ssid());
-            row = conn_popup_push(rows, row_count, ui_i18n_get("boot.setup_ap_password", "Password"), false);
-            snprintf(row->value, sizeof(row->value), "%s", wifi_mgr_get_setup_ap_password());
-            row = conn_popup_push(rows, row_count, ui_i18n_get("wifi.info.ip", "IP address"), false);
-            if (wifi_mgr_get_ap_ip(row->value, sizeof(row->value)) != ESP_OK)
-            {
-                row->value[0] = '\0';
-            }
-        }
-        else if (net_mgr_uses_ethernet())
-        {
-            row = conn_popup_push(rows, row_count, ui_i18n_get("network.interface", "Connection"), false);
-            snprintf(row->value, sizeof(row->value), "%s", ui_i18n_get("network.ethernet", "Ethernet"));
-            row = conn_popup_push(rows, row_count, "IP", false);
-            (void) net_mgr_get_ip(row->value, sizeof(row->value));
-        }
-        else if (wifi_mgr_is_connected())
-        {
-            wifi_mgr_sta_ap_info_t ap_info = {0};
-            bool have_info = wifi_mgr_get_sta_ap_info(&ap_info) == ESP_OK;
-            row = conn_popup_push(rows, row_count, ui_i18n_get("settings.wifi.ssid", "SSID"), false);
-            snprintf(row->value, sizeof(row->value), "%s", (have_info && ap_info.ssid[0] != '\0') ? ap_info.ssid : "");
-            row = conn_popup_push(rows, row_count, ui_i18n_get("wifi.info.ip", "IP address"), false);
-            if (wifi_mgr_get_sta_ip(row->value, sizeof(row->value)) != ESP_OK)
-            {
-                row->value[0] = '\0';
-            }
-            row = conn_popup_push(rows, row_count, ui_i18n_get("wifi.info.signal", "Signal strength"), false);
-            if (have_info)
-            {
-                snprintf(row->value, sizeof(row->value), "%d dBm (%s)", (int) ap_info.rssi, wifi_info_signal_quality(ap_info.rssi));
-            }
-        }
-        else
-        {
-            row = conn_popup_push(rows, row_count, txt_status, false);
-            snprintf(row->value, sizeof(row->value), "%s", txt_disconnected);
-
-            /* Diagnostics for exactly the situation this popup cannot otherwise explain: the
-             * display keeps working while Wi-Fi/the C6 co-processor does not come back on its
-             * own, and there is no way to reach GET /api/log to find out why (see wifi_mgr.h's
-             * wifi_mgr_diag_t / wifi_diag_store.h). Only shown once something has actually gone
-             * wrong this boot, not on every normal "still connecting after power-on" moment. */
-            wifi_mgr_diag_t diag = {0};
-            wifi_mgr_get_diag(&diag);
-            if (diag.disconnect_count > 0)
-            {
-                int64_t since_s = (esp_timer_get_time() / 1000 - diag.last_disconnect_uptime_ms) / 1000;
-                row = conn_popup_push(rows, row_count, ui_i18n_get("conn.diag_reason", "Last disconnect reason"), false);
-                snprintf(row->value, sizeof(row->value), "%s (%" PRId64 "s)", wifi_mgr_reason_to_str(diag.last_disconnect_reason), since_s);
-
-                row = conn_popup_push(rows, row_count, ui_i18n_get("conn.diag_reconnects", "Reconnect attempts"), false);
-                snprintf(row->value, sizeof(row->value), "%" PRIu32, diag.reconnect_attempts);
-
-                if (diag.hard_recover_count > 0)
-                {
-                    row = conn_popup_push(rows, row_count, ui_i18n_get("conn.diag_hard_recover", "C6 hard recover"), false);
-                    snprintf(row->value, sizeof(row->value), "%" PRIu32 " (%s)", diag.hard_recover_count,
-                             esp_err_to_name((esp_err_t) diag.last_hard_recover_err));
-                }
-            }
-        }
+        conn_popup_network_rows(rows, row_count);
+        return;
     }
 
     /* Settings are only needed for the configured HA / MQTT hosts; the
@@ -419,27 +442,92 @@ static void ui_pages_conn_popup_stop_timer(void)
     s_conn_popup_row_count = 0;
 }
 
+static void conn_popup_size_body(int content_h)
+{
+    lv_obj_t *card = lv_obj_get_parent(s_conn_body);
+    int frame_h = 2 * (18 + lv_obj_get_style_border_width(card, LV_PART_MAIN));
+    int max_h = lv_obj_get_height(s_conn_popup_overlay) - 24;
+    int card_h = LV_MIN(s_conn_body_y + content_h + frame_h + 6, max_h);
+    lv_obj_set_height(card, card_h);
+    lv_obj_set_height(s_conn_body, card_h - frame_h - s_conn_body_y);
+    lv_obj_center(card);
+}
+
+static void conn_popup_refresh(void)
+{
+    conn_popup_row_t rows[CONN_POPUP_MAX_ROWS];
+    int count;
+    conn_popup_build_rows(s_conn_popup_kind, rows, &count);
+    lv_label_set_text(s_conn_title, conn_popup_title(s_conn_popup_kind));
+    int width = lv_obj_get_width(s_conn_body) - 8;
+    for (int i = count; i < s_conn_popup_row_count; i++)
+    {
+        lv_obj_delete(s_conn_popup_row_labels[i]);
+    }
+    for (int i = 0; i < count; i++)
+    {
+        if (i >= s_conn_popup_row_count)
+        {
+            s_conn_popup_row_labels[i] = conn_popup_add_row(s_conn_body, width, &rows[i]);
+            continue;
+        }
+        lv_obj_t *label = s_conn_popup_row_labels[i];
+        char text[200];
+        conn_popup_row_text(&rows[i], text, sizeof(text));
+        if (strcmp(lv_label_get_text(label), text) != 0)
+        {
+            lv_label_set_text(label, text);
+            lv_obj_set_width(label, width - (rows[i].header ? 0 : 12));
+            lv_obj_set_style_text_color(label, lv_color_hex(rows[i].header ? APP_UI_COLOR_TEXT_MUTED : APP_UI_COLOR_TEXT_PRIMARY),
+                                        LV_PART_MAIN);
+        }
+    }
+    s_conn_popup_row_count = count;
+    conn_popup_size_body(conn_popup_place_retry(conn_popup_place_rows(rows, count)));
+    conn_popup_retry_update();
+}
+
 static void ui_pages_conn_popup_refresh_timer_cb(lv_timer_t *timer)
 {
     (void) timer;
-    conn_popup_row_t rows[CONN_POPUP_MAX_ROWS];
-    int row_count = 0;
-    conn_popup_build_rows(s_conn_popup_kind, rows, &row_count);
-    /* The row count for a given kind can change while the popup is open (e.g. Wi-Fi disconnects
-     * mid-view, dropping the SSID/IP/signal rows down to a single "Not connected" one) -- rebuilding
-     * the whole popup for that is more churn than a modal info popup needs; skip this tick's update
-     * rather than write a fresh value into a label that no longer corresponds to the same row. The
-     * next open will show the current state either way. */
-    if (row_count != s_conn_popup_row_count)
+    if (s_conn_popup_kind == CONN_POPUP_NETWORK)
+    {
+        network_link_t link = network_display_link();
+        if (link != s_network.link)
+        {
+            s_network = (network_info_t) {.link = link};
+            lv_obj_scroll_to_y(s_conn_body, 0, LV_ANIM_OFF);
+            conn_popup_refresh();
+        }
+        atomic_store(&s_network_request, s_network_generation);
+        return;
+    }
+    conn_popup_refresh();
+}
+
+void ui_conn_popup_process_network(void)
+{
+    unsigned generation = atomic_exchange(&s_network_request, 0);
+    if (!generation)
     {
         return;
     }
-    for (int i = 0; i < row_count; i++)
+    network_info_t info;
+    network_info_read(&info);
+    if (display_lock(20))
     {
-        conn_popup_set_row_text(s_conn_popup_row_labels[i], &rows[i]);
+        if (s_conn_popup_overlay && s_conn_popup_kind == CONN_POPUP_NETWORK && generation == s_network_generation &&
+            info.link == network_display_link())
+        {
+            if (info.link != s_network.link)
+            {
+                lv_obj_scroll_to_y(s_conn_body, 0, LV_ANIM_OFF);
+            }
+            s_network = info;
+            conn_popup_refresh();
+        }
+        display_unlock();
     }
-    conn_popup_place_retry(conn_popup_place_rows(rows, row_count));
-    conn_popup_retry_update();
 }
 
 static void ui_pages_conn_popup_deleted_cb(lv_event_t *event)
@@ -449,6 +537,8 @@ static void ui_pages_conn_popup_deleted_cb(lv_event_t *event)
         return;
     }
     s_conn_popup_overlay = NULL;
+    s_conn_body = s_conn_title = NULL;
+    atomic_store(&s_network_request, 0);
     ui_pages_conn_popup_stop_timer();
     s_conn_retry_button = s_conn_retry_label = s_conn_retry_hint = NULL;
 }
@@ -475,6 +565,15 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
 
     conn_popup_row_t rows[CONN_POPUP_MAX_ROWS];
     int row_count = 0;
+    if (kind == CONN_POPUP_NETWORK)
+    {
+        s_network = (network_info_t) {.link = network_display_link()};
+        if (++s_network_generation == 0)
+        {
+            ++s_network_generation;
+        }
+        atomic_store(&s_network_request, s_network_generation);
+    }
     conn_popup_build_rows(kind, rows, &row_count);
 
     lv_obj_t *overlay = lv_obj_create(lv_layer_top());
@@ -519,10 +618,8 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
     lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
 
     lv_obj_t *title = lv_label_create(card);
-    lv_label_set_text(title,
-                      kind == CONN_POPUP_WIFI ? ui_i18n_get("conn.wifi", "Wi-Fi")
-                      : kind == CONN_POPUP_HA ? ui_i18n_get("conn.ha", "Home Assistant")
-                                              : ui_i18n_get("conn.mqtt", "MQTT"));
+    s_conn_title = title;
+    lv_label_set_text(title, conn_popup_title(kind));
     lv_obj_set_style_text_font(title, ui_font_role(UI_TEXT_META), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -542,6 +639,8 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
     }
 
     lv_obj_t *body = lv_obj_create(card);
+    s_conn_body = body;
+    s_conn_body_y = row_y_start;
     lv_obj_remove_style_all(body);
     lv_obj_set_width(body, content_w);
     lv_obj_align(body, LV_ALIGN_TOP_LEFT, 0, row_y_start);
@@ -569,15 +668,7 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
         conn_popup_retry_update();
         content_h = conn_popup_place_retry(content_h);
     }
-    int frame_h = 2 * (18 + lv_obj_get_style_border_width(card, LV_PART_MAIN));
-    int card_h = row_y_start + content_h + frame_h + 6;
-    if (card_h > screen_h - 24)
-    {
-        card_h = screen_h - 24;
-    }
-    lv_obj_set_height(card, card_h);
-    lv_obj_set_height(body, card_h - frame_h - row_y_start);
-    lv_obj_center(card);
+    conn_popup_size_body(content_h);
 
     ui_pages_conn_popup_stop_timer(); /* in case a previous popup's timer is somehow still running */
     s_conn_popup_kind = kind;
@@ -587,9 +678,9 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
     ui_transition_fade_in(overlay);
 }
 
-void ui_conn_popup_show_wifi(void)
+void ui_conn_popup_show_network(void)
 {
-    ui_pages_show_connectivity_popup(CONN_POPUP_WIFI);
+    ui_pages_show_connectivity_popup(CONN_POPUP_NETWORK);
 }
 
 void ui_conn_popup_show_ha(void)

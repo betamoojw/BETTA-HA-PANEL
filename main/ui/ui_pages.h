@@ -13,6 +13,7 @@
 #include <time.h>
 
 #include "lvgl.h"
+#include "net/network_info.h"
 
 typedef void (*ui_pages_show_cb_t)(const char *page_id, uint16_t index);
 
@@ -40,7 +41,9 @@ const char *ui_pages_current_id(void);
  * clears the callback.  The callback runs on the LVGL UI task. */
 void ui_pages_set_show_callback(ui_pages_show_cb_t cb);
 uint16_t ui_pages_count(void);
-void ui_pages_set_topbar_status(bool wifi_connected, bool wifi_setup_ap_active, bool api_connected, bool api_initial_sync_done);
+void ui_pages_set_topbar_status(network_link_t link, bool api_connected, bool api_initial_sync_done);
+/** @brief Sample the top-bar signal when requested. Call outside the display lock. */
+void ui_pages_process_wifi_signal(void);
 void ui_pages_set_topbar_datetime(const struct tm *timeinfo);
 void ui_pages_set_clock_24h(bool format_24h);
 /* Yellow alert action, set only by the UI task/display-lock holder. */

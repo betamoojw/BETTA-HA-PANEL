@@ -42,6 +42,7 @@
 #define APP_SYMBOL_CHEVRON_DOWN  "\xF3\xB0\x85\x80" /* U+F0140 chevron-down */
 #define APP_SYMBOL_CHEVRON_RIGHT "\xF3\xB0\x85\x82" /* U+F0142 chevron-right */
 #define APP_SYMBOL_CHECK         "\xF3\xB0\x84\xAC" /* U+F012C check */
+#define APP_SYMBOL_ETHERNET      "\xF3\xB0\x8C\x98" /* U+F0318 lan-connect */
 #define APP_SYMBOL_WIFI          "\xF3\xB0\x96\xA9" /* U+F05A9 wifi */
 #define APP_SYMBOL_WIFI_OFF      "\xF3\xB0\x96\xAA" /* U+F05AA wifi-off */
 #define APP_SYMBOL_WIFI_WEAK     "\xF3\xB0\xA4\x9F" /* U+F091F wifi-strength-1 */

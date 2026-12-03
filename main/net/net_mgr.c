@@ -31,7 +31,7 @@ bool net_mgr_is_connected(void)
     return net_mgr_active_netif() != NULL;
 }
 
-#if CONFIG_APP_PANEL_86_ETH_2RO
+#if CONFIG_APP_ETHERNET_IP101
 void net_mgr_sync_default_route(void)
 {
     /* IDF's priority scan also considers an interface that is up without an IPv4
@@ -62,20 +62,24 @@ bool net_mgr_uses_ethernet(void)
     return eth_mgr_has_ip();
 }
 
-esp_err_t net_mgr_get_ip(char *out, size_t size)
+static esp_err_t netif_format_ip(esp_netif_t *netif, char *out, size_t size)
 {
     if (!out || !size)
     {
         return ESP_ERR_INVALID_ARG;
     }
     out[0] = '\0';
-    esp_netif_t *netif = net_mgr_active_netif();
     esp_netif_ip_info_t info;
     if (!netif || esp_netif_get_ip_info(netif, &info) != ESP_OK || !info.ip.addr)
     {
         return ESP_ERR_NOT_FOUND;
     }
     return esp_ip4addr_ntoa(&info.ip, out, size) ? ESP_OK : ESP_ERR_INVALID_SIZE;
+}
+
+esp_err_t net_mgr_get_ip(char *out, size_t size)
+{
+    return netif_format_ip(net_mgr_active_netif(), out, size);
 }
 
 bool net_mgr_get_gateway(uint32_t *address)
@@ -98,9 +102,11 @@ void net_mgr_add_json(cJSON *root)
         return;
     }
     char ip[16] = {0};
-    bool connected = net_mgr_get_ip(ip, sizeof(ip)) == ESP_OK;
+    esp_netif_t *active = net_mgr_active_netif();
+    bool connected = netif_format_ip(active, ip, sizeof(ip)) == ESP_OK;
+    bool wired = connected && active == esp_netif_get_handle_from_ifkey("ETH_DEF");
     cJSON_AddBoolToObject(network, "connected", connected);
-    cJSON_AddStringToObject(network, "interface", connected ? (net_mgr_uses_ethernet() ? "ethernet" : "wifi") : "none");
+    cJSON_AddStringToObject(network, "interface", connected ? (wired ? "ethernet" : "wifi") : "none");
     cJSON_AddStringToObject(network, "ip", ip);
     cJSON_AddBoolToObject(network, "wifi_connected", wifi_mgr_is_connected());
     cJSON *eth = cJSON_AddObjectToObject(network, "ethernet");

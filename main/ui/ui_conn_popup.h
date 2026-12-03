@@ -1,18 +1,19 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  *
- * The connectivity popups of the top bar: the Wi-Fi chip opens the Wi-Fi card, the Home Assistant chip opens the Home
- * Assistant card (status, host, firmware version) and the MQTT chip the MQTT card (status, broker, device id). Both refresh themselves
- * every two seconds while open. Call from the LVGL task.
+ * The top bar opens separate network, Home Assistant and MQTT cards. Each refreshes every two seconds while open.
+ * Open cards from the LVGL task. The runtime task collects network diagnostics outside the display lock.
  */
 /** @file
- * @brief Present Wi-Fi, Home Assistant, and MQTT diagnostics from top-bar connectivity controls.
+ * @brief Present network, Home Assistant, and MQTT diagnostics from top-bar connectivity controls.
  */
 #pragma once
 
 #include <stdbool.h>
 
-void ui_conn_popup_show_wifi(void);
+/** @brief Sample requested network diagnostics from the runtime task outside the display lock. */
+void ui_conn_popup_process_network(void);
+void ui_conn_popup_show_network(void);
 void ui_conn_popup_show_ha(void);
 void ui_conn_popup_show_mqtt(void);
 /* Home Assistant state shown in the services card; ui_pages_set_topbar_status() passes it on. */

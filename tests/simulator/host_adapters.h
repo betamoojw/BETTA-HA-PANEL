@@ -5,6 +5,8 @@
 
 #include "ha/ha_model.h"
 #include "cJSON.h"
+#include "net/network_info.h"
+void sim_network_set_link(network_link_t link);
 #include "knx/knx_widget.h"
 
 unsigned sim_knx_writes(void);

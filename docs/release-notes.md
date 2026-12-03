@@ -12,6 +12,8 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
 - [Waveshare ETH-2RO](hardware/panel86.md) has separate P4 v1.x and v3.x images with IP101 Ethernet,
   Wi-Fi fallback, two relay outputs and raw RS485 in the editor. The v1.x image identifies the LCD
   at startup and selects the 720 × 720 JD9365DA profile on assemblies with that controller.
+  The [network icon and card](top-bar.md#connection-details) follow Ethernet and Wi-Fi changes
+  and show the interface addresses, MAC and physical link details.
 
 - The boot splash, on-panel firmware update screen and documentation use the multicolor BETTA OS logo.
   On the 480 × 480 Guition panel the update screen also shows the progress bar, percentage and transferred bytes below the logo.

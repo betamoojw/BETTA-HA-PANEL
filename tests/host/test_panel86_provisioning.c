@@ -10,6 +10,7 @@
 #include <string.h>
 
 #define CONFIG_APP_PANEL_86_ETH_2RO         1
+#define CONFIG_APP_ETHERNET_IP101           1
 #define CONFIG_ESP_HOSTED                   1
 #define ESP_ERR_WIFI_NOT_INIT               123
 #define ESP_ERROR_CHECK_WITHOUT_ABORT(call) assert((call) == ESP_OK)
@@ -135,6 +136,47 @@ typedef struct
 
 static esp_netif_t eth, sta, ap, *s_netif = &eth, *s_wifi_ap_netif, *default_route;
 static esp_eth_handle_t s_driver = 1;
+
+typedef enum
+{
+    ETH_SPEED_10M,
+    ETH_SPEED_100M
+} eth_speed_t;
+
+typedef enum
+{
+    ETH_DUPLEX_HALF,
+    ETH_DUPLEX_FULL
+} eth_duplex_t;
+
+enum
+{
+    ETH_CMD_G_SPEED = 1,
+    ETH_CMD_G_DUPLEX_MODE
+};
+
+static int failed_ioctl;
+static eth_speed_t negotiated_speed = ETH_SPEED_100M;
+static eth_duplex_t negotiated_duplex = ETH_DUPLEX_FULL;
+
+static esp_err_t esp_eth_ioctl(esp_eth_handle_t driver, int cmd, void *value)
+{
+    assert(driver == s_driver);
+    if (cmd == failed_ioctl)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (cmd == ETH_CMD_G_SPEED)
+    {
+        *(eth_speed_t *) value = negotiated_speed;
+    }
+    else
+    {
+        assert(cmd == ETH_CMD_G_DUPLEX_MODE);
+        *(eth_duplex_t *) value = negotiated_duplex;
+    }
+    return ESP_OK;
+}
 static unsigned eth_bits, wifi_bits, *s_events = &eth_bits, *s_wifi_event_group = &wifi_bits;
 static bool s_started = true, s_setup_ap_active, s_wifi_connected, s_cached_sta_cfg_valid;
 static int s_wifi_scan_last_status, s_wifi_max_retries = 3, s_diag_last_disconnect_reason, s_diag_disconnect_count;
@@ -334,6 +376,18 @@ int main(void)
     assert(net_mgr_active_netif() == &sta && (wifi_bits & WIFI_CONNECTED_BIT) && default_route == &sta);
     eth.up = true;
     eth_event(NULL, ETH_EVENT, ETHERNET_EVENT_CONNECTED, &s_driver);
+    int speed;
+    bool full;
+    eth_mgr_link_mode(&speed, &full);
+    assert(speed == 100 && full);
+    negotiated_speed = ETH_SPEED_10M;
+    negotiated_duplex = ETH_DUPLEX_HALF;
+    eth_mgr_link_mode(&speed, &full);
+    assert(speed == 10 && !full);
+    failed_ioctl = ETH_CMD_G_DUPLEX_MODE;
+    eth_mgr_link_mode(&speed, &full);
+    assert(speed == 0 && !full);
+    failed_ioctl = 0;
     assert(!eth_mgr_has_ip() && default_route == &sta);
     eth.ip.ip.addr = 2;
     ip_event_got_ip_t wired = {&eth, eth.ip};
@@ -345,6 +399,8 @@ int main(void)
     assert(eth.up && net_mgr_active_netif() == &sta && default_route == &sta);
     eth_event(NULL, IP_EVENT, IP_EVENT_ETH_GOT_IP, &wired);
     eth_event(NULL, ETH_EVENT, ETHERNET_EVENT_DISCONNECTED, &s_driver);
+    eth_mgr_link_mode(&speed, &full);
+    assert(speed == 0 && !full);
     eth_event(NULL, IP_EVENT, IP_EVENT_ETH_GOT_IP, &wired); /* stale event cannot revive the cable */
     assert(!eth_mgr_has_ip() && default_route == &sta);
     int losses[] = {IP_EVENT_STA_LOST_IP, WIFI_EVENT_STA_DISCONNECTED, WIFI_EVENT_STA_STOP};

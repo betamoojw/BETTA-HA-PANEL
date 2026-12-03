@@ -16,8 +16,8 @@
 /** @return Borrowed interface with a usable IPv4 address, preferring Ethernet, or NULL. */
 esp_netif_t *net_mgr_active_netif(void);
 
-#if CONFIG_APP_PANEL_86_ETH_2RO
-/** @brief Apply the usable upstream route to lwIP after an ETH-2RO link or lease change. */
+#if CONFIG_APP_ETHERNET_IP101
+/** @brief Apply the usable upstream route to lwIP after an IP101 link or station lease change. */
 void net_mgr_sync_default_route(void);
 #endif
 

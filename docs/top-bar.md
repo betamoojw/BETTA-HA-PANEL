@@ -53,7 +53,7 @@ and separator. See [Time zones](editor.md#time-zones) for examples.
 Tap a chip on the right for details. On the Tab5, whose pixels are small, each chip's touch area is as tall as the bar. **Blue** means connected, **grey** disconnected. The MQTT chip sits between the
 clock and the Home Assistant chip and only appears while MQTT runs.
 
-Wi-Fi uses the same framed height and normal width as Home Assistant. Its frame widens for **AP** during setup. The rightmost gear opens **System settings**. On compact panels the clock and left items make room for these controls; optional left items disappear when space runs out.
+The network icon beside the settings gear shows Ethernet or Wi-Fi. Both use the same frame size as Home Assistant. The frame widens for **AP** during Wi-Fi setup. The rightmost gear opens **System settings**. On compact panels optional left items disappear when space runs out.
 
 The AI Assistant robot icon highlights in the selected theme while its dialogue
 is open. Closing it, saying goodbye or reaching 30 seconds of audio silence
@@ -82,11 +82,24 @@ The editor's **Settings → Display** has the same clock options. Disabling the 
 
 [![Top bar with the MQTT, Home Assistant and Wi-Fi chips on the right](img/examples/topbar-10-inch-mqtt.png)](img/examples/topbar-10-inch-mqtt.png)
 
+Tap the network icon to see the panel's IPv4 address, netmask, gateway and interface MAC.
+The card follows the connection while open. A dash means a value is unavailable.
+
+=== "Ethernet"
+
+    ![Simulated Ethernet card with IP101 link and IPv4 details](img/examples/popup-ethernet.png)
+
+    **Link** shows the negotiated speed and duplex. **PHY** identifies the Ethernet controller.
+    A cable can have a link before the panel receives an IPv4 address. If another connection
+    supplies the route during that interval, its icon and details appear instead.
+
 === "Wi-Fi"
 
     ![Wi-Fi card with network name, IP address and signal strength](img/examples/popup-wifi.png)
 
-    Network, IP address and signal strength. In setup mode the card also shows the setup network's password.
+    A connected station shows its network name, access point BSSID, channel, negotiated Wi-Fi PHY
+    and signal strength. **MAC** belongs to the panel; **BSSID** belongs to the access point.
+    In setup mode the card shows the local AP's address, password, channel and enabled radio protocols.
 
 === "Home Assistant"
 

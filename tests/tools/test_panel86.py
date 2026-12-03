@@ -50,7 +50,7 @@ class Panel86Tests(unittest.TestCase):
 
     def test_provisioning_and_route_changes(self):
         units = [
-            ("net/eth_mgr.c", ["eth_mgr_has_ip", "eth_mgr_netif"]),
+            ("net/eth_mgr.c", ["eth_mgr_link_up", "eth_mgr_link_mode", "eth_mgr_has_ip", "eth_mgr_netif"]),
             ("net/net_mgr.c", ["net_mgr_active_netif", "net_mgr_is_connected", "net_mgr_sync_default_route"]),
             ("net/eth_mgr.c", ["eth_event"]),
             ("net/wifi_mgr.c", ["wifi_event_handler", "wifi_mgr_start_setup_ap", "wifi_mgr_stop_setup_ap"]),

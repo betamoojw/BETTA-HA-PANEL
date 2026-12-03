@@ -8,6 +8,9 @@ The factory firmware had worked on this unit. The BETTA baseline at `44a8a116`
 selected ST7703 and lit the backlight. Touch changed the editor screenshot while
 the physical LCD stayed blank.
 
+The initial fix (`8f660347` BIN) and the [clean build of `ec7abea6`](#clean-build-of-ec7abea6)
+were tested on the same unit. The intermediate review build provides the size comparison.
+
 ## Installed application
 
 | Item | Verified value |
@@ -61,3 +64,90 @@ ST7703 command or payload FIFO, a missing read response, GPIO27 release failure,
 and interrupted DMA2D, panel or bus cleanup followed by a fresh initialization.
 The 100 ms deadline applies to each DCS transaction. ST7703 on a second physical
 unit, injected faults on hardware and operation on a v3.x unit remain untested here.
+
+## Clean build of `ec7abea6`
+
+On 2026-12-02, the Windows build used ESP-IDF 6.1.1 and a clean detached
+worktree at `ec7abea64a61d6f9ccb1d30250685f87da4961c3`. COM27 ran
+`betta-ha-panel-86-v1` v0.9.2 from that build.
+
+| Application | Review build | Clean build |
+| --- | ---: | ---: |
+| BIN bytes | 6,480,640 | 6,481,232 |
+| Bytes free in each 6,815,744-byte OTA slot | 335,104 | 334,512 |
+| Firmware source stamp | `44a8a116-dirty` | `ec7abea6` |
+| Application descriptor / editor build time | 21:06:19 / 22:06:47 | 22:33:19 / 22:36:40 |
+
+The clean BIN SHA-256 is `e536368d03cfb916ac84e038412f5440e7d34dada9df17de85f74f32dab82405`.
+The effective `sdkconfig`, Panel86 dependency lock, C6 image and binary partition
+table matched the review inputs byte for byte. Windows checkout line endings
+changed the compressed editor JavaScript by +599 bytes and board JavaScript by
++13 bytes. Both unpacked scripts matched after line-ending normalization. The
+linked read-only data grew by 600 bytes and the final BIN by 592 bytes.
+
+### COM27 backup and readback
+
+Before writing, the wired MAC, COM27 USB identity and ROM silicon revision
+matched the same P4 v1.3 unit. The running slot was valid `ota_0`. The 32 MiB
+factory backup passed its existing SHA-256 check. The pre-write backup reused
+blocks that matched device MD5 checks and read the remaining 917,504 bytes
+over serial. The assembled 32 MiB matched two full-chip MD5 checks on the
+device. The old `ota_0` matched the entire slot readback for the initial fix.
+
+Only `ota_0` application sectors from `0x20000` up to, but excluding,
+`0x64F000` were replaced. The complete 6,815,744-byte serial readback had SHA-256
+`d6cc7bddd98847918b764c7db3d0af49e456cbeb3b03b1feb69b826af62dc5ad`.
+Byte comparison confirmed the 6,481,232-byte BIN, 2,736 bytes of `0xFF`
+padding and the original 331,776-byte tail. Before reset, the device's full-chip
+MD5 matched the backup with only those application sectors replaced.
+
+### Startup, physical display and touch
+
+The owner saw the colored BETTA OS boot logo followed by the default flip
+clock on the LCD. Tapping the gear opened Settings on the LCD, and the owner
+closed it by touch. The final 720 × 720 LVGL screenshot showed the clock at
+22:55:11 on Wednesday, 2026/12/02, with the ETH indicator and Settings gear.
+The time to the first visible frame was unmeasured.
+
+The UART capture lasted 135.208 s. Times below are host receipt times relative
+to the reset request. The bootloader loaded `0x20000` once. The logged ELF
+SHA-256 prefix `f77feab30` matched the archived ELF and the BIN descriptor.
+
+| LCD probe | DCS `04` | Page 1 `8D` | Page 1 `8E` | Probe completed |
+| --- | --- | --- | --- | --- |
+| 1 | `93 65 04` | `93` | `65` | 3.368 s |
+| 2 | `93 65 04` | `93` | `65` | 3.518 s |
+| 3 | `93 65 04` | `93` | `65` | 3.668 s |
+
+All nine register reads and all three probe transactions returned `ESP_OK`.
+The firmware selected JD9365DA at 3.668 s. The display initialized at 4.045 s,
+and GT911 touch initialized at 7.618 s. The UI logged the splash as shown
+at 4.230 s and hidden at 7.874 s. There were no unconfirmed IDs,
+GPIO27 conflict warnings or reset-pin release failures.
+
+The UART logged IP101 link up at 5.883 s and Ethernet ready at 6.901 s.
+It also recorded two `0 mac type is incorrect (not found)` errors at 8.474 s
+and 50.100 s. The previous firmware logged the same error.
+
+### Running firmware and retained configuration
+
+At 46 s and 198 s of device uptime, the wired API reported `ec7abea6`,
+build time 22:36:40, valid `ota_0`, next slot `ota_1`, OTA idle, safe mode
+off and an active Ethernet link with an IP address. The second check followed
+the UART capture. No rollback or retained crash report was observed.
+
+Both checks matched the initial layout, KNX configuration, login state and
+board I/O responses byte for byte. The layout had zero pages. No chart history
+samples were compared. Both relay commands read back as off and RS485 as
+115200 baud. This run did not test login enforcement, relay contacts or an
+RS485 peer.
+
+The initial web backup showed `Europe/Berlin`. The owner confirmed changing
+the zone to `Asia/Shanghai` and asked to keep it. The active `/settings.json`
+in the pre-write flash backup already contained `Asia/Shanghai`. Both
+post-boot reads confirmed it. The only differences from the initial web
+settings were the selected and active zone, zone rules, date pattern and local
+time. All other reported settings matched.
+
+This run covered normal startup on the JD9365DA unit. The timeout and
+resource-release failure cases above have host coverage only.

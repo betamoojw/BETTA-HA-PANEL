@@ -130,11 +130,16 @@ checks() {
     local variant s steps='0'
     ((full)) && steps='0 1 2'
     if in_group sim-panels3; then
-      REQUIRE='cmake ctest sdl2-config' step 'Guition OTA progress layout' "$sim_inputs" bash -ec '
-        dir=build/simulator/panels3
-        cmake -S tests/simulator -B "$dir" -DSIM_VARIANT=panels3 -DCMAKE_BUILD_TYPE=Debug
-        cmake --build "$dir" --parallel --target betta-widget-sim
-        ctest --test-dir "$dir" --no-tests=error -R "^ota-progress-layout$" --output-on-failure'
+      local dir=build/simulator/panels3 testcase test_verbose=$verbose
+      [ -z "${CI:-}" ] || test_verbose=1
+      REQUIRE='cmake ctest sdl2-config' step 'Guition simulator build' "$sim_inputs" bash -ec '
+        cmake -S tests/simulator -B "$1" -DSIM_VARIANT=panels3 -DCMAKE_BUILD_TYPE=Debug
+        cmake --build "$1" --parallel --target betta-widget-sim' _ "$dir"
+      # Select each case separately so a missing test fails even if the others pass.
+      for testcase in ota-progress-layout screen-settings-events-and-layout screen-settings-fixed-clock-events-and-layout; do
+        verbose=$test_verbose REQUIRE='cmake ctest sdl2-config' step "Guition CTest $testcase" "$sim_inputs" \
+          ctest --test-dir "$dir" --no-tests=error -R "^$testcase$" --output-on-failure
+      done
     fi
     for variant in panel4 paneljc tab5; do
       in_group "sim-$variant" || continue

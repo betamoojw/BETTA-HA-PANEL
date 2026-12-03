@@ -324,6 +324,12 @@ class CheckRunnerTest(unittest.TestCase):
         full = self.run_check(["--group", "sim-tab5", "--list"], ci=True)
         self.assertIn("widget layout tab5 step 2", full.stdout)
         self.assertNotIn("widget layout panel4", full.stdout)
+        guition = self.run_check(["--group", "sim-panels3", "--list"], ci=True)
+        self.assertEqual(guition.returncode, 0, guition.stderr)
+        cases = [line.partition(" <- ")[0].removeprefix("Guition CTest ")
+                 for line in guition.stdout.splitlines() if line.startswith("Guition CTest ")]
+        self.assertCountEqual(cases, ["ota-progress-layout", "screen-settings-events-and-layout",
+                                      "screen-settings-fixed-clock-events-and-layout"])
         self.assertEqual(self.run_check(["--quick"], ci=True).returncode, 2)
         builds = self.run_check(["--build", "--list"])
         self.assertEqual(builds.returncode, 0)

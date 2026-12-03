@@ -7,7 +7,19 @@
 #include "sdkconfig.h"
 #include "app_config.h"
 
-#if defined(CONFIG_APP_PANEL_VARIANT_4INCH_720) || (defined(CONFIG_APP_PANEL_VARIANT_10INCH_JC) && APP_PANELJC_AUDIO)
+#if CONFIG_APP_PANEL_86_ETH_2RO
+#  include "xiaozhi/xiaozhi_audio.h"
+
+bool audio_out_available(void)
+{
+    return true;
+}
+
+esp_err_t audio_out_play(const int16_t *pcm, size_t samples, int volume, bool (*cancel)(void))
+{
+    return xiaozhi_audio_chime(pcm, samples, volume, cancel);
+}
+#elif defined(CONFIG_APP_PANEL_VARIANT_4INCH_720) || (defined(CONFIG_APP_PANEL_VARIANT_10INCH_JC) && APP_PANELJC_AUDIO)
 #include "driver/i2s_std.h"
 #include "driver/i2c_master.h"
 #include "driver/gpio.h"

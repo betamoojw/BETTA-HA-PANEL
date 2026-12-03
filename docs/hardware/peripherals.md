@@ -48,7 +48,7 @@ resource bounds and pending hardware checks.
 
 ## Optional chime output
 
-Current builds enable the chime path on panel4 and Tab5. The JC ES8311 path is
+Current builds enable chimes on LCD-4B, ETH-2RO and Tab5. The JC ES8311 path is
 present but disabled by `APP_PANELJC_AUDIO=0`; it does not expose Sound settings.
 The Waveshare LCD-4B and LCD-X manufacturer guides identify external-speaker
 connectors. Guition's JC datasheet likewise labels a **Speaker Interface** on
@@ -58,9 +58,9 @@ a built-in 1 W speaker, as specified by [M5Stack](https://docs.m5stack.com/en/co
 Tab5 uses the BSP's ES8388 codec and shared I2C setup. A test chime played on 2026-10-05; the default
 volume is 60%, with sound off and night mute on by default.
 
-`main/drivers/audio_out.c` uses the existing touch I2C bus (GPIO7 SDA / GPIO8 SCL), never a
-second bus driver. The ES8311 boards use I2S MCLK13, BCLK12, LRCK10 and DOUT9; DIN11 is unused.
-The amplifier enable is GPIO53 on the 4B/LCD-X and GPIO20 on the JC, including JC v2. Amplifier enable
+For standalone LCD-4B and optional JC chimes, `main/drivers/audio_out.c` uses the
+touch I2C bus (GPIO7 SDA / GPIO8 SCL) and I2S MCLK13, BCLK12, LRCK10 and DOUT9. DIN11 is unused.
+The amplifier enable is GPIO53 on the 4B and GPIO20 on the JC, including JC v2. Amplifier enable
 follows codec startup and silent frames; synthesized tones have attack/release ramps. Stop
 lowers PA, closes/deletes all codec interfaces and deletes the I2S channel. The codec library
 requires stereo I2S slots, so the mono samples are duplicated into both slots.
@@ -70,6 +70,18 @@ LCD-X panel10 reserves its ES8311/ES7210 and I2S channel for the persistent
 [AI Assistant audio owner](../development/xiaozhi-ai.md). Its independent chime
 path remains disabled; a transient codec owner would disrupt wake detection
 or conversation. It does not expose Sound settings.
+
+Both ETH-2RO profiles share the assistant's codec and I2S channels with chimes.
+A chime in wake standby leaves microphone capture running and restores muted
+playback when finished. Starting a conversation interrupts a chime. The driver
+rejects new chimes while the assistant reserves the speaker.
+The [main board schematic, page 1](https://files.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-4B/ESP32-P4-WIFI6-Touch-LCD-4B.pdf#page=1)
+and [Waveshare BSP](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/6453df39ae1235e994f3fd5aeedb0fc4dd9fa6db/examples/factory/components/esp32_p4_wifi6_touch_lcd_4b/include/bsp/esp32_p4_wifi6_touch_lcd_4b.h#L35-L45)
+confirm the 4B pin assignments above. DIN11 receives ES7210 SDOUT1/TDMOUT.
+MIC1 and MIC2 are acoustic inputs. MIC3 receives the attenuated ES8311 output
+before the NS4150B amplifier. The assistant selects MIC1 and MIC3 in TDM slots 0 and 1.
+See the outstanding [ETH-2RO audio checks](panel86.md#audio-checks).
+
 On 2026-09-28, the 4B completed 50 consecutive API test requests at 10% volume after the
 I2S startup fix. The log showed 51 successful codec opens including the initial 40% test,
 no audio/I2C errors, and no steady heap decline between requests. Night mute suppressed a

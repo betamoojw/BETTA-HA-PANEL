@@ -14,7 +14,7 @@ Identify the P4 **chip revision** before selecting an image. With the board conn
 | v3.00–v3.99 | `panel86-v3` | 32 MiB flash, 32 MiB Hex PSRAM at 250 MHz |
 
 Both profiles use the [LCD-4B](panel4.md) 720 × 720 layout, GT911 touch,
-ES8311 chime path and ESP32-C6 Wi-Fi. The factory assembly can have an ST7703 or a
+ES8311 speaker output and ESP32-C6 Wi-Fi. The factory assembly can have an ST7703 or a
 JD9365DA LCD controller. The v1.x image identifies the controller at boot.
 If three reads do not agree on a valid ID, it logs the identification as
 unconfirmed and tries the existing ST7703 profile. The v3.x image uses the ST7703 path.
@@ -31,6 +31,45 @@ The [top-bar network icon](../top-bar.md#connection-details) follows the usable 
 Ethernet takes priority once it has an IPv4 address. Until then, a connected Wi-Fi station
 keeps its icon and address. With neither route, the card shows the setup AP when active
 or the IP101 cable and lease status. Link loss clears the old route's address from the card.
+
+## AI Assistant and chimes
+
+Both ETH-2RO images include the optional [AI Assistant](../xiaozhi-ai.md).
+It starts disabled. The panel has two microphones. For spoken replies and
+chimes, check that a speaker is fitted to the **AUDIO** connector.
+[Waveshare specifies](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-4B#onboard-resources)
+an 8 Ω, 2 W speaker with a two-pin MX1.25 connector.
+
+In the editor, enable **Settings → AI Assistant** and select **Pair / check pairing**.
+Pairing and conversations need internet access over Ethernet or Wi-Fi. Switching
+interfaces preserves pairing but may end a conversation. Start another once connected.
+The three built-in wake phrases need no upload. For a [custom Chinese phrase](../xiaozhi-ai.md#custom-wake-phrase),
+use the matching `panel86-v1` or `panel86-v3` wake model from the firmware release.
+
+If either conversation bubble shows boxes for Chinese characters, check the
+[optional transcript font](../development/xiaozhi-resources.md#local-transcript-font).
+Both bubbles can use it in any interface language. The application includes
+only a compact subset. Installing a wake model does not add display glyphs.
+
+[Notification chimes](../notifications.md#sound) can play while the assistant
+waits for a wake phrase. An active conversation takes priority over chimes.
+
+### Audio checks
+
+The [COM27 voice and chime trial](../development/panel86-voice-validation.md)
+covers v1.3 over Ethernet. Repeat these checks on v3.x and when changing interfaces.
+
+1. Pair over Ethernet. Tap the top-bar robot, press **Hold to talk**, ask for the
+   panel's IP address and release. Check the transcript, audible reply and touch response.
+2. Enable **Voice wake-up** and **Full-duplex conversation**. Say the selected phrase, ask a question and speak
+   during the reply. Check that your speech interrupts it and that the panel
+   does not transcribe its own voice.
+3. Close the dialogue. Use **Settings → Sound → Test chime**, then wake the
+   assistant again. Check that a chime request during speech leaves the reply intact.
+4. With Wi-Fi configured, repeat the IP query after switching to Wi-Fi and back.
+   Compare each answer with the network card and check that pairing persists.
+5. Disable the assistant and check that the phrase no longer opens the dialogue.
+   Restore the settings you want to use.
 
 ## Relays and RS485
 
@@ -88,5 +127,6 @@ The [matching factory LCD probe](https://github.com/waveshareteam/ESP32-P4-WIFI6
 uses DCS 04 for ST7703 and page-one registers 8D/8E for JD9365DA.
 
 [Waveshare hardware and connector diagrams](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-4B)
+· [Main board schematic](https://files.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-4B/ESP32-P4-WIFI6-Touch-LCD-4B.pdf#page=1)
 · [Waveshare reference driver](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-4B/blob/642bb78010b6a5782d3ee88fefcb08206391db9e/examples/factory/components/bsp_extra/src/bsp_board_peripherals.c)
 · [Build and flash](../development/build.md#waveshare-eth-2ro)

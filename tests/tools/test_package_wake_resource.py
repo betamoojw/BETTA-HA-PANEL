@@ -11,22 +11,24 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 BASH = shutil.which('bash')
+VOICE_VARIANTS = ('panel10', 'panel86-v1', 'panel86-v3')
 
 
 @unittest.skipUnless(BASH, 'Release packaging requires Bash')
 class WakeResourcePackagingTests(unittest.TestCase):
-    def package(self, model):
+    def package(self, models):
         with tempfile.TemporaryDirectory(prefix='betta-package-test-') as tmp:
             root = Path(tmp).resolve()
             scripts = root / 'scripts'; scripts.mkdir()
             script = scripts / 'package_release.sh'
             script.write_bytes((ROOT / 'scripts/package_release.sh').read_bytes())
-            build = root / 'build/panel10'; build.mkdir(parents=True)
-            (build / 'project_description.json').write_text(json.dumps({'project_version': 'test', 'target': 'esp32p4'}))
-            (build / 'flash_args').write_text('0x20000 app.bin\n')
-            (build / 'app.bin').write_bytes(b'app')
-            if model is not None:
-                (build / 'xiaozhi-custom-wake.bin').write_bytes(model)
+            for variant, model in models.items():
+                build = root / 'build' / variant; build.mkdir(parents=True)
+                (build / 'project_description.json').write_text(json.dumps({'project_version': 'test', 'target': 'esp32p4'}))
+                (build / 'flash_args').write_text('0x20000 app.bin\n')
+                (build / 'app.bin').write_bytes(b'app')
+                if model is not None:
+                    (build / 'xiaozhi-custom-wake.bin').write_bytes(model)
             # There are deliberately no managed_components or model generator.
             # Stub only the external image merger and portable SHA CLI.
             bin_dir = root / 'bin'; bin_dir.mkdir()
@@ -44,20 +46,27 @@ class WakeResourcePackagingTests(unittest.TestCase):
             # Windows PATH and otherwise find an installed esptool first.
             launch = ('helpers=$1; '
                       'if command -v cygpath >/dev/null 2>&1; then helpers=$(cygpath -u "$helpers"); fi; '
-                      'export PATH="$helpers:$PATH"; exec bash "$2" test panel10')
-            result = subprocess.run([BASH, '-c', launch, 'package-test', str(bin_dir), str(script)],
+                      'export PATH="$helpers:$PATH"; shift; exec bash "$@"')
+            result = subprocess.run([BASH, '-c', launch, 'package-test', str(bin_dir), str(script), 'test', *models],
                                     capture_output=True, text=True, timeout=30)
-            if model is None:
+            missing = next((v for v in models if v in VOICE_VARIANTS and models[v] is None), None)
+            if missing:
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('wake model missing', result.stderr)
-            else:
-                self.assertEqual(result.returncode, 0, result.stderr)
-                artifact = out / 'betta86-ha-panel-test-panel10.wake-model.bin'
+                self.assertIn(f'{missing} wake model missing', result.stderr)
+                return
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for variant, model in models.items():
+                artifact = out / f'betta86-ha-panel-test-{variant}.wake-model.bin'
+                if variant not in VOICE_VARIANTS:
+                    self.assertFalse(artifact.exists())
+                    continue
                 self.assertEqual(artifact.read_bytes(), model)
                 self.assertIn(artifact.name, (out / 'SHA256SUMS').read_text())
 
     def test_finished_resource_is_copied_without_current_dependencies(self):
-        self.package(b'matching build resource')
+        self.package({**{v: v.encode() for v in VOICE_VARIANTS}, 'panel4': b'stale resource'})
 
     def test_missing_finished_resource_is_rejected(self):
-        self.package(None)
+        for variant in VOICE_VARIANTS:
+            with self.subTest(variant=variant):
+                self.package({variant: None})

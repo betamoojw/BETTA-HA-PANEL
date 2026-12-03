@@ -144,8 +144,9 @@ The existing mono 16 kHz microphone path feeds detection; no idle audio is sent
 upstream. This path does not add acoustic echo cancellation or noise suppression.
 
 `prepare_custom_wake_model.py` verifies the pinned resource identity and builds
-`build/panel10/xiaozhi-custom-wake.bin`. Packaging copies this build output as a
-separate `.wake-model.bin`, without regenerating it from later dependency state.
+`build/<variant>/xiaozhi-custom-wake.bin` for `panel10`, `panel86-v1` and
+`panel86-v3`. Packaging copies each build's output to
+`betta86-ha-panel-<version>-<variant>.wake-model.bin` without regenerating it.
 GET/PUT `/api/xiaozhi/wake-model` uses authenticated, bounded
 32 KiB chunks with `X-Model-Offset`, a temporary file, final SHA256 verification
 and immutable rename. A 1 MiB storage reserve is required. The model is verified

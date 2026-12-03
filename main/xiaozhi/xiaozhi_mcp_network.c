@@ -38,15 +38,13 @@ cJSON *xiaozhi_mcp_network_info(void)
     /* The Wi-Fi manager serializes the only C6 RPC, with a bounded lock wait.
      * ESP-NETIF queries below read local interface state. Never scan, reconnect
      * or load saved credentials merely to answer a voice question. */
-    bool connected = net_mgr_is_connected();
-    bool ethernet = net_mgr_uses_ethernet();
+    esp_netif_t *active = net_mgr_active_netif();
+    esp_netif_t *station = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_t *netif = active ? active : station;
+    bool connected = active != NULL;
+    bool ethernet = connected && active != station;
     wifi_mgr_sta_ap_info_t ap = {0};
     bool have_ap = connected && !ethernet && wifi_mgr_get_sta_ap_info(&ap) == ESP_OK;
-    esp_netif_t *netif = net_mgr_active_netif();
-    if (!netif)
-    {
-        netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    }
     esp_netif_ip_info_t ip = {0};
     bool have_ip = connected && netif && esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr;
     esp_netif_dns_info_t dns[2] = {0};
@@ -69,9 +67,14 @@ cJSON *xiaozhi_mcp_network_info(void)
         hostname = NULL;
     }
 
-    /* A disconnect during the RPC must not expose the previous lease/AP as
-     * current. Station MAC and hostname remain meaningful while disconnected. */
-    connected = connected && netif == net_mgr_active_netif();
+    /* Keep one interface throughout the RPC. A handover invalidates the
+     * snapshot. Offline station MAC and hostname can still be read locally. */
+    if (active != net_mgr_active_netif())
+    {
+        connected = false;
+        have_mac = false;
+        hostname = NULL;
+    }
     have_ap = have_ap && connected;
     have_ip = have_ip && connected;
     if (have_ap)
@@ -84,7 +87,7 @@ cJSON *xiaozhi_mcp_network_info(void)
         return NULL;
     }
     cJSON *servers = cJSON_AddArrayToObject(result, "dns_servers");
-    bool ok = servers && cJSON_AddStringToObject(result, "interface", ethernet ? "ethernet" : "wifi") &&
+    bool ok = servers && cJSON_AddStringToObject(result, "interface", connected ? (ethernet ? "ethernet" : "wifi") : "none") &&
               cJSON_AddBoolToObject(result, "connected", connected) &&
               cJSON_AddBoolToObject(result, "setup_ap_active", wifi_mgr_is_setup_ap_active()) &&
               add_text(result, "ssid", have_ap ? ap.ssid : NULL) && add_text(result, "bssid", have_ap ? bssid : NULL) &&

@@ -36,5 +36,8 @@ The changes are listed in the [release notes]($site/release-notes.html); install
 Use \`*.factory.bin\` for a first USB installation and \`*.ota.bin\` for an update from the panel. Verify downloads with
 \`SHA256SUMS\`.
 
+For a custom Chinese wake phrase on ETH-2RO or LCD-X, install your variant's \`*.wake-model.bin\`
+under **Settings → AI Assistant**. The built-in wake phrases work without this upload.
+
 All images were built by the release workflow from commit \`$commit\` with ESP-IDF 6.1.
 BODY

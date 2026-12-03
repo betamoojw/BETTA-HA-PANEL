@@ -77,6 +77,8 @@ void ui_pages_set_topbar_auxiliary(lv_obj_t *button) { assert(button != NULL); }
 const lv_font_t *ui_font_role(ui_text_role_t role) { (void)role; return LV_FONT_DEFAULT; }
 const char *ui_i18n_get(const char *key, const char *fallback)
 {
+    if (!strcmp(key, "xiaozhi.talk") && lv_display_get_horizontal_resolution(NULL) == 720)
+        return "Press and hold this button while speaking";
     return !strcmp(key, "xiaozhi.state.speaking_listening") ? "Speaking and listening" : fallback;
 }
 void xiaozhi_status(xiaozhi_status_t *s)
@@ -261,6 +263,11 @@ int main(void)
         lv_obj_send_event(button,LV_EVENT_CLICKED,NULL);
         lv_tick_inc(300);lv_timer_handler();lv_obj_update_layout(screen);
         assert(!lv_obj_is_hidden(panel)&&!lv_obj_is_hidden(talk));
+        if (sizes[i][0] == 720 && sizes[i][1] == 720) {
+            lv_obj_t *caption = lv_obj_get_child(talk, 0);
+            assert(lv_obj_get_width(talk) <= lv_obj_get_content_width(panel));
+            assert(lv_obj_get_height(caption) == lv_font_get_line_height(lv_obj_get_style_text_font(caption, 0)));
+        }
         assert_header_active(button, true);
         assert(opens==prior_opens&&starts==prior_starts);
         assert(lv_obj_get_y(chat)+lv_obj_get_height(chat)<=lv_obj_get_y(talk));
@@ -326,6 +333,10 @@ int main(void)
         assert(lv_obj_get_x(question)>lv_obj_get_x(answer));
         assert(!strcmp(lv_label_get_text(lv_obj_get_child(question,0)),"You"));
         assert(!strcmp(lv_label_get_text(lv_obj_get_child(answer,0)),"AI Assistant"));
+        if (sizes[i][0] == 720 && sizes[i][1] == 720) {
+            lv_obj_t *name = lv_obj_get_child(answer, 0);
+            assert(lv_obj_get_height(name) == lv_font_get_line_height(lv_obj_get_style_text_font(name, 0)));
+        }
         assert(!strcmp(lv_label_get_text(lv_obj_get_child(question,1)),"hello"));
         assert(!strcmp(lv_label_get_text(lv_obj_get_child(answer,1)),"welcome"));
         lv_obj_t *spectrum=lv_obj_get_child(panel,6);

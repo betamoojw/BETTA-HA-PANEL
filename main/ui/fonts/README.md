@@ -2,7 +2,7 @@
 # Fonts of the panel
 
 LVGL's `lv_tiny_ttf` draws text, symbols and monochrome emoji from **five TrueType subsets**.
-Panel10 embeds verified zlib streams and restores each font on first use. Other boards and the simulator read the original const arrays.
+Panel10 and both Panel86 profiles embed verified zlib streams and restore each font on first use. Other boards and the simulator read the original const arrays.
 The same font bytes serve every size selected by the board, text role or user's setting
 (`docs/appearance.md`, "Text size").
 
@@ -20,12 +20,13 @@ tool, commit the result.
 
 ## Chinese subset
 
-`cjk_codepoints.txt` contains 979 codepoints: every Chinese character and
-punctuation mark in the built-in panel catalogs, plus common room and device
-names from `cjk_extra.txt`. It is not full Unicode CJK coverage. Both languages share Noto Sans SC
-outlines; regional traditional glyph-shape variants are not selected dynamically.
-The subset is 289,344 bytes. Keep it compact: S3 XIP copies it into PSRAM at boot,
-so a large font reduces memory available to widgets and Live Display.
+`cjk_codepoints.txt` contains 989 codepoints. It covers the Chinese characters and
+punctuation in the built-in catalogs, common room and device names and the
+utterances in `cjk_extra.txt`, including 慢 (U+6162). Free-form dialogue can
+use the optional extended font below. Both Chinese locales share Noto Sans SC
+outlines. Regional traditional glyph variants are not selected dynamically.
+The subset is 289,640 bytes. Keep it compact because S3 XIP copies it into
+PSRAM at boot, reducing memory available to widgets and Live Display.
 Each requested size has a 32-glyph cache;
 the shared font budget is 96 instances, including text, icons and emoji.
 Regular, bold and measurement fonts share the same CJK fallback at a given size.
@@ -37,7 +38,7 @@ Regenerate with `python3 tools/generate_widget_fonts.py --cjk-manifest --cjk Not
 then run `--check`. Extend `cjk_extra.txt` for additional characters; keep the
 resulting app within each board's OTA slot. The browser uses installed CJK fonts.
 
-## Panel10 font storage
+## Panel10 and Panel86 font storage
 
 Each subset has a checked-in `.ttf.zlib` with the same license as the original.
 At configure time `tools/pack_ui_fonts.py` uses Python's standard library to verify the
@@ -66,7 +67,7 @@ records flash savings, host timings and the PSRAM tradeoff.
 
 ## How the firmware uses them
 
-Waveshare P4 can install the pinned `noto_cjk_reply.ttf.gz` resource for free-form
+Panel10 and Panel86 can install the pinned `noto_cjk_reply.ttf.gz` resource for free-form
 AI Assistant speech and replies. `cjk_reply_manifest.json` records its source and hashes;
 `tools/prepare_reply_font.py --check` validates it. The OFL license above also
 covers this resource. Its 29,417 codepoints are read from a verified local file

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
-"""Exercise the ETH-2RO LCD identification, provisioning and pre-write OTA paths on the host."""
+"""Exercise ETH-2RO audio, LCD identification, provisioning and pre-write OTA paths on the host."""
 import os
 from pathlib import Path
 import re
@@ -60,6 +60,15 @@ class Panel86Tests(unittest.TestCase):
 
     def test_repeated_lcd_id_reads(self):
         self.run_c("test_panel86_lcd_probe.c", [])
+
+    def test_assistant_and_chime_speaker_ownership(self):
+        units = [("xiaozhi/xiaozhi_audio.c", [
+            "xiaozhi_codec_i2s_disable", "reserve_speaker", "xiaozhi_audio_allow_chimes", "open_speaker", "xiaozhi_audio_open",
+            "xiaozhi_audio_chime", "xiaozhi_audio_mic", "xiaozhi_audio_read", "xiaozhi_audio_write",
+            "xiaozhi_audio_output_audible", "xiaozhi_audio_close",
+        ])]
+        self.run_c("test_panel86_audio.c", units, flags=["-pthread", "-DCONFIG_APP_PANEL_86_ETH_2RO=1"],
+                   files=["main/drivers/audio_out.c"])
 
     def test_lcd_probe_transfers(self):
         self.run_c("test_panel86_lcd_transport.c", [], flags=["-I", PANEL86_BSP + "/priv_include"],

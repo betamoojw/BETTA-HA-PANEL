@@ -159,11 +159,14 @@ if(NOT APP_GEN_COMPONENT_VERSIONS_RESULT EQUAL 0)
 ")
 endif()
 
-# Keep panel10 images embedded, but use LVGL's lossless on-demand decoder.
+# Voice profiles use LVGL's lossless on-demand decoder to fit in the existing slots.
 set(NOTIFICATION_EMOJI_SOURCE "${CMAKE_CURRENT_LIST_DIR}/ui/fonts/notification_emoji_data.c")
-if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
     if(NOT CONFIG_LV_USE_LZ4 OR NOT CONFIG_LV_USE_LZ4_INTERNAL OR NOT CONFIG_LV_BIN_DECODER_RAM_LOAD)
-        message(FATAL_ERROR "panel10 requires LV_USE_LZ4, LV_USE_LZ4_INTERNAL and LV_BIN_DECODER_RAM_LOAD; regenerate its sdkconfig from defaults")
+        message(FATAL_ERROR "Voice profiles require LV_USE_LZ4, LV_USE_LZ4_INTERNAL and LV_BIN_DECODER_RAM_LOAD. Back up and regenerate sdkconfig from defaults.")
+    endif()
+    if(CONFIG_APP_PANEL_86_ETH_2RO AND (NOT CONFIG_LV_USE_GIF OR NOT CONFIG_LV_TINY_TTF_FILE_SUPPORT))
+        message(FATAL_ERROR "ETH-2RO voice requires LV_USE_GIF and LV_TINY_TTF_FILE_SUPPORT. Back up and regenerate sdkconfig from defaults.")
     endif()
     set(PACKED_IMAGES_DIR "${CMAKE_CURRENT_BINARY_DIR}/packed_images")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -543,7 +546,7 @@ if(CONFIG_APP_PANEL_VARIANT_S3_480)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/drivers/panels3_bsp_shim")
 endif()
 
-if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
     set(otto_source "${CMAKE_CURRENT_BINARY_DIR}/otto_assets.c")
     file(GLOB otto_inputs "${PROJECT_DIR}/main/ui/assets/otto/*")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${otto_inputs} "${PROJECT_DIR}/tools/generate_otto_assets.py")
@@ -554,6 +557,12 @@ if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
         "xiaozhi/xiaozhi_activity.c" "xiaozhi/xiaozhi_farewell.c" "xiaozhi/xiaozhi_tx.c")
     target_sources(${COMPONENT_LIB} PRIVATE "xiaozhi/xiaozhi_font_store.c" "xiaozhi/xiaozhi_font_api.c")
     idf_component_optional_requires(PRIVATE 78__esp-opus espressif__esp_codec_dev espressif__esp-sr)
+    if(CONFIG_APP_PANEL_86_ETH_2RO)
+        # esp_codec_dev 1.6.2 stops even idle channels on format changes.
+        # Redirect only codec calls, leaving IDF and other drivers untouched.
+        idf_component_get_property(codec_lib espressif__esp_codec_dev COMPONENT_LIB)
+        target_compile_definitions(${codec_lib} PRIVATE i2s_channel_disable=xiaozhi_codec_i2s_disable)
+    endif()
     idf_component_get_property(sr_dir espressif__esp-sr COMPONENT_DIR)
     target_sources(${COMPONENT_LIB} PRIVATE "xiaozhi/xiaozhi_wake_model.c"
         "xiaozhi/xiaozhi_custom_wake.c" "xiaozhi/xiaozhi_custom_model_store.c" "xiaozhi/xiaozhi_custom_model_api.c")
@@ -603,8 +612,8 @@ if(CONFIG_APP_PANEL_VARIANT_10INCH_JC)
     )
 endif()
 
-# Keep catalog contents intact while fitting panel10's existing OTA slots.
-if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+# Keep catalog contents intact while fitting the voice profiles in their OTA slots.
+if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
     set(PACKED_I18N_DIR "${CMAKE_CURRENT_BINARY_DIR}/packed_i18n")
     set(_catalog_inputs "${CMAKE_SOURCE_DIR}/tools/pack_i18n.py")
     foreach(_language es fr pl zh-cn zh-tw)
@@ -660,9 +669,9 @@ endif()
 
 if(HOSTED_C6_FW_BIN)
     set(HOSTED_C6_FW_EMBED "${HOSTED_C6_FW_EMBED_DIR}/hosted_c6_fw.bin")
-    # LCD-X needs the space for voice/camera features and already depends on zlib.
+    # The voice profiles already depend on zlib.
     # Keep other profiles' embedding and dependency sets unchanged.
-    if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+    if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${HOSTED_C6_FW_BIN}" "${CMAKE_SOURCE_DIR}/tools/pack_c6_image.py")
         execute_process(COMMAND "${PYTHON}" "${CMAKE_SOURCE_DIR}/tools/pack_c6_image.py"
@@ -743,7 +752,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE APP_HAVE_WEATHER_PNG_ICONS=$
 set(LIGHT_TEMP_BUTTON_IMAGE_SOURCE "${CMAKE_CURRENT_LIST_DIR}/ui/assets/Temp.c")
 set(LIGHT_RGB_BUTTON_IMAGE_SOURCE "${CMAKE_CURRENT_LIST_DIR}/ui/assets/RGB.c")
 set(LIGHT_RGB_SLIDER_IMAGE_SOURCE "${CMAKE_CURRENT_LIST_DIR}/ui/assets/visiblecolor.c")
-if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
     set(LIGHT_TEMP_BUTTON_IMAGE_SOURCE "${PACKED_IMAGES_DIR}/Temp.c")
     set(LIGHT_RGB_BUTTON_IMAGE_SOURCE "${PACKED_IMAGES_DIR}/RGB.c")
     set(LIGHT_RGB_SLIDER_IMAGE_SOURCE "${PACKED_IMAGES_DIR}/visiblecolor.c")
@@ -766,7 +775,7 @@ target_compile_definitions(
 
 # Every text, symbol, icon and emoji is rendered at run time by lv_tiny_ttf from five committed subsets,
 # see ui/text_font.c and tools/generate_widget_fonts.py. No bitmap font is compiled any more.
-if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
     set(FONT_DIR "${CMAKE_CURRENT_LIST_DIR}/ui/fonts")
     set(PACKED_FONT_DIR "${CMAKE_CURRENT_BINARY_DIR}/packed_fonts")
     foreach(stem poppins_medium poppins_bold mdi noto_emoji noto_cjk)

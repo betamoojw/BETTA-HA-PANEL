@@ -23,10 +23,11 @@
 #include "nvs.h"
 #include "util/flash_gate.h"
 
-#if CONFIG_APP_PANEL_VARIANT_10INCH_1280
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
 #  ifdef CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK
 #    error "Xiaozhi TLS requires the shared WebSocket lock; regenerate sdkconfig from project defaults"
 #  endif
+#  include "app_config.h"
 #  include "xiaozhi_audio.h"
 #  include "xiaozhi_duplex.h"
 #  include "xiaozhi_tx.h"
@@ -762,10 +763,10 @@ static cJSON *cloud_request(bool activate)
     esp_http_client_set_header(h, "Activation-Version", "1");
     esp_http_client_set_header(h, "Content-Type", "application/json");
     char body[512];
-    snprintf(
-        body, sizeof(body),
-        "{\"version\":2,\"language\":\"en\",\"mac_address\":\"%s\",\"uuid\":\"%s\",\"chip_model_name\":\"esp32p4\",\"application\":{\"name\":\"betta-ha-panel-10.1\",\"version\":\"%s\"}}",
-        device, uuid, esp_app_get_description()->version);
+    snprintf(body, sizeof(body),
+             "{\"version\":2,\"language\":\"en\",\"mac_address\":\"%s\",\"uuid\":\"%s\",\"chip_model_name\":\"esp32p4\","
+             "\"application\":{\"name\":\"" APP_NAME "\",\"version\":\"%s\"}}",
+             device, uuid, esp_app_get_description()->version);
     const char *payload = activate ? "{}" : body;
     esp_http_client_set_post_field(h, payload, strlen(payload));
     esp_err_t err = esp_http_client_perform(h);
@@ -1484,6 +1485,9 @@ static void poll_wake(void)
             goto error;
         }
         idle_capture = true;
+#  if CONFIG_APP_PANEL_86_ETH_2RO
+        xiaozhi_audio_allow_chimes();
+#  endif
         wake_last_loud = 0;
         set_state("ready");
     }

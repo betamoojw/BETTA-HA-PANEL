@@ -57,7 +57,8 @@ Settings publish a new generation only after its complete secret record is commi
 `main/CMakeLists.txt` embeds `release/network_adapter_esp32c6_<version>.bin` in the P4 app.
 The 3.1.0 artifact fetched on 2026-11-23 is 1,472,016 bytes, SHA256
 `4ac31b47eb3bf7e239e657173dcb317433a2cc7799a4ec518aeda9856d06d614`.
-Panel10's lossless BC6Z archive is 869,719 bytes; the updater restores it in PSRAM
+Panel10 and both ETH-2RO profiles use BC6Z. The compressed artifact above is 869,719 bytes.
+The updater restores it in PSRAM
 and verifies its length and SHA256 before transfer. Other profiles embed the raw image.
 An earlier local 3.1.0 artifact was 1,385,536 bytes; that is a historical measurement,
 not the current payload budget. Release assets can change under the same version name:
@@ -108,7 +109,7 @@ it would reduce duplicated app storage, not the runtime RAM used by the P4.
 
 ## Panel10 bitmap compression
 
-The panel10 build losslessly compresses the 148 notification emoji bitmaps and
+Panel10 and both ETH-2RO profiles losslessly compress the 148 notification emoji bitmaps and
 three light-control images with LZ4. All 151 images keep their dimensions,
 RGB565/A8 pixels and transparency. `tools/pack_lvgl_images.py` uses only Python's
 standard library and emits build-only C files; the maintained image sources and
@@ -141,7 +142,7 @@ compares raw/packed rendering on light and dark backgrounds for every image.
 
 ## Panel10 translation compression
 
-Panel10 stores the Spanish, French, Polish and two Chinese LVGL catalogs as
+Panel10 and both ETH-2RO profiles store the Spanish, French, Polish and two Chinese LVGL catalogs as
 zlib streams. English and German remain direct flash strings. The build-only
 `tools/pack_i18n.py` uses the maintained JSON catalogs and Python's standard
 library; the generated arrays retain every original JSON byte after decoding.
@@ -166,17 +167,17 @@ acceptance must still exercise language switching and translation export.
 
 ## Panel10 Chinese font compression
 
-Panel10 embeds the Chinese TrueType subset for the panel catalogs as a zlib
-stream. The subset covering the KNX operating presets and network diagnostics contains 988
-codepoints. Its 289,344 bytes compress to 190,250 bytes with Zopfli, saving
-99,094 bytes before decoder code and alignment. Other boards and the simulator use the
+Panel10 and both ETH-2RO profiles embed the Chinese TrueType subset for the panel catalogs as a zlib
+stream. The subset contains 989 codepoints, including 慢 (U+6162) for the
+assistant. Its 289,640 bytes compress to 190,441 bytes with Zopfli, saving
+99,199 bytes before decoder code and alignment. Other boards and the simulator use the
 original font array. Source attribution and the SIL OFL license are in
 `main/ui/fonts/`.
 
 The first text-font setup requests its CJK fallback, even with English selected,
-and expands one 289,344-byte PSRAM buffer shared by every size for the boot
+and expands one 289,640-byte PSRAM buffer shared by every size for the boot
 lifetime. With Panel10's read-only-data-in-PSRAM profile the compressed copy
-also occupies PSRAM. The CJK face alone adds an estimated 190,250 bytes plus
+also occupies PSRAM. The CJK face alone adds an estimated 190,441 bytes plus
 alignment, with temporary zlib work memory during decoding.
 
 The decoder requires a complete zlib stream, exact expanded length, no trailing
@@ -205,7 +206,7 @@ records the paired builds, COM24 slot readback and physical display checks.
 
 ## Additional Panel10 fonts
 
-Panel10 also stores Poppins Medium, Poppins Bold, MDI and Noto Emoji as
+Panel10 and both ETH-2RO profiles also store Poppins Medium, Poppins Bold, MDI and Noto Emoji as
 preverified zlib streams. Together they use 91,003 flash bytes for 148,528
 bytes of original font data. Each decoded face stays in PSRAM for all sizes.
 With all four loaded, the estimated additional steady PSRAM for those font

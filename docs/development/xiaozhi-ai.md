@@ -23,15 +23,12 @@ References: [AI Assistant resources](xiaozhi-resources.md#custom-wake-recognitio
   A `withUserTools: true` list request exposes annotated user tools and enables
   their calls for that initialized connection. See
   [AI Assistant MCP tools](xiaozhi-mcp-tools.md).
-- `main/xiaozhi/xiaozhi_mcp_tools.c`: `panel10` capability adapter for saved
-  speaker volume, brightness and theme, device/system status, display geometry,
-  reboot and the existing HTTPS OTA installer. Other variants return no device
-  capabilities, so no voice tool is advertised on hardware without supported
-  microphone and speaker drivers.
-- `xiaozhi_audio.c`: LCD-X BSP pins, ES8311 output and ES7210 input at 16 kHz.
-  Idle wake/manual capture select MIC1; full-duplex capture also consumes the
-  playback-reference slot through local ESP-SR echo cancellation. Opus decodes
-  to 16 kHz. Audio opens lazily on conversation start or enabled local detection.
+- `main/xiaozhi/xiaozhi_mcp_tools.c` provides saved volume, brightness and theme,
+  device/system status, display geometry, reboot and HTTPS OTA on voice-capable boards.
+- `xiaozhi_audio.c` uses the board's BSP pins and touch I²C bus for ES8311 output
+  and ES7210 input at 16 kHz. Wake/manual capture uses MIC1. In full duplex,
+  ESP-SR uses MIC3 as the playback reference. ETH-2RO also routes
+  [chimes](../hardware/peripherals.md#optional-chime-output) through this driver.
 - `xiaozhi_duplex.c`: independent core-0 capture and playback tasks with bounded queues.
   The session worker passes cleaned microphone PCM to Opus and queues decoded
   replies, waiting up to 150 ms for playback space. It stops both paths before closing codecs or releasing buffers.
@@ -49,14 +46,15 @@ References: [AI Assistant resources](xiaozhi-resources.md#custom-wake-recognitio
 - `components/webui/www/js/xiaozhi.js`: immediate-save controls, scoped reset,
   pointer/keyboard push-to-talk and cancellation on page exit.
 
-Only `panel10` links `78/esp-opus` 1.0.5, `espressif/esp-sr` 2.4.7 and the audio implementation. Other
-variants compile an unsupported implementation. The SDL path does not call
-the hardware assistant.
+`CONFIG_APP_FEATURE_VOICE_ASSISTANT` selects `panel10`, `panel86-v1` and `panel86-v3`.
+They link `78/esp-opus` 1.0.5 and `espressif/esp-sr` 2.4.7. Other boards
+report voice as unsupported. SDL does not call the hardware assistant.
 
 Pairing uses HTTPS and the certificate bundle; WebSocket endpoints must use
 WSS. A URL/token pair is committed in one NVS blob under `xiaozhi`; flash writes
-use the shared OTA gate. The persisted UUID matches both activation and WS
-headers. Pairing lasts at most 180 seconds; manual/alternating capture at most 60.
+use the shared OTA gate. Activation and WebSocket headers use the P4 base MAC
+and persistent UUID across Ethernet and Wi-Fi. Pairing lasts at most 180 seconds.
+Manual/alternating capture lasts at most 60 seconds.
 Realtime capture continues across replies until idle timeout or explicit cancellation.
 Pairing begins only after an explicit command. Enabling alone does not contact
 the cloud. When independently enabled and paired, local wake detection runs
@@ -73,8 +71,9 @@ After first use the idle worker remains allocated until reboot.
 ## Checks
 
 Run the `knx_mcp` host test, `node --test tests/webui/xiaozhi.test.mjs`, the
-full web test glob, `python tools/check_web.py`, the font/catalog checks and a
-`panel10` build.
+full web test glob, `python tools/check_web.py`, the font/catalog checks and
+serial builds of affected profiles. See the [ETH-2RO v1.3 Ethernet results](panel86-voice-validation.md)
+and [remaining audio checks](../hardware/panel86.md#audio-checks). The COM24 results below cover LCD-X only.
 Hardware acceptance must cover off-by-default privacy, pairing, hold/release,
 speaker reply, disable during pairing/listening, reconnect and screen stability.
 Full-duplex acceptance also needs speech during playback, reference-channel
@@ -202,9 +201,9 @@ session rather than uploading untreated simultaneous playback/capture.
 `audio_tx_frames`, `audio_rx_frames`, `audio_tx_during_playback`, `barge_ins`,
 `aec_frames`, `aec_playback_frames`, `audio_capture_drops`, `aec_ref_peak_max_playback`,
 input/reference/clean peaks, processing time and capture/playback stack margins.
-No audio is retained. `barge_ins` counts server-recognized turns that interrupt
-local playback. Counters show pipeline activity; bounded acoustic acceptance is
-recorded in the [acceptance baseline](xiaozhi-acceptance.md#acceptance-and-limits).
+No audio is retained. `barge_ins` counts recognized turns that cancel an active reply or remaining playback.
+It stays unchanged if the reply ends and playback drains before recognition arrives.
+See the [acoustic acceptance baseline](xiaozhi-acceptance.md#acceptance-and-limits).
 
 ## Otto Robot assets
 
@@ -217,8 +216,8 @@ reduces frames to 96 × 96 while retaining timing and expression sequences:
 only Python's standard library to embed and verify these maintained GIFs.
 Pillow is needed only to regenerate them from the pinned upstream archive.
 
-Panel10 enables LVGL GIF decoding and embeds the images in application rodata;
-the unchanged OTA partition carries them without a filesystem migration.
+The three voice profiles enable LVGL GIF decoding and embed the images in
+application rodata. The OTA slots and filesystem stay unchanged.
 The guarded `/api/xiaozhi/emoji?emotion=happy` route serves the same bytes to
 the browser, with unknown names mapped to neutral. Other boards keep their
 unsupported assistant behavior and do not include these assets.

@@ -101,8 +101,10 @@ static void close_dialog(const char *reason)
     status.listening = false; xiaozhi_session_reset(&stream, false);
     end_dialog(reason); conversation(false); set_state(status.enabled ? "ready" : "disabled");
 }
-void xiaozhi_duplex_flush(void) {}
-void xiaozhi_duplex_stats(xiaozhi_duplex_stats_t *out) { *out = (xiaozhi_duplex_stats_t){0}; }
+static bool playback_active;
+static unsigned flushes;
+void xiaozhi_duplex_flush(void) { playback_active = false; ++flushes; }
+void xiaozhi_duplex_stats(xiaozhi_duplex_stats_t *out) { *out = (xiaozhi_duplex_stats_t){.playing = playback_active}; }
 bool xiaozhi_duplex_play(const int16_t *samples, int count)
 { assert(samples == pcm && count == 960); if (check_pump_order) assert(pumped_before_play); ++queued_audio; return true; }
 bool xiaozhi_duplex_take(xiaozhi_duplex_frame_t *frame) { assert(frame == duplex_frame); return false; }
@@ -235,6 +237,33 @@ static void audio(void)
     xiaozhi_session_reset(&stream, true); now += 25000000; activity = xiaozhi_activity_revision();
     receive_packet(&p); assert(queued_audio == 1 && activity == xiaozhi_activity_revision());
 }
+static void interruption_order(void)
+{
+    start_voice();
+    packet("tts", "start", NULL);
+    packet("tts", "stop", NULL);
+    unsigned before = flushes;
+    /* The server can stop a reply before reporting the next transcript.
+     * With no PCM left, the panel has nothing to interrupt. */
+    packet("stt", NULL, "三加四等于几？");
+    assert(!status.barge_ins && flushes == before && !stream.drop_audio);
+    packet("tts", "start", "七");
+    assert(!status.barge_ins && flushes == before + 1 && !strcmp(status.reply, "七"));
+
+    /* A stop with a local PCM tail still needs a flush. */
+    playback_active = true;
+    packet("tts", "stop", NULL);
+    packet("stt", NULL, "换一个问题");
+    packet("stt", NULL, "换一个问题");
+    assert(status.barge_ins == 1 && flushes == before + 2 && stream.drop_audio);
+    assert(!playback_active);
+
+    packet("tts", "start", "请说");
+    assert(!stream.drop_audio && status.barge_ins == 1);
+    /* Active TTS also counts when the next PCM frame has yet to arrive. */
+    packet("stt", NULL, "暂停");
+    assert(status.barge_ins == 2 && flushes == before + 4 && stream.drop_audio);
+}
 static void capture(void)
 {
     open_manual(); now += 25000000; uint32_t activity = xiaozhi_activity_revision();
@@ -345,7 +374,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "noncommands")) noncommands();
     else if (!strcmp(argv[1], "long-text")) long_text();
     else if (!strcmp(argv[1], "commands")) commands_test();
-    else if (!strcmp(argv[1], "audio")) audio();
+    else if (!strcmp(argv[1], "audio")) { audio(); interruption_order(); }
     else if (!strcmp(argv[1], "capture")) capture();
     else if (!strcmp(argv[1], "timeout")) timeout_test();
     else if (!strcmp(argv[1], "queue")) queue_test();

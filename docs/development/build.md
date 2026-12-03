@@ -44,31 +44,30 @@ shasum -a 256 release/network_adapter_esp32c6_3.1.0.bin   # 4ac31b47eb3bf7e239e6
 
 The build embeds it and the P4 updates the C6 over SDIO when needed. Without the file the build warns and skips that
 updater ([adapter policy](https://github.com/andre68723/BETTA-HA-PANEL/blob/main/release/README.md#esp-hosted-c6-firmware-source)).
-On `panel10`, the build validates and losslessly compresses the bundled image with `tools/pack_c6_image.py`.
+On `panel10`, `panel86-v1` and `panel86-v3`, the build validates and losslessly compresses the bundled image with `tools/pack_c6_image.py`.
 The updater expands it in PSRAM only when versions differ, checks its exact length and SHA256 before transfer,
 and releases the buffer on completion or failure. Other profiles retain their existing embedding.
 Regression checks: `python -m unittest discover -s tests/tools -p test_pack_c6_image.py` and `tools/test_host.sh`
 (the native decoder checks need zlib development files, or the fetched zlib component).
 
-Panel10 also generates lossless LZ4 versions of notification/light bitmaps during
-configuration. It requires `CONFIG_LV_USE_LZ4`, `CONFIG_LV_USE_LZ4_INTERNAL` and
-`CONFIG_LV_BIN_DECODER_RAM_LOAD`, enabled by its defaults. For an existing build,
+These three profiles generate lossless LZ4 versions of notification/light bitmaps during
+configuration. Their defaults enable the required `CONFIG_LV_USE_LZ4`, `CONFIG_LV_USE_LZ4_INTERNAL`
+and `CONFIG_LV_BIN_DECODER_RAM_LOAD`. For an existing build,
 back up its sdkconfig and regenerate from the maintained defaults. Compare
 any previous local overrides before flashing. See [bitmap storage](../hardware/storage.md#panel10-bitmap-compression).
 
-Panel10 also packs the five generated LVGL translation catalogs with Python's
+All three pack the five generated LVGL translation catalogs with Python's
 standard-library zlib. English and German retain their direct flash strings.
 The other catalogs are expanded into bounded temporary PSRAM buffers for parsing,
 then freed; the parsed translations and custom overrides use the existing path.
 No extra Python package or partition migration is needed. See
 [translation storage](../hardware/storage.md#panel10-translation-compression).
 
-Panel10 compresses the existing CJK UI font during configuration and restores
+Each compresses the existing CJK UI font during configuration and restores
 one shared PSRAM copy during initial text-font setup, including in English.
 Other profiles and SDL keep the original
 array. WakeNet models use the smaller of default and filtered zlib compression
-with identical restored bytes and the existing decoder. Compiler optimization
-flags and partition sizes are unchanged. See the
+with identical restored bytes and the existing decoder. The partition sizes stay unchanged. See the
 [font/model storage budget](../hardware/storage.md#panel10-chinese-font-compression)
 for the PSRAM tradeoff; measure the completed image's OTA headroom rather than
 adding the individual payload savings.
@@ -118,6 +117,9 @@ Use `scripts/build.sh panel86-v1 build` for P4 v1.x or `scripts/build.sh panel86
 P4 v3.x. On Windows use `./scripts/build.ps1` with the same arguments. These presets share
 `dependencies.lock.panel86`, the 32 MiB P4 partition table and the LCD-4B defaults. They have
 separate build directories, silicon limits, PSRAM clocks, OTA project names and update assets.
+Both enable `CONFIG_COMPILER_OPTIMIZATION_SIZE` and include [AI Assistant](xiaozhi-ai.md).
+Use the maintained defaults when migrating a pre-assistant build. The measurements below
+predate voice support. Check the finished image against the OTA slot for each revision.
 See the [board guide](../hardware/panel86.md) for the wiring, editor controls and hardware acceptance checks.
 
 The 2026-11-29 Windows builds used ESP-IDF 6.1.1 and the `dev` worktree based on `f5a91997`.

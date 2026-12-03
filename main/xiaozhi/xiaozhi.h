@@ -74,7 +74,7 @@ esp_err_t xiaozhi_command(const char *action, int value);
 esp_err_t xiaozhi_configure_wake(int word, const char *phrase);
 /** @brief Persist the emoji style from an HTTP or settings worker, never under the display lock. */
 esp_err_t xiaozhi_set_emoji_style(int value);
-/** @brief Register assistant routes, including upload routes on LCD-X.
+/** @brief Register assistant routes, including resource uploads on voice profiles.
  * @return ESP_OK on success or the first registration error; earlier registrations are not rolled back.
  */
 esp_err_t xiaozhi_api_register(httpd_handle_t server);

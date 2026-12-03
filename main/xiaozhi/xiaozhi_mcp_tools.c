@@ -13,7 +13,7 @@
 
 #include "sdkconfig.h"
 
-#if CONFIG_APP_PANEL_VARIANT_10INCH_1280
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
 
 #  include <stdio.h>
 #  include <string.h>
@@ -32,6 +32,7 @@
 #  include "freertos/FreeRTOS.h"
 #  include "freertos/task.h"
 #  include "ha/ha_client.h"
+#  include "net/net_mgr.h"
 #  include "net/wifi_mgr.h"
 #  include "settings/runtime_settings.h"
 #  include "ui/display_geometry.h"
@@ -120,6 +121,9 @@ static cJSON *device_status(void)
     cJSON *result = cJSON_CreateObject();
     cJSON_AddStringToObject(result, "board", APP_BOARD_DESCRIPTION);
     cJSON_AddBoolToObject(result, "wifi_connected", wifi_mgr_is_connected());
+#  if CONFIG_APP_ETHERNET_IP101
+    cJSON_AddBoolToObject(result, "ethernet_connected", net_mgr_uses_ethernet());
+#  endif
     cJSON_AddBoolToObject(result, "home_assistant_connected", ha_client_is_connected());
     cJSON_AddNumberToObject(result, "brightness", display_get_brightness_percent());
     cJSON_AddStringToObject(result, "theme", theme_palette_active_id());

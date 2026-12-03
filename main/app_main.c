@@ -325,7 +325,7 @@ void app_main(void)
     reboot_log_init(); /* why the previous run ended: needs NVS, before anything else can restart */
     ESP_ERROR_CHECK(init_littlefs());
     coredump_archive_init(); /* preserve the previous panic before network/UI can fail again */
-#if CONFIG_APP_PANEL_VARIANT_10INCH_1280
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
     xiaozhi_custom_model_store_init();
     xiaozhi_font_store_init(); /* Hash the optional immutable font before UI/HTTP can use it. */
 #endif

@@ -1,20 +1,15 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 -->
 # AI Assistant
 
-AI Assistant is an optional cloud voice assistant for the Waveshare
-ESP32-P4-WIFI6-Touch-LCD-10.1 (LCD-X, `panel10`). It is off by default.
-Other board variants report voice audio as unsupported.
-The display name does not change your saved wake phrase, pairing or the Xiaozhi
-cloud service. Recognized speech and cloud replies are shown without renaming their content.
+AI Assistant uses the Xiaozhi voice service on the Waveshare [LCD-X](hardware/panel10.md)
+(`panel10`) and [ETH-2RO](hardware/panel86.md) (`panel86-v1`, `panel86-v3`).
+It is off by default. Other images, including the standalone LCD-4B `panel4`, do not support voice audio.
 
 Configured [KNX communication objects](knx.md) are available to the assistant
 through MCP when KNXnet/IP is enabled. Object permissions apply to voice commands;
 the assistant cannot change KNX configuration or enable the interface.
 
 ## Device tools
-
-The assistant advertises tools only on `panel10`, the profile with a supported
-microphone and speaker:
 
 - **Common Tools:** read device/network/display status, set assistant volume,
   set active display brightness, select a theme and query/control layout-bound HA entities.
@@ -33,15 +28,13 @@ client you trust.
 Brightness, theme and volume changes use the same saved settings as the panel
 and editor. Firmware URLs must pass the panel's existing HTTPS, image identity
 and OTA compatibility checks. Camera capture, screenshot upload, image preview
-and asset-download tools are not advertised because this profile has no matching
-safe capability adapter.
+and asset-download tools are unavailable.
 
 Ask **"What is this panel's IP address?"** or **"Which Wi-Fi network are you
-connected to, and how strong is the signal?"** The network tool reads the
-panel's current Wi-Fi name, signal in dBm, channel, LAN IPv4 address, gateway,
-netmask, IPv4 DNS servers, hostname and MAC address. Unavailable fields are
-reported as unknown. It does not read passwords or change network settings;
-a Wi-Fi connection alone does not prove internet access.
+connected to, and how strong is the signal?"** The network tool reports the active
+interface, IPv4 address, gateway, netmask, DNS servers, hostname and MAC address.
+Wi-Fi name, signal strength and channel are available when Wi-Fi is active.
+Unavailable fields are unknown. The tool cannot read passwords or change network settings.
 
 Ask **"Which Home Assistant entities are on this panel?"** or
 **"What is the living room temperature shown on this panel?"** The assistant can
@@ -72,11 +65,11 @@ WLED power control and state feedback; other actions currently have local tests.
    by the panel. Pairing retries expire after three minutes.
 4. Wait for **Ready**. If pairing expired, start it again.
 
-Pairing sends the device identifier and firmware information to the Xiaozhi
-service. Audio goes to that service only during a conversation started with Talk
-or a detected wake word. Optional wake-word
-recognition runs locally; idle microphone samples are not uploaded.
-It requires internet access and an account with the cloud service.
+Pairing requires internet access and a Xiaozhi account. It sends the device
+identifier and firmware information to the service. On ETH-2RO, Ethernet
+and Wi-Fi use the same pairing. A network change may end the current conversation.
+Only Talk or a detected wake phrase starts a conversation and sends audio.
+Wake detection runs locally. Idle microphone samples are not uploaded.
 
 ## Conversation
 
@@ -200,8 +193,8 @@ wake and normal closes; a later fault can replace it, so collect it promptly. Re
 assistant preferences or pairing again is not a routine connection-recovery step.
 Closing an error popup acknowledges the guidance without deleting that diagnosis.
 
-The [accepted firmware and recovery guide](development/assistant-spectrum-baseline.md#restore-or-roll-back)
-describes returning to the locally retained image if a later firmware introduces a regression.
+The [COM24 recovery guide](development/assistant-spectrum-baseline.md#restore-or-roll-back)
+applies only to LCD-X. On ETH-2RO, use the [image for your chip revision](hardware/panel86.md#firmware-selection).
 
 ## Custom wake phrase
 
@@ -214,7 +207,7 @@ phrases are supported by the custom model. Choose a distinctive phrase and test
 it in your room; sensitivity and false activations depend on speech and noise.
 The bundled presets remain available: Ni hao Xiao Zhi, Hi ESP and Jarvis.
 
-Install the matching `.wake-model.bin` release resource once using the file
+Install the `.wake-model.bin` for your firmware version and board profile once using the file
 picker shown for custom phrases. The panel checks its size and SHA256 before
 using it. An interrupted upload can be restarted with the same file. The model
 survives firmware updates and reset of assistant preferences. Without it, custom
@@ -246,6 +239,9 @@ Noto Sans SC outlines, not separate regional Traditional Chinese glyph shapes.
 The browser uses its installed fonts.
 
 ## Validation limits
+
+The COM24 results below apply to LCD-X only. Both ETH-2RO revisions still need
+[physical audio checks](hardware/panel86.md#audio-checks).
 
 The current local [dc55fb12 baseline](development/assistant-spectrum-baseline.md)
 records COM24 acceptance of speech, interruption/AEC, goodbye/rewake, real spectrum,
@@ -279,7 +275,7 @@ available brightness values. The owner confirmed replies, auto-close, touch and
 normal output. This remains a bounded trial. A successful build alone does not establish
 voice hardware support on another board.
 
-[Implementation](development/xiaozhi-ai.md) · [Waveshare panel](hardware/panel10.md)
+[Implementation](development/xiaozhi-ai.md) · [LCD-X](hardware/panel10.md) · [ETH-2RO](hardware/panel86.md)
 
 On 2026-10-24, the AI agent header icon build (`a4eeaa88-dirty`, app SHA256
 `514afdf107d81d5b5e8b6ce5c701f6e413329e83e9e186277ccb0b1b0dbcba79`)

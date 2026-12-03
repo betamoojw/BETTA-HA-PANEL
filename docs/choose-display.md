@@ -14,7 +14,7 @@ and bottom navigation; the reserved bars use 120 pixels of screen height.
 | --- | --- | --- | --- | --- | --- |
 | [Guition ESP32-S3-4848S040](hardware/panels3.md) | 4-inch, 480 × 480 | 480 × 360 | `panels3` | Audio/camera sensing disabled | Build/simulator, physical display/touch and LAN editor/API checked; OTA trial pending |
 | [Waveshare LCD-4B](hardware/panel4.md) | 4-inch, 720 × 720 | 720 × 600 | `panel4` | Chimes; no camera sensing | Exercised on a v1.3 unit |
-| [Waveshare ETH-2RO](hardware/panel86.md) | 4-inch, 720 × 720 | 720 × 600 | `panel86-v1` / `panel86-v3` | Chimes; IP101, RS485 and two relays | JD9365DA display and touch tested on P4 v1.3. P4 v3 has build and host coverage. |
+| [Waveshare ETH-2RO](hardware/panel86.md) | 4-inch, 720 × 720 | 720 × 600 | `panel86-v1` / `panel86-v3` | Optional AI Assistant and chimes. IP101, RS485 and two relays. | JD9365DA display and touch tested on P4 v1.3. P4 v3 has build and host coverage. Audio unverified on both. |
 | [M5Stack Tab5](hardware/tab5.md) | 5-inch, 1280 × 720 / 720 × 1280, automatic rotation | 1280 × 600 / 720 × 1160 | `tab5` | Chimes; light/presence sensing, off by default | One ST7121/v1.3 device trial on 2026-10-05 |
 | [Waveshare LCD-X 10.1-inch](hardware/panel10.md) | 10.1-inch, 1280 × 800 | 1280 × 680 | `panel10` | Optional AI Assistant audio; light/presence sensing, off by default | Rev3.2 display/touch and LAN checked; bounded camera trial passed |
 | [Guition JC8012P4A1, original panel](hardware/paneljc.md) | 10.1-inch, 1280 × 800 | 1280 × 680 | `paneljc` | Audio disabled; light/presence sensing | Exercised on hardware |

@@ -7,9 +7,30 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define SDL_MAIN_HANDLED
 #include <SDL.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Reply font line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+
+/* COM27, English UI: both speech bubbles must draw 请从一慢慢数到50。
+ * even before the optional transcript resource is installed. */
+static void check_panel86_transcript(bool installed)
+{
+    const uint32_t phrase[] = {0x8bf7, 0x4ece, 0x4e00, 0x6162, 0x6162, 0x6570, 0x5230, '5', '0', 0x3002};
+    ui_fonts_set_board(TEXT_BOARD_PANEL4);
+    const lv_font_t *bases[] = {ui_font_role(UI_TEXT_LABEL), ui_font_role(UI_TEXT_VALUE)};
+    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); ++i) {
+        const lv_font_t *font = ui_font_reply(bases[i]);
+        CHECK((font != bases[i]) == installed);
+        for (size_t j = 0; j < sizeof(phrase) / sizeof(phrase[0]); ++j) {
+            lv_font_glyph_dsc_t glyph = {0};
+            CHECK(lv_font_get_glyph_dsc(font, &glyph, phrase[j], 0));
+            CHECK(!glyph.is_placeholder && glyph.box_w && glyph.box_h && glyph.adv_w);
+        }
+    }
+    ui_fonts_set_board(TEXT_BOARD_WIDE10);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc >= 2); lv_init(); ui_fonts_set_board(TEXT_BOARD_WIDE10);
@@ -17,8 +38,10 @@ int main(int argc, char **argv)
     lv_timer_pause(lv_display_get_refr_timer(d));
     const lv_font_t *base = ui_font_role(UI_TEXT_LABEL);
     CHECK(ui_font_reply(base) == base); /* No resource: safe built-in fallback. */
+    check_panel86_transcript(false);
     xiaozhi_font_test_paths(argv[1], CJK_REPLY_BYTES, CJK_REPLY_SHA256);
     xiaozhi_font_store_init(); CHECK(xiaozhi_font_available());
+    check_panel86_transcript(true);
     const lv_font_t *reply = ui_font_reply(base);
     CHECK(reply != base && reply == ui_font_reply(base));
     CHECK(reply->line_height == base->line_height && reply->base_line == base->base_line);

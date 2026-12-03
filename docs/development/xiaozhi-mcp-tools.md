@@ -7,7 +7,7 @@ commit `c435f99a88066029ec2dbd2d758c8cc9d051565b`.
 
 ## Inventory
 
-Capability registration is deliberate. `panel10` currently exposes:
+The assistant on `panel10`, `panel86-v1` and `panel86-v3` uses the same tool inventory.
 
 | Group | Tools |
 | --- | --- |
@@ -40,7 +40,7 @@ outside the display lock.
 
 The dispatcher requires the adapter symbols from that translation unit. Do not
 define weak unsupported fallbacks in the dispatcher: the static-library linker
-can resolve its references to those fallbacks and omit the real panel10 adapter.
+can resolve its references to those fallbacks and omit the supported board adapter.
 Other variants use the explicit unsupported implementation in the adapter file.
 
 The port tightens two upstream boundaries:
@@ -193,22 +193,22 @@ unconfirmed; this MCP update does not claim to fix the display symptom.
 ## Network query
 
 `self.get_network_info` takes no arguments and needs no User Only opt-in.
-`xiaozhi_mcp_network.c` reads the current station through `wifi_mgr` and
-ESP-NETIF, returning `connected`, `setup_ap_active`, `ssid`, `bssid`,
-`rssi_dbm`, `channel`, `ip_address`, `netmask`, `gateway`, `dns_servers`,
-`hostname` and `mac_address`, with `interface: "wifi"`.
+`interface` is `ethernet`, `wifi` or `none`. `connected` indicates a usable local
+route with IPv4. Internet access is unverified. Ethernet takes priority when
+both routes are usable. IP101 builds include `ethernet_connected` alongside
+`wifi_connected` in `self.get_device_status`.
 
-Addresses and the main/backup DNS list are IPv4. Unknown scalar fields are
-`null`; an empty DNS list means no IPv4 servers could be read. A disconnected
-station omits its old lease/AP details, even if disconnection happens during
-collection. MAC and hostname may remain available offline. An AP-info timeout
-does not discard readable local IP information. `connected` is the Wi-Fi
-manager's connection state, not a claim that the internet or cloud is reachable.
+`xiaozhi_mcp_network.c` reads `ip_address`, `netmask`, `gateway`, `dns_servers`,
+`hostname` and `mac_address` from the selected ESP-NETIF interface. It checks
+`setup_ap_active` separately. Only Wi-Fi uses the serialized AP query for
+`ssid`, `bssid`, `rssi_dbm` and `channel`. A timeout preserves readable IP data.
+Unknown scalars are `null`. The DNS list contains available IPv4 servers.
 
-The call runs in the existing worker, uses the serialized Wi-Fi AP-info getter
-and never scans, reconnects, saves settings or reads credentials. Its fixed
-output fields contain no Wi-Fi password, setup password or service token.
-Allocation failure returns an MCP tool error rather than a partial snapshot.
+If the route switches during collection, the response reports `none` and
+discards the previous interface details. Query again for the new route.
+Offline station MAC and hostname may remain available. Pairing uses the P4
+base MAC and saved client UUID regardless of the route. The worker never scans,
+reconnects or reads credentials for this query. Allocation failure returns an MCP error.
 
 ## Checks
 
@@ -221,8 +221,8 @@ in one static library, then checks discovery and dispatch through the public
 MCP entry point. It reproduces missing Common Tools in the original 45ef89d
 image; after the fix, the final ELF must contain strong adapter symbols.
 
-`xiaozhi_mcp_network` tests the production collector with interface stubs:
-connected/offline/setup states, disconnect during collection, absent interface,
+`xiaozhi_mcp_network` tests the production collector with interface stubs.
+Cases include wired-only, Wi-Fi fallback, offline/setup, route changes during collection,
 failed reads, zero lease, IPv4 DNS filtering, JSON escaping and allocation
 failure. `knx_mcp` checks discovery, dispatch without user-only opt-in,
 unexpected-argument rejection and unsupported-board capability filtering.

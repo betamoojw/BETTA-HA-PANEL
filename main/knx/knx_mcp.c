@@ -48,8 +48,8 @@ static const tool_t tools[] = {
      "{\"type\":\"object\",\"properties\":{\"theme\":{\"type\":\"string\"}},\"required\":[\"theme\"],\"additionalProperties\":false}",
      TOOL_COMMON},
     {"self.get_network_info",
-     "Read this panel's current Wi-Fi connection, SSID, signal (dBm), channel, LAN IPv4 address, gateway, netmask, DNS, hostname and MAC. "
-     "Null fields are unknown. No passwords; connected does not prove internet access.",
+     "Read active Ethernet or Wi-Fi, LAN IPv4 address, gateway, netmask, DNS, hostname and MAC. Wi-Fi adds SSID, signal (dBm) and channel. "
+     "Null means unknown. No passwords. Connected does not prove internet access.",
      "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", TOOL_COMMON},
     {"self.ha.list_entities",
      "Discover Home Assistant entities used by the current panel layout, with names, controllability and latest cached states. Search "

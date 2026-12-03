@@ -78,8 +78,10 @@ A plain message remains until dismissed; a new message replaces it.
 
 On displays with chime support (Waveshare 4-inch and Tab5), **Settings → Sound** turns sounds on. Sound starts off at
 **60 %** volume with *mute during night mode* on; muting follows the night schedule even if a touch has woken the
-screen. **Test chime** plays at the selected volume. The 10-inch panels have no Sound page. Validation status per
-device: [Cameras and chimes](hardware/peripherals.md#optional-chime-output).
+screen. **Test chime** plays at the selected volume. On [ETH-2RO](hardware/panel86.md),
+chimes can play while the assistant waits for a wake phrase. An active conversation takes priority.
+The 10-inch panels have no Sound page. See [Cameras and chimes](hardware/peripherals.md#optional-chime-output)
+for device test results.
 
 ## Dismiss and recall
 

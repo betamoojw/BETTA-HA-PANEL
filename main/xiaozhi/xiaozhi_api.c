@@ -198,13 +198,13 @@ static esp_err_t guarded_get(httpd_req_t *r)
     return http_guard_handle(r, get_status);
 }
 
-/** @brief Serve a built-in Otto GIF on LCD-X, falling back to neutral for unknown names.
+/** @brief Serve a built-in Otto GIF on voice profiles, falling back to neutral for unknown names.
  *
  * Other boards return HTTP 404 rather than advertising an unavailable asset.
  */
 static esp_err_t emoji_asset(httpd_req_t *req)
 {
-#if CONFIG_APP_PANEL_VARIANT_10INCH_1280
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
     char query[80], emotion[24] = "neutral";
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK)
     {
@@ -231,7 +231,7 @@ static esp_err_t guarded_post(httpd_req_t *r)
 
 esp_err_t xiaozhi_api_register(httpd_handle_t server)
 {
-#if CONFIG_APP_PANEL_VARIANT_10INCH_1280
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
     extern esp_err_t xiaozhi_font_api_register(httpd_handle_t server);
     extern esp_err_t xiaozhi_custom_model_api_register(httpd_handle_t server);
     esp_err_t model_err = xiaozhi_custom_model_api_register(server);

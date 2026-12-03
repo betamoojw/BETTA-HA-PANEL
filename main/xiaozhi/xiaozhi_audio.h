@@ -5,9 +5,17 @@
  * @brief Codec lifecycle and PCM capture and playback interface.
  */
 #pragma once
-#include <stdint.h>
-#include <stdbool.h>
 #include "esp_err.h"
+#include "sdkconfig.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#if CONFIG_APP_PANEL_86_ETH_2RO
+/** @brief Allow chimes after the assistant has entered muted wake standby or closed. */
+void xiaozhi_audio_allow_chimes(void);
+/** @brief Borrow the ETH-2RO speaker for a cancellable tone outside an active session. */
+esp_err_t xiaozhi_audio_chime(const int16_t *pcm, size_t samples, int volume, bool (*cancel)(void));
+#endif
 /** @brief Open or update the 16 kHz mono speaker at the requested 0-80 percent volume. */
 esp_err_t xiaozhi_audio_open(int volume);
 

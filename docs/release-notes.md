@@ -18,6 +18,12 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   The [network icon and card](top-bar.md#connection-details) follow Ethernet and Wi-Fi changes
   and show the interface addresses, MAC and physical link details.
 
+- Both ETH-2RO images include the optional [AI Assistant](xiaozhi-ai.md) with
+  manual Talk, three built-in wake phrases and a separate model for custom Chinese phrases.
+  Pairing persists across Ethernet and Wi-Fi changes. Conversations take priority
+  over chimes. The [v1.3 Ethernet trial](development/panel86-voice-validation.md)
+  covers voice and chimes. Physical v3.x and interface-switching checks remain open.
+
 - The boot splash, on-panel firmware update screen and documentation use the multicolor BETTA OS logo.
   On the 480 × 480 Guition panel the update screen also shows the progress bar, percentage and transferred bytes below the logo.
 - **KNX registries** on all boards accept up to 512 communication objects with

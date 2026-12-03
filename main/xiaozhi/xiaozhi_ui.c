@@ -162,12 +162,24 @@ static lv_obj_t *text_label(lv_obj_t *parent, ui_popup_label_role_t role)
     return obj;
 }
 
-static void bubble_width(lv_obj_t *bubble, lv_obj_t *body, int available, int percent)
+static int label_width(lv_obj_t *obj)
 {
     lv_point_t size;
-    lv_text_get_size(&size, lv_label_get_text(body), lv_obj_get_style_text_font(body, 0), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&size, lv_label_get_text(obj), lv_obj_get_style_text_font(obj, 0), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
+}
+
+static void bubble_width(lv_obj_t *bubble, lv_obj_t *body, int available, int percent)
+{
+    int width = label_width(body);
+    if (available <= 720)
+    {
+        /* A short reply should not split the speaker's name across lines. */
+        int name_width = label_width(lv_obj_get_child(bubble, 0));
+        width = LV_MAX(width, name_width);
+    }
     int padding = lv_obj_get_style_pad_left(bubble, 0) + lv_obj_get_style_pad_right(bubble, 0);
-    lv_obj_set_width(bubble, LV_MIN(available * percent / 100, LV_MAX(100, size.x + padding + 2)));
+    lv_obj_set_width(bubble, LV_MIN(available * percent / 100, LV_MAX(100, width + padding + 2)));
 }
 
 static void arrange(view_t *v)
@@ -199,9 +211,18 @@ static void arrange(view_t *v)
     lv_obj_update_layout(v->panel);
     int header = LV_MAX(avatar, lv_obj_get_y(v->state) + lv_obj_get_height(v->state)) + 18;
     lv_obj_set_width(v->hint, width);
+    lv_obj_t *talk_label = lv_obj_get_child(v->talk, 0);
+    if (manual && lv_obj_get_width(v->panel) <= 720)
+    {
+        /* Let longer translations use the available width before wrapping,
+         * leaving room for the conversation on the square display. */
+        int insets = lv_obj_get_width(v->talk) - lv_obj_get_content_width(v->talk);
+        int talk_width = label_width(talk_label) + insets + 8;
+        lv_obj_set_width(v->talk, LV_MIN(width, LV_MAX(240, talk_width)));
+    }
     lv_obj_update_layout(v->hint);
-    int talk_height = LV_MAX(48, lv_obj_get_height(lv_obj_get_child(v->talk, 0)) + lv_obj_get_style_pad_top(v->talk, 0) +
-                                     lv_obj_get_style_pad_bottom(v->talk, 0));
+    int talk_height =
+        LV_MAX(48, lv_obj_get_height(talk_label) + lv_obj_get_style_pad_top(v->talk, 0) + lv_obj_get_style_pad_bottom(v->talk, 0));
     lv_obj_set_height(v->talk, talk_height);
     int hint_height = !manual || manual_hint ? lv_obj_get_height(v->hint) : 0;
     int spectrum_height = LV_MIN(96, LV_MAX(44, height / 6));
@@ -266,7 +287,7 @@ static void draw_spectrum(lv_event_t *e)
 static void spectrum_update(view_t *v)
 {
     xiaozhi_spectrum_snapshot_t sound;
-#if CONFIG_APP_PANEL_VARIANT_10INCH_1280 && !defined(BETTA_SIMULATOR)
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT && !defined(BETTA_SIMULATOR)
     xiaozhi_spectrum_snapshot(&sound);
 #else
     memcpy(sound.microphone, v->snapshot.spectrum_mic, sizeof(sound.microphone));
@@ -440,7 +461,7 @@ static void refresh(lv_timer_t *timer)
     }
     layout_changed |= label(v->emoji, xiaozhi_emotion_glyph(s->emotion));
     bool animated = false;
-#if LV_USE_GIF && (CONFIG_APP_PANEL_VARIANT_10INCH_1280 || defined(BETTA_SIMULATOR))
+#if LV_USE_GIF && (CONFIG_APP_FEATURE_VOICE_ASSISTANT || defined(BETTA_SIMULATOR))
     if (s->emoji_style == 0)
     {
         const lv_image_dsc_t *asset = xiaozhi_otto_asset(s->emotion);
@@ -587,7 +608,7 @@ void xiaozhi_ui_create(lv_obj_t *screen)
         return;
     }
     /* A busy worker must not permanently suppress a supported UI at boot. */
-#if CONFIG_APP_PANEL_VARIANT_10INCH_1280 || defined(BETTA_SIMULATOR)
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT || defined(BETTA_SIMULATOR)
     v->snapshot.supported = true;
 #endif
     (void) xiaozhi_status_try(&v->snapshot);

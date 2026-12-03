@@ -12,6 +12,10 @@ config APP_LICENSE_PUBLIC_KEY_HEX
         the issuer private key in firmware. Empty means licensing is not
         configured. License state is informational and never limits features.
 
+config APP_FEATURE_VOICE_ASSISTANT
+    bool
+    default y if APP_PANEL_VARIANT_10INCH_1280 || APP_PANEL_86_ETH_2RO
+
 config APP_ETHERNET_IP101
     bool "IP101 RMII Ethernet"
     depends on APP_PANEL_VARIANT_10INCH_1280 || APP_PANEL_86_ETH_2RO

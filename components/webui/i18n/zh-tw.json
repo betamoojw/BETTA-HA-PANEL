@@ -2065,6 +2065,7 @@
   "knx.refresh": "重新整理快取數值",
   "knx.invalid": "KNX 設定或數值無效，或超出大小限制",
   "knx.object_limit": "KNX 登錄表最多支援 {max} 個通訊物件。",
+  "knx.restore_disable": "請先關閉 KNXnet/IP 再還原此備份，以免自動讀取群組位址。",
   "knx.failed": "KNX 請求失敗",
   "knx.unsaved": "有尚未儲存的變更",
   "knx.saved": "設定已儲存",

@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "knx.h"
 #include "knx_config.h"
+#include "knx_initial_reads.h"
 #include "knx_route.h"
 #include "knx_widget_model.h"
 #include "nvs.h"
@@ -227,12 +228,28 @@ void receive(const knx_telegram_t *t, void *)
     }
 }
 
+/** @brief Account for transport results independently of live feedback. Caller holds state_mutex. */
+bool send_telegram(esp_knx_ip_handle_t handle, knx_address_t address, knx_command_t command, const uint8_t *data, size_t size)
+{
+    esp_err_t result = esp_knx_ip_send(handle, address, command, data, size);
+    if (result != ESP_OK)
+    {
+        ++rejected_count;
+        error = esp_err_to_name(result);
+        return false;
+    }
+    ++sent_count;
+    return true;
+}
+
 void run(void *)
 {
     esp_knx_ip_handle_t handle = nullptr;
     uint32_t bound_ip = 0;
     esp_netif_t *bound_netif = nullptr;
     int64_t retry_at = 0;
+    KnxInitialReads initial;
+    bool idle = false;
     for (;;)
     {
         auto *netif = net_mgr_active_netif();
@@ -251,6 +268,17 @@ void run(void *)
             if (handle && restart)
             {
                 active_generation = 0;
+            }
+            // A queue timeout is only a hint. Recheck after the link/generation checks,
+            // under the same lock used for command admission and registry replacement.
+            if (!restart && handle && idle && initial.pending() && !uxQueueMessagesWaiting(commands))
+            {
+                if (auto address = initial.next(route.initial_sync, objects, by_address, esp_timer_get_time()))
+                {
+                    const uint8_t data = 0;
+                    send_telegram(handle, *address, KNX_COMMAND_READ, &data, 1);
+                    initial.sent_at(esp_timer_get_time());
+                }
             }
         }
         // stop waits for the receive callback, so never hold state_mutex here.
@@ -288,6 +316,7 @@ void run(void *)
                     if (enabled && generation == active_generation)
                     {
                         set_state("running");
+                        initial.start(route.initial_sync);
                         error.clear();
                     }
                 }
@@ -310,7 +339,8 @@ void run(void *)
             }
         }
         Command c;
-        if (xQueueReceive(commands, &c, pdMS_TO_TICKS(200)) == pdTRUE)
+        idle = xQueueReceive(commands, &c, pdMS_TO_TICKS(200)) != pdTRUE;
+        if (!idle)
         {
             std::lock_guard<std::mutex> guard(state_mutex);
             auto *o = find(c.id);
@@ -332,15 +362,10 @@ void run(void *)
                 rejected_count++;
                 continue;
             }
-            esp_err_t result =
-                esp_knx_ip_send(handle, o->parsed_group_address, c.write ? KNX_COMMAND_WRITE : KNX_COMMAND_READ, data.data(), data.size());
-            if (result != ESP_OK)
+            if (!send_telegram(handle, o->parsed_group_address, c.write ? KNX_COMMAND_WRITE : KNX_COMMAND_READ, data.data(), data.size()))
             {
-                rejected_count++;
-                error = esp_err_to_name(result);
                 continue;
             }
-            ++sent_count;
             if (c.write && cacheable_command(*o))
             {
                 const auto scalar = KnxControlScalar(value);

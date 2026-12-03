@@ -45,7 +45,8 @@ bool Multicast(const std::string &text)
 
 /**
  * @brief Bound cJSON tree allocation and recursion before parsing.
- * A valid object has at most nine fields; also allow separators in the two headers.
+ * Count ten fields per object including its array separator, plus all
+ * separators in the root (4), media parameters (4) and initial sync (3).
  */
 bool BoundedJson(std::string_view text)
 {
@@ -73,7 +74,7 @@ bool BoundedJson(std::string_view text)
         {
             quoted = true;
         }
-        else if (c == ',' && ++commas > 9 * KNX_MAX_OBJECTS + 7)
+        else if (c == ',' && ++commas > 10 * KNX_MAX_OBJECTS + 11)
         {
             return false;
         }
@@ -103,7 +104,7 @@ constexpr size_t kMaximumDescriptionLength = 192;
 bool IsKnownField(const char *name)
 {
     constexpr const char *kFields[] = {
-        "id", "name", "description", "group_address", "datapoint_type", "readable", "writable", "unit", "display_precision",
+        "id", "name", "description", "group_address", "datapoint_type", "readable", "writable", "unit", "display_precision", "initial_read",
     };
     return name != nullptr &&
            std::any_of(std::begin(kFields), std::end(kFields), [name](const char *field) { return std::strcmp(name, field) == 0; });
@@ -149,6 +150,47 @@ bool JsonBoolean(const cJSON *object, const char *name, bool &value)
     }
     value = cJSON_IsTrue(item);
     return true;
+}
+
+template <typename T>
+bool OptionalInteger(const cJSON *object, const char *name, int min, int max, T &value)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    if (!item)
+    {
+        return true;
+    }
+    if (!cJSON_IsNumber(item) || item->valueint != item->valuedouble || item->valueint < min || item->valueint > max)
+    {
+        return false;
+    }
+    value = static_cast<T>(item->valueint);
+    return true;
+}
+
+const char *ParseInitialSync(const cJSON *item, KnxInitialSync &sync)
+{
+    if (!cJSON_IsObject(item) || !Fields(item, {"enabled", "interval_ms", "timeout_ms", "retries"}))
+    {
+        return "Invalid KNX initial_sync object or fields";
+    }
+    if (!JsonBoolean(item, "enabled", sync.enabled))
+    {
+        return "KNX initial_sync.enabled must be boolean";
+    }
+    if (!OptionalInteger(item, "interval_ms", 200, 10000, sync.interval_ms))
+    {
+        return "KNX initial_sync.interval_ms must be an integer from 200 to 10000";
+    }
+    if (!OptionalInteger(item, "timeout_ms", 200, 60000, sync.timeout_ms))
+    {
+        return "KNX initial_sync.timeout_ms must be an integer from 200 to 60000";
+    }
+    if (!OptionalInteger(item, "retries", 0, 2, sync.retries))
+    {
+        return "KNX initial_sync.retries must be an integer from 0 to 2";
+    }
+    return nullptr;
 }
 
 bool ValidateObject(const KnxCommunicationObject &object, const std::vector<KnxCommunicationObject> &objects, size_t index,
@@ -218,7 +260,7 @@ bool KnxParseConfiguration(std::string_view json_text, std::vector<KnxCommunicat
         error = "KNX configuration root must be a JSON object";
         return false;
     }
-    if (!Fields(root, {"media_type", "media_parameters", "physical_address", "comObjects"}))
+    if (!Fields(root, {"media_type", "media_parameters", "physical_address", "comObjects", "initial_sync"}))
     {
         cJSON_Delete(root);
         error = "Unknown or duplicate KNX root field";
@@ -289,6 +331,16 @@ bool KnxParseConfiguration(std::string_view json_text, std::vector<KnxCommunicat
         cJSON_Delete(root);
         error = "Invalid KNX root field 'physical_address'";
         return false;
+    }
+    KnxInitialSync sync;
+    if (const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "initial_sync"))
+    {
+        if (const char *issue = ParseInitialSync(item, sync))
+        {
+            cJSON_Delete(root);
+            error = issue;
+            return false;
+        }
     }
     cJSON *objects_array = cJSON_GetObjectItemCaseSensitive(root, "comObjects");
     if (!cJSON_IsArray(objects_array))
@@ -381,6 +433,14 @@ bool KnxParseConfiguration(std::string_view json_text, std::vector<KnxCommunicat
         {
             error = ObjectFieldError(index, "writable");
         }
+        else if (fields.count("initial_read") && !JsonBoolean(item, "initial_read", object.initial_read))
+        {
+            error = ObjectFieldError(index, "initial_read") + ": expected a boolean";
+        }
+        else if (object.initial_read && !object.readable)
+        {
+            error = ObjectFieldError(index, "initial_read") + ": requires readable=true";
+        }
         else if (!JsonString(item, "unit", object.unit, false, 32))
         {
             error = ObjectFieldError(index, "unit");
@@ -435,7 +495,7 @@ bool KnxParseConfiguration(std::string_view json_text, std::vector<KnxCommunicat
     }
     else if (routing)
     {
-        *routing = {std::move(multicast_address), port, parsed_physical_address_value};
+        *routing = {std::move(multicast_address), port, parsed_physical_address_value, sync};
     }
     return valid;
 }

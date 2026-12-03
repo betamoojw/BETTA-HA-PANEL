@@ -12,12 +12,22 @@
 #include <string_view>
 #include <vector>
 
-/** @brief Multicast endpoint and local individual address for KNXnet/IP Routing. */
+/** @brief Opt-in policy for reading selected groups when KNX routing starts. */
+struct KnxInitialSync
+{
+    uint16_t interval_ms = 500;
+    uint16_t timeout_ms = 3000;
+    uint8_t retries = 1;
+    bool enabled = false;
+};
+
+/** @brief Multicast endpoint, local individual address and initial read policy. */
 struct KnxRoutingParameters
 {
     std::string multicast_address;
     uint16_t port = 0;
     knx_address_t physical_address = 0;
+    KnxInitialSync initial_sync;
 };
 
 /** @brief Path shared by LittleFS load and atomic save. */

@@ -88,10 +88,41 @@ descriptions 192 and units 32. Group addresses use main/middle/sub with ranges
 0–15, 0–15 and 0–255. At least one permission must be true.
 Unknown/duplicate fields and unsupported DPTs reject the entire import.
 If a save reports an unrecognized DPT, check the **Build** in the editor sidebar.
-The repository's `tests/knx/knxConfig.json` uses `DPT-7.010` and `DPT-20.1000`,
-which the firmware first accepted in `b09ddf0`. Use firmware with that change
-to import the original file with both subtypes intact. For example, saving
-`DPT-7.10` gives the expected spelling `DPT-7.010`.
+The repository's `tests/knx/knxConfig.json` requires support for both
+initial synchronization and the DPT subtypes `DPT-7.010` and `DPT-20.1000`.
+Firmware first accepted those subtypes in `b09ddf0`. Use the full spelling
+`DPT-7.010`. The editor rejects `DPT-7.10` and suggests the correction.
+**This test file opts in to 61 group reads with no retries.** Saving it
+while KNX is running starts a pass. Use it only on an isolated test network.
+
+## Initial state synchronization
+
+By default, the panel waits for external feedback. To request selected
+states when Routing starts or reconnects, edit the registry in
+**Settings → KNXnet/IP** as an administrator.
+
+1. Add `"initial_sync": {"enabled": true, "interval_ms": 500, "timeout_ms": 3000, "retries": 1}`
+   beside `media_type` at the root.
+2. Add `"initial_read": true` to each **readable feedback object** whose
+   device answers group reads. Start with a few important states.
+3. Save the configuration. If KNX is running, replacing the registry also
+   starts a new synchronization pass.
+
+Both opt-ins are required. Set `initial_sync.enabled` to `false` to stop
+automatic reads and keep your selections. The three numeric fields are
+optional integers. The example shows their defaults.
+
+| Field | Range | Meaning |
+| --- | --- | --- |
+| `interval_ms` | 200–10,000 | Minimum spacing between automatic requests |
+| `timeout_ms` | 200–60,000 | Minimum response window after the last attempt in a pass before retrying |
+| `retries` | 0–2 | Extra passes over addresses still missing valid feedback |
+
+Aliases share one read per group address per pass. Replies update all
+readable aliases. With no reply or other valid bus update, feedback remains
+unknown. Initial sync never writes to a group. Commands retain their separate
+display semantics. Before downgrading to older firmware, remove both new keys
+from the registry. See [timing and isolated tests](development/knx-initial-sync.md).
 
 ## Dashboard widgets
 

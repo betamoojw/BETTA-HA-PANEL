@@ -242,6 +242,62 @@ test("the example is a draft until save, exports as knxConfig.json and reloads i
   assert.equal(types.get("dpt_7_010"), "DPT-7.010");
   assert.equal(types.get("dpt_20_1000"), "DPT-20.1000");
 });
+test("initial reads stay opt-in through registry editing, export and panel backup restore", async () => {
+  let blob;
+  const url = {createObjectURL(file) { blob = file; return "blob:test"; }, revokeObjectURL() {}};
+  const s = setup({}, {URL: url});
+  await s.poll();
+  const registry = JSON.parse(s.node("knxConfig").value);
+  assert.deepEqual(registry, config); // A legacy registry gains no implicit opt-ins.
+  registry.initial_sync = {enabled: true, interval_ms: 500, timeout_ms: 3000, retries: 1};
+  registry.comObjects[0].initial_read = true;
+  const text = JSON.stringify(registry);
+  s.node("knxFile").files = [{size: Buffer.byteLength(text), text: async () => text}];
+  await s.fire("knxFile", "change");
+  await s.poll();
+  await s.fire("knxFormat", "click");
+  await s.fire("knxExport", "click");
+  assert.deepEqual(JSON.parse(await blob.text()), registry);
+  assert.deepEqual(s.model.configuration, config);
+  assert.ok(s.requests.every(r => r.method === "GET"));
+  await s.fire("knxSave", "click");
+  await s.fire("knxReload", "click");
+  assert.deepEqual(JSON.parse(s.node("knxConfig").value), registry);
+  assert.equal(s.model.enabled, false);
+
+  const {run} = loadEditor();
+  const endpoints = {"/api/layout": {pages: []}, "/api/camera/config": {local: {}, sources: []}};
+  const request = s.run("fetch");
+  const requests = [];
+  Object.assign(run("globalThis"), {
+    document: s.run("document"), window: s.run("window"), Blob, URL: url, setTimeout() {},
+    fetch: (path, options) => {
+      requests.push(`${options.method || "GET"} ${path}`);
+      return path.startsWith("/api/knx") ? request(path, options)
+        : {ok: true, json: async () => endpoints[path] || {}};
+    }
+  });
+  await run("downloadBackup()");
+  assert.deepEqual(JSON.parse(await blob.text()).knx, {configuration: registry, enabled: false});
+  s.model.configuration = structuredClone(config);
+  s.node("settingsBackupFile").files = [blob];
+  s.model.enabled = true;
+  requests.length = 0;
+  run('editor.i18nMap = WEB_I18N_BUILTIN["zh-cn"]');
+  await run("restoreBackup()");
+  assert.match(s.node("settingsBackupMsg").textContent, /关闭 KNXnet\/IP.*恢复/);
+  assert.deepEqual(requests, ["GET /api/knx"]);
+  assert.deepEqual(s.model.configuration, config);
+  assert.equal(s.model.enabled, true);
+  s.model.enabled = false;
+  requests.length = 0;
+  await run("restoreBackup()");
+  assert.deepEqual(requests.slice(0, 3), ["GET /api/knx", "PUT /api/knx/config", "PUT /api/knx"]);
+  assert.equal(s.node("settingsBackupMsg").textContent, run('t("settings.backup.restored")'));
+  assert.deepEqual(s.model.configuration, registry);
+  assert.equal(s.model.enabled, false);
+  assert.ok(s.requests.every(r => r.url !== "/api/knx/command"));
+});
 test("shipped registry survives editor import, worker save and reload", {
   skip: !process.env.BETTA_KNX_SERVICE_TEST && "run knx_editor_registry_import with CTest"
 }, async () => {
@@ -293,6 +349,29 @@ test("shipped registry survives editor import, worker save and reload", {
     assert.deepEqual(JSON.parse(s.node("knxConfig").value), registry);
     assert.equal(s.node("knxObject").children.length, registry.comObjects.length);
   }
+
+  // Change the selection, even when the first readable object is already selected.
+  const selected = registry.comObjects.find(o => o.initial_read);
+  const unselected = registry.comObjects.find(o => o.readable && !o.initial_read);
+  delete selected.initial_read;
+  unselected.initial_read = true;
+  registry.initial_sync.retries = 1;
+  s.node("knxConfig").value = JSON.stringify(registry);
+  await s.fire("knxConfig", "input");
+  await s.fire("knxSave", "click");
+  assert.equal(s.node("knxMessage").textContent, "knx.saved");
+  assert.deepEqual(JSON.parse(stored), registry);
+  const synced = stored;
+  const invalid = structuredClone(registry);
+  invalid.comObjects.find(o => o.initial_read).initial_read = "true";
+  s.node("knxConfig").value = JSON.stringify(invalid);
+  await s.fire("knxConfig", "input");
+  await s.fire("knxSave", "click");
+  assert.match(s.node("knxMessage").textContent, /initial_read.*boolean/);
+  assert.deepEqual(JSON.parse(s.node("knxConfig").value), invalid);
+  assert.equal(stored, synced);
+  await s.fire("knxReload", "click");
+  assert.deepEqual(JSON.parse(s.node("knxConfig").value), registry);
 });
 test("oversized/invalid imports and invalid edits never send a configuration write",async()=>{
   const s=setup();await s.poll();

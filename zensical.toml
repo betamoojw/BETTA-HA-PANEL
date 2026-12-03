@@ -153,6 +153,7 @@ nav = [
       { "AI Assistant conversation display" = "development/xiaozhi-spectrum.md" },
       { "AI Assistant MCP tools" = "development/xiaozhi-mcp-tools.md" },
       { "KNX" = "development/knx.md" },
+      { "KNX initial state synchronization" = "development/knx-initial-sync.md" },
       { "KNX datapoint coverage" = "development/knx-dpt-coverage.md" },
       { "AI Assistant resources" = "development/xiaozhi-resources.md" },
       { "Camera streaming" = "development/camera-streaming.md" },

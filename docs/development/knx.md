@@ -2,9 +2,9 @@
 # KNX
 
 The shared main/knx service owns one UDP Routing handle and a bounded eight-entry
-command queue. A low-priority task uses the existing WIFI_STA_DEF netif, follows
-disconnects/IP changes, and retries failed starts after ten seconds.
-It does not create Wi-Fi, DHCP or another event loop.
+command queue. A low-priority task follows the active Ethernet or Wi-Fi
+interface and retries failed starts after ten seconds. Optional
+[initial reads](knx-initial-sync.md) use idle worker turns after Routing starts.
 The component receive task only validates/updates the cache under the registry lock.
 Stopping the transport never holds that lock.
 

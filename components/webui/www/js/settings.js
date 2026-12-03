@@ -1731,6 +1731,13 @@ async function restoreBackup() {
     // Older backups omit KNX. Let the panel reject an invalid registry before any other write.
     if (backup.knx) {
       if (!backup.knx.configuration || typeof backup.knx.enabled !== "boolean") throw new Error("Invalid KNX backup");
+      // Installing the registry on a running service can start reads before the next PUT disables it.
+      if (!backup.knx.enabled && backup.knx.configuration.initial_sync?.enabled === true &&
+          Array.isArray(objects) && objects.some(o => o?.initial_read === true) &&
+          (await backupGet("/api/knx"))?.enabled !== false) {
+        if (msg) msg.textContent = t("knx.restore_disable");
+        return;
+      }
       await backupSend("/api/knx/config", "PUT", backup.knx.configuration);
       await backupSend("/api/knx", "PUT", {enabled: backup.knx.enabled});
     }

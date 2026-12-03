@@ -11,7 +11,74 @@ static bool parse(const std::string& text) {
     std::vector<KnxCommunicationObject> objects; std::string canonical, error;
     return KnxParseConfiguration(text,objects,canonical,error);
 }
+
+static void test_initial_sync() {
+    std::vector<KnxCommunicationObject> objects;
+    std::string canonical, error;
+    KnxRoutingParameters route;
+    auto load = [&](const std::string& json) {
+        assert(KnxParseConfiguration(json, objects, canonical, error, &route));
+        assert(canonical == json); // Omitted options stay omitted even after saving.
+    };
+    auto policy = [](const std::string& json, std::string registry) {
+        registry.insert(1, "\"initial_sync\":" + json + ",");
+        return registry;
+    };
+    const auto legacy = registry_fixture(1);
+    std::string opted = legacy;
+    opted.insert(opted.find("\"id\""), R"("initial_read":true,)");
+    load(opted);
+    assert(!route.initial_sync.enabled && objects[0].initial_read);
+    load(policy(R"({"enabled":true})", legacy));
+    assert(route.initial_sync.enabled && !objects[0].initial_read);
+    assert(route.initial_sync.interval_ms == 500 && route.initial_sync.timeout_ms == 3000 && route.initial_sync.retries == 1);
+    load(policy(R"({"enabled":false,"interval_ms":200,"timeout_ms":200,"retries":0})", opted));
+    assert(!route.initial_sync.enabled && objects[0].initial_read);
+    assert(route.initial_sync.interval_ms == 200 && route.initial_sync.timeout_ms == 200 && route.initial_sync.retries == 0);
+
+    // Fill every optional field to exercise the structural bound on the largest valid registry.
+    auto full = registry_fixture(KNX_MAX_OBJECTS);
+    const std::string extra = R"("initial_read":true,"display_precision":2,"unit":null,)";
+    for (size_t pos = 0; (pos = full.find("\"id\"", pos)) != std::string::npos; pos += extra.size() + 4)
+        full.insert(pos, extra);
+    load(policy(R"({"enabled":true,"interval_ms":10000,"timeout_ms":60000,"retries":2})", full));
+    assert(route.initial_sync.enabled && route.initial_sync.interval_ms == 10000);
+    assert(route.initial_sync.timeout_ms == 60000 && route.initial_sync.retries == 2);
+    assert(objects.size() == KNX_MAX_OBJECTS && objects.back().initial_read);
+
+    for (const char* invalid : {
+            "null", "false", "[]", "{}", R"({"enabled":1})", R"({"enabled":"true"})",
+            R"({"enabled":true,"enabled":false})", R"({"enabled":false,"other":0})",
+            R"({"enabled":true,"interval_ms":200,"interval_ms":500})",
+            R"({"enabled":false,"interval_ms":199})", R"({"enabled":true,"interval_ms":10001})",
+            R"({"enabled":true,"interval_ms":200.5})", R"({"enabled":true,"interval_ms":null})",
+            R"({"enabled":true,"timeout_ms":199})", R"({"enabled":true,"timeout_ms":60001})",
+            R"({"enabled":true,"timeout_ms":"3000"})", R"({"enabled":true,"timeout_ms":500.5})",
+            R"({"enabled":true,"retries":-1})", R"({"enabled":true,"retries":3})",
+            R"({"enabled":true,"retries":true})", R"({"enabled":true,"retries":0.5})" }) {
+        assert(!KnxParseConfiguration(policy(invalid, legacy), objects, canonical, error, &route));
+        assert(objects.empty() && canonical.empty() && error.find("initial_sync") != std::string::npos);
+        assert(route.initial_sync.enabled && route.initial_sync.interval_ms == 10000);
+    }
+    assert(!parse(policy(R"({"enabled":true})", policy(R"({"enabled":false})", legacy))));
+    for (const char* invalid : {"null", "1", R"("true")", R"(true,"initial_read":false)"}) {
+        std::string json = legacy;
+        json.insert(json.find("\"id\""), std::string("\"initial_read\":") + invalid + ",");
+        assert(!parse(json));
+    }
+
+    std::string writeOnly = opted;
+    writeOnly.replace(writeOnly.find("true", writeOnly.find("\"readable\"")), 4, "false");
+    assert(!parse(writeOnly)); // Require read permission even with global sync disabled.
+    writeOnly.replace(writeOnly.find("true", writeOnly.find("\"initial_read\"")), 4, "false");
+    load(writeOnly);
+    assert(!objects[0].initial_read && !objects[0].readable && objects[0].writable);
+    load(legacy);
+    assert(!route.initial_sync.enabled && !objects[0].initial_read);
+}
+
 int main(int argc, char** argv) {
+    test_initial_sync();
     assert(parse(kKnxDefaultConfiguration));
     std::string base=kKnxDefaultConfiguration;
     auto reject=[&](const std::string& old, const std::string& replacement) {

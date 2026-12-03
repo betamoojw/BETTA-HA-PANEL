@@ -2069,6 +2069,7 @@ WEB_I18N_BUILTIN["es"] = {
   "knx.refresh": "Actualizar valores en caché",
   "knx.invalid": "Configuración/valor KNX no válido o demasiado grande",
   "knx.object_limit": "Un registro KNX admite como máximo {max} objetos de comunicación.",
+  "knx.restore_disable": "Desactiva KNXnet/IP antes de restaurar esta copia para evitar lecturas automáticas de direcciones de grupo.",
   "knx.failed": "Error en la solicitud KNX",
   "knx.unsaved": "Cambios sin guardar",
   "knx.saved": "Configuración guardada",

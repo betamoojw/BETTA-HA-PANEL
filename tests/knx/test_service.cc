@@ -36,6 +36,11 @@ static std::string persisted;
 static unsigned starts, stops, sends, registrations;
 struct Write { knx_address_t address; std::vector<uint8_t> data; };
 static std::vector<Write> writes;
+struct ReadAttempt { knx_address_t address; int64_t ms; };
+static std::vector<ReadAttempt> reads;
+static bool sync_test, enqueue_at_timeout;
+static KnxRoutingParameters expected_route{"224.0.23.13", 3672, 0xffc7, {}};
+static esp_netif_t *active_interface = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
 static ui_widget_instance_t tiles[8];
 static ha_state_t scratch;
 extern "C" void ui_widget_factory_apply_state(ui_widget_instance_t *widget, const ha_state_t *state) {
@@ -67,14 +72,27 @@ int xQueueSend(QueueHandle_t,const void* data,unsigned) {
     if(queue.size()==8) return 0;
     const auto* b=static_cast<const unsigned char*>(data);queue.emplace_back(b,b+command_size);return pdTRUE;
 }
-int xQueueReceive(QueueHandle_t,void* out,unsigned) {
-    test_now+=20000000; iteration();
+unsigned uxQueueMessagesWaiting(QueueHandle_t) { return static_cast<unsigned>(queue.size()); }
+int xQueueReceive(QueueHandle_t,void* out,unsigned wait_ms) {
+    if (sync_test) {
+        assert(wait_ms == 200);
+        if (queue.empty()) test_now += wait_ms * 1000;
+    } else {
+        test_now += 20000000; // Fast-forward routing backoff in older scenarios.
+    }
+    iteration();
+    if (enqueue_at_timeout) {
+        // The queue wait expired just before the producer obtained the registry lock.
+        enqueue_at_timeout = false;
+        assert(!queue.empty());
+        return 0;
+    }
     if(queue.empty()) return 0;
     memcpy(out,queue.front().data(),command_size);queue.pop_front();return pdTRUE;
 }
 extern "C" bool wifi_mgr_is_connected(void) { return test_online; }
 extern "C" bool net_mgr_is_connected(void) { return test_online; }
-extern "C" esp_netif_t *net_mgr_active_netif(void) { return test_online ? esp_netif_get_handle_from_ifkey("WIFI_STA_DEF") : nullptr; }
+extern "C" esp_netif_t *net_mgr_active_netif(void) { return test_online ? active_interface : nullptr; }
 extern "C" bool flash_gate_enter(uint32_t) { return !test_storage_failure; }
 extern "C" void flash_gate_leave(void) {}
 bool KnxLoadConfiguration(std::string& text,std::string&) { text=persisted;return true; }
@@ -82,7 +100,8 @@ bool KnxSaveConfiguration(const std::string& text,std::string& error) {
     if(test_storage_failure) {error="test write failed";return false;} persisted=text;return true;
 }
 extern "C" esp_err_t betta_knx_route_create(const esp_knx_ip_config_t* cfg,esp_knx_ip_telegram_callback_t listener,esp_knx_ip_handle_t* h) {
-    assert(cfg->port==3672 && !strcmp(cfg->multicast_address,"224.0.23.13"));
+    assert(cfg->port == expected_route.port && cfg->multicast_address == expected_route.multicast_address);
+    assert(cfg->physical_address == expected_route.physical_address);
     assert(!cfg->load_physical_address_from_nvs);
     source=cfg->physical_address;callback=listener;++registrations;*h=reinterpret_cast<esp_knx_ip_handle_t>(1);return ESP_OK;
 }
@@ -91,9 +110,14 @@ extern "C" esp_err_t esp_knx_ip_stop(esp_knx_ip_handle_t) {stops++;return ESP_OK
 extern "C" esp_err_t esp_knx_ip_destroy(esp_knx_ip_handle_t) {return ESP_OK;}
 extern "C" esp_err_t esp_knx_ip_send(esp_knx_ip_handle_t,knx_address_t address,knx_command_t command,const uint8_t* data,size_t n) {
     assert(knx_service_enabled()); // The worker holds the registry lock during a send.
-    assert(command == KNX_COMMAND_WRITE);
+    if (command == KNX_COMMAND_READ) {
+        assert(sync_test && test_online && test_ip && n == 1 && data[0] == 0);
+        reads.push_back({address, test_now / 1000});
+    } else {
+        assert(command == KNX_COMMAND_WRITE);
+    }
     if (fail_send) return ESP_FAIL;
-    writes.push_back({address, {data, data + n}});
+    if (command == KNX_COMMAND_WRITE) writes.push_back({address, {data, data + n}});
     sends++;return ESP_OK;
 }
 static void status_is(const char* expected) {
@@ -736,14 +760,27 @@ static void check_installed_registry(const char* configuration) {
     cJSON_ArrayForEach(entry, entries) {
         const char* id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "id"));
         cJSON* installed = knx_object(id);
-        assert(installed && cJSON_Compare(cJSON_GetObjectItemCaseSensitive(installed, "datapoint_type"),
-                                          cJSON_GetObjectItemCaseSensitive(entry, "datapoint_type"), true));
+        assert(installed);
+        for (const char* field : {"id", "group_address", "datapoint_type", "readable", "writable"}) {
+            assert(cJSON_Compare(cJSON_GetObjectItemCaseSensitive(installed, field),
+                                 cJSON_GetObjectItemCaseSensitive(entry, field), true));
+        }
         cJSON_Delete(installed);
     }
     cJSON_Delete(registry);
 }
 
+#include "initial_sync_cases.h"
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--initial-sync-fixture")) {
+        exercise_initial_sync_fixture(argv[2]);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--initial-sync")) {
+        exercise_initial_sync();
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--save-registry")) {
         // The first line is the existing store. The rest is the editor's PUT body.
         assert(std::getline(std::cin, persisted));

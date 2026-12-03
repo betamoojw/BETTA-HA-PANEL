@@ -60,6 +60,7 @@ struct KnxCommunicationObject
     std::string unit;               /**< Optional unit of measurement (e.g., "%", "°C"). */
     KnxValue current_value = false; /**< Cached bus value; inspect valid or live_feedback before use. */
     bool valid = false;             /**< Cached value is valid, even if it is from an earlier connection. */
+    bool initial_read = false;      /**< Include this readable group in initial sync when enabled. */
     uint64_t last_update_ms = 0;    /**< Monotonic time of the last received sample in milliseconds. */
     uint32_t widget_revision = 0;   /**< Revision of the object's view, including invalidation. */
     bool live_feedback = false;     /**< Whether feedback is valid for the current routing connection. */

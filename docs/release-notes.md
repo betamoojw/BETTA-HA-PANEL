@@ -11,6 +11,9 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
 
 - A K-shaped [top bar indicator](top-bar.md#status-chips) follows the KNXnet/IP
   switch in the editor. It stays visible during network loss and disappears when KNX is disabled.
+- [KNX initial state synchronization](knx.md#initial-state-synchronization)
+  can read selected feedback groups after startup, reconnection or a registry
+  replacement. Existing registries keep automatic reads disabled.
 
 - The on-panel [System settings](top-bar.md#system-settings) dialog follows the active appearance and
   colour theme, including open option lists, brightness sliders, switches and the Save button.

@@ -2069,6 +2069,7 @@ WEB_I18N_BUILTIN["pl"] = {
   "knx.refresh": "Odśwież buforowane wartości",
   "knx.invalid": "Nieprawidłowa lub zbyt duża konfiguracja/wartość KNX",
   "knx.object_limit": "Rejestr KNX obsługuje maksymalnie {max} obiektów komunikacyjnych.",
+  "knx.restore_disable": "Wyłącz KNXnet/IP przed przywróceniem tej kopii, aby uniknąć automatycznego odczytu adresów grupowych.",
   "knx.failed": "Żądanie KNX nie powiodło się",
   "knx.unsaved": "Niezapisane zmiany",
   "knx.saved": "Konfiguracja zapisana",

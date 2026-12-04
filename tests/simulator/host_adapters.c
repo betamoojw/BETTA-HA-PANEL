@@ -212,11 +212,15 @@ void ha_client_cancel_pending_responses_for_user(void *user)
     (void)user;
 }
 
+static unsigned s_picture_requests;
+unsigned sim_host_picture_requests(void) { return s_picture_requests; }
+
 /* "file:<path>" pictures come from a local PNG (the gallery's fake doorbell camera), scaled to the
  * requested size and handed to the caller at once; anything else fails like an offline panel. */
 esp_err_t ha_cover_fetcher_request(const char *entity_picture, int target_w, int target_h,
                                    ha_cover_cb_t cb, void *user)
 {
+    s_picture_requests++;
     if (entity_picture == NULL || strncmp(entity_picture, "file:", 5) != 0 || cb == NULL ||
         target_w <= 0 || target_h <= 0) {
         return ESP_FAIL;

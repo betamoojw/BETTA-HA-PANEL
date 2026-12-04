@@ -275,6 +275,13 @@ add_executable(betta-widget-sim
 target_include_directories(betta-widget-sim PRIVATE
     "${REPO_ROOT}/main"
     "${CMAKE_CURRENT_LIST_DIR}/stubs")
+option(BETTA_PANEL10_CAMERA_DIAG "Exercise the temporary Panel10 camera diagnostic in controls" OFF)
+if(BETTA_PANEL10_CAMERA_DIAG)
+    if(NOT SIM_VARIANT STREQUAL "panel10")
+        message(FATAL_ERROR "The camera diagnostic requires SIM_VARIANT=panel10")
+    endif()
+    target_compile_definitions(betta-widget-sim PRIVATE BETTA_PANEL10_CAMERA_DIAG=1)
+endif()
 target_compile_definitions(betta-widget-sim PRIVATE
     ${SIM_VARIANT_DEFINE}
     APP_HAVE_SMART86OS_BETTA_IMAGE=1

@@ -6,6 +6,10 @@
  */
 #include "ui/ui_transition.h"
 #include "ui/ui_camera_view.h"
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+#  include "drivers/panel10_camera_diag.h"
+#  include "ui/ui_conn_popup.h"
+#endif
 #include "ha/ha_camera_stream.h"
 #include "camera/camera_store.h"
 #include "ui/ui_display_protection.h"
@@ -27,10 +31,62 @@ typedef struct
     ha_cover_result_t frame;
     char entity[APP_MAX_ENTITY_ID_LEN];
     uint32_t generation;
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    enum
+    {
+        UNTESTED,
+        BASELINE,
+        FROZEN,
+        RESUMED,
+        FINISHED
+    } phase;
+
+    uint32_t started;
+#endif
 } camera_feed_t;
 
-static bool covered(lv_obj_t *root)
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+static void trial_end(camera_feed_t *f, bool aborted)
 {
+    if (f->phase == UNTESTED || f->phase == FINISHED)
+    {
+        return;
+    }
+    panel10_diag_mark(aborted ? "abort" : "end", f->phase, 0);
+    f->phase = FINISHED;
+    panel10_diag_hold(false);
+}
+
+static void trial_tick(camera_feed_t *f)
+{
+    if (f->phase == UNTESTED || f->phase == FINISHED)
+    {
+        return;
+    }
+    uint32_t ms = lv_tick_elaps(f->started);
+    if (ms >= 120000)
+    {
+        trial_end(f, false);
+    }
+    else if (ms >= 40000 && f->phase != RESUMED)
+    {
+        f->phase = RESUMED;
+        panel10_diag_mark("resume", ms, 0);
+    }
+    else if (ms >= 20000 && f->phase == BASELINE)
+    {
+        f->phase = FROZEN;
+        ha_camera_stream_stop(f->stream);
+        f->stream = NULL;
+        lv_obj_set_hidden(f->message, true);
+        panel10_diag_mark("freeze", ms, 0);
+    }
+}
+#endif
+
+static bool covered(camera_feed_t *f)
+{
+    lv_obj_t *root = f->root;
     if (ui_display_protection_is_active() || !lv_obj_is_visible(root))
     {
         return true;
@@ -52,6 +108,12 @@ static bool covered(lv_obj_t *root)
         }
         if (above && lv_obj_is_visible(child))
         {
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+            if (f->phase == RESUMED && ui_conn_popup_is_network(child))
+            {
+                continue;
+            }
+#endif
             return true;
         }
     }
@@ -81,6 +143,9 @@ static void poll(lv_timer_t *timer)
         bool allowed = camera_store_output_allowed(f->entity + 13);
         if (!allowed || generation != f->generation)
         {
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+            trial_end(f, true);
+#endif
             ha_camera_stream_stop(f->stream);
             f->stream = NULL;
             f->generation = generation;
@@ -96,14 +161,26 @@ static void poll(lv_timer_t *timer)
             return;
         }
     }
-    if (covered(f->root))
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    trial_tick(f);
+#endif
+    if (covered(f))
     {
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+        trial_end(f, true);
+#endif
         ha_camera_stream_stop(f->stream);
         f->stream = NULL;
         lv_label_set_text(f->message, ui_i18n_get("camera.paused", "Paused"));
         lv_obj_set_hidden(f->message, false);
         return;
     }
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    if (f->phase == FROZEN)
+    {
+        return;
+    }
+#endif
     if (!f->stream)
     {
         f->stream = ha_camera_stream_start(f->entity, lv_obj_get_width(f->root), lv_obj_get_height(f->root));
@@ -119,6 +196,17 @@ static void poll(lv_timer_t *timer)
         lv_obj_set_hidden(f->image, false);
         fit(f);
         ha_cover_result_release(&old);
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+        if (f->phase == UNTESTED && !strcmp(f->entity, "betta-camera:local") && lv_obj_get_screen(f->root) == lv_screen_active())
+        {
+            f->phase = panel10_diag_hold(true) ? BASELINE : FINISHED;
+            f->started = lv_tick_get();
+        }
+        if (f->phase == BASELINE || f->phase == RESUMED)
+        {
+            panel10_diag_mark("preview", f->frame.image.header.w, f->frame.image.header.h);
+        }
+#endif
     }
     const char *text = status == HA_CAMERA_UNSUPPORTED ? ui_i18n_get("camera.unsupported", "MJPEG unavailable")
                        : status == HA_CAMERA_FAILED    ? ui_i18n_get("camera.failed", "Camera connection lost")
@@ -133,6 +221,9 @@ static void feed_event(lv_event_t *event)
     camera_feed_t *f = lv_event_get_user_data(event);
     if (lv_event_get_code(event) == LV_EVENT_DELETE)
     {
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+        trial_end(f, true);
+#endif
         lv_timer_delete(f->timer);
         ha_camera_stream_stop(f->stream);
         lv_image_cache_drop(&f->frame.image);

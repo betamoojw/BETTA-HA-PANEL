@@ -18,6 +18,7 @@ unsigned sim_host_binding_calls(void);
 
 unsigned sim_camera_active(void);
 unsigned sim_camera_starts(void);
+unsigned sim_host_picture_requests(void);
 void sim_camera_status(ha_camera_stream_status_t value);
 void sim_camera_sleep(bool value);
 void sim_camera_output_enabled(bool value);

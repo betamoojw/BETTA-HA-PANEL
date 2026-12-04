@@ -21,7 +21,7 @@ FONT_NAME = 'noto_cjk_reply.ttf.gz'
 
 @unittest.skipUnless(BASH, 'Release packaging requires Bash')
 class VoiceResourcePackagingTests(unittest.TestCase):
-    def package(self, models, *, corrupt_font=False, corrupt_header=False):
+    def package(self, models, *, corrupt_font=False, corrupt_header=False, diagnostic_marker=None):
         with tempfile.TemporaryDirectory(prefix='betta-package-test-') as tmp:
             root = Path(tmp).resolve()
             scripts = root / 'scripts'; scripts.mkdir()
@@ -42,9 +42,13 @@ class VoiceResourcePackagingTests(unittest.TestCase):
                     header.write_text(header.read_text().replace('CJK_REPLY_BYTES ', 'CJK_REPLY_BYTES 1'))
             for variant, model in models.items():
                 build = root / 'build' / variant; build.mkdir(parents=True)
-                (build / 'project_description.json').write_text(json.dumps({'project_version': 'test', 'target': 'esp32p4'}))
+                description = {'project_version': 'test', 'target': 'esp32p4', 'app_bin': 'app.bin'}
+                (build / 'project_description.json').write_text(json.dumps(description))
                 (build / 'flash_args').write_text('0x20000 app.bin\n')
-                (build / 'app.bin').write_bytes(b'app')
+                image = b'app'
+                if diagnostic_marker and variant == 'panel10':
+                    image += b'\xff\0' + diagnostic_marker + b'\0'
+                (build / 'app.bin').write_bytes(image)
                 if model is not None:
                     (build / 'xiaozhi-custom-wake.bin').write_bytes(model)
             # There are deliberately no managed_components or model generator.
@@ -60,6 +64,9 @@ class VoiceResourcePackagingTests(unittest.TestCase):
                 helper.write_text(contents, encoding='utf-8', newline='\n'); helper.chmod(0o755)
             out = root / 'release/out/test'
             self.assertTrue(out.resolve().is_relative_to(root))
+            if diagnostic_marker:
+                out.mkdir(parents=True)
+                (out / 'SHA256SUMS').write_bytes(b'previous release')
             # Set PATH after Bash starts: Git Bash can reorder an inherited
             # Windows PATH and otherwise find an installed esptool first.
             launch = ('helpers=$1; '
@@ -67,6 +74,12 @@ class VoiceResourcePackagingTests(unittest.TestCase):
                       'export PATH="$helpers:$PATH"; shift; exec bash "$@"')
             result = subprocess.run([BASH, '-c', launch, 'package-test', str(bin_dir), str(script), 'test', *models],
                                     capture_output=True, text=True, timeout=30)
+            if diagnostic_marker:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Panel10 camera diagnostic image rejected', result.stderr)
+                self.assertEqual(list(out.iterdir()), [out / 'SHA256SUMS'])
+                self.assertEqual((out / 'SHA256SUMS').read_bytes(), b'previous release')
+                return
             missing = next((v for v in models if v in VOICE_VARIANTS and models[v] is None), None)
             if missing:
                 self.assertNotEqual(result.returncode, 0)
@@ -110,6 +123,11 @@ class VoiceResourcePackagingTests(unittest.TestCase):
 
     def test_non_voice_build_needs_no_font_resources(self):
         self.package({'panel4': b'stale resource'})
+
+    def test_panel10_diagnostic_rejected_before_replacing_any_assets(self):
+        for marker in (b'Panel10 camera diagnostic image', b'cam_diag'):
+            with self.subTest(marker=marker):
+                self.package({'panel4': None, 'panel10': b'current model'}, diagnostic_marker=marker)
 
     def test_corrupt_shared_font_is_rejected(self):
         self.package({'panel10': b'current model'}, corrupt_font=True)

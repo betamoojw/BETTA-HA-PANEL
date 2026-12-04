@@ -3,7 +3,11 @@
  */
 #include "ui/ui_widget_factory.h"
 #include "ui/ui_camera_view.h"
+#include "ui/ui_conn_popup.h"
 #include "ui/ui_i18n.h"
+#ifdef BETTA_PANEL10_CAMERA_DIAG
+#include "drivers/panel10_camera_diag.h"
+#endif
 #include "host_adapters.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +50,203 @@ static void apply(ui_widget_instance_t *widget, const char *status, const char *
     w_camera_apply_state(widget, &state);
     advance();
 }
+
+static void dismiss_popup(void)
+{
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == 1);
+    lv_obj_send_event(lv_obj_get_child(lv_layer_top(), 0), LV_EVENT_CLICKED, NULL);
+    advance();
+    advance();
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
+}
+
+#ifdef BETTA_PANEL10_CAMERA_DIAG
+/* Only the device's brightness/trace service is substituted. Popup ownership,
+ * feed polling and the frame displayed by LVGL use the firmware paths. */
+static bool holding;
+static unsigned previews, opened, closed;
+bool panel10_diag_active(void) { return holding; }
+bool panel10_diag_hold(bool active)
+{
+    if (active && holding) return false;
+    holding = active;
+    return true;
+}
+void panel10_diag_mark(const char *event, int32_t a, int32_t b)
+{
+    if (!holding) return;
+    if (!strcmp(event, "preview")) {
+        CHECK(a == 64 && b == 36);
+        previews++;
+    } else if (!strcmp(event, "network")) {
+        if (a) opened++;
+        else closed++;
+    }
+}
+
+static void poll_after(uint32_t ms)
+{
+    now += ms;
+    lv_timer_handler();
+}
+
+static lv_obj_t *local_feed(void)
+{
+    lv_obj_t *feed = ui_camera_feed_create(lv_screen_active(), "betta-camera:local", 320, 180);
+    CHECK(feed);
+    lv_obj_update_layout(feed);
+    advance();
+    return feed;
+}
+
+static uint16_t frame_pixel(lv_obj_t *feed)
+{
+    lv_obj_t *image = lv_obj_get_child(feed, 0);
+    const lv_image_dsc_t *src = lv_image_get_src(image);
+    CHECK(!lv_obj_is_hidden(image) && src && src->data);
+    CHECK(lv_obj_is_hidden(lv_obj_get_child(feed, 1)));
+    return ((const uint16_t *)src->data)[0];
+}
+
+/* Check both sides of each ten-second HA snapshot deadline. */
+static void snapshot_due(ui_widget_instance_t *widget, uint32_t deadline, unsigned expected)
+{
+    poll_after(deadline - now - 250);
+    CHECK(sim_host_picture_requests() == expected - 1);
+    advance();
+    CHECK(sim_host_picture_requests() == expected && visible_images(widget->obj) == 1);
+}
+
+static void diagnostic_phases(void)
+{
+    previews = opened = closed = 0;
+    sim_camera_status(HA_CAMERA_WAITING);
+    lv_obj_t *feed = local_feed();
+    poll_after(20000);
+    CHECK(!holding);
+    sim_camera_status(HA_CAMERA_LIVE);
+    advance();
+    uint32_t start = now;
+    uint16_t first = frame_pixel(feed);
+    CHECK(holding && sim_camera_active() == 1);
+    poll_after(19750);
+    uint16_t last = frame_pixel(feed);
+    CHECK(last != first);
+    advance(); /* 20 s after the first good frame */
+    CHECK(holding && !sim_camera_active() && frame_pixel(feed) == last);
+    ui_widget_def_t def = {.x = 340, .w = 160, .h = 120, .entity_id = "camera.synthetic"};
+    ui_widget_instance_t snapshot = {0};
+    const unsigned requests = sim_host_picture_requests();
+    CHECK(w_camera_create(&def, lv_screen_active(), &snapshot) == ESP_OK);
+    lv_obj_update_layout(snapshot.obj);
+    apply(&snapshot, "idle", "file:tests/simulator/camera_preview.png");
+    CHECK(sim_host_picture_requests() == requests + 1 && visible_images(snapshot.obj) == 1);
+    snapshot_due(&snapshot, start + 30000, requests + 2);
+    poll_after(9750);
+    CHECK(holding && !sim_camera_active() && frame_pixel(feed) == last);
+    CHECK(previews == 2 && sim_host_picture_requests() == requests + 2);
+    advance(); /* 40 s */
+    CHECK(sim_host_picture_requests() == requests + 3 && visible_images(snapshot.obj) == 1);
+    CHECK(holding && sim_camera_active() == 1 && frame_pixel(feed) != last);
+
+    /* Only the trial owner may keep streaming behind Network. */
+    lv_obj_t *other = local_feed();
+    CHECK(sim_camera_active() == 2);
+    unsigned starts = sim_camera_starts();
+    last = frame_pixel(feed);
+    ui_conn_popup_show_network();
+    advance();
+    CHECK(holding && sim_camera_active() == 1 && frame_pixel(feed) != last);
+    CHECK(sim_camera_starts() == starts);
+    lv_obj_delete(other);
+    snapshot_due(&snapshot, start + 50000, requests + 4);
+    last = frame_pixel(feed);
+    dismiss_popup();
+    CHECK(sim_camera_active() == 1 && frame_pixel(feed) != last && sim_camera_starts() == starts);
+    CHECK(opened == 1 && closed == 1);
+    snapshot_due(&snapshot, start + 60000, requests + 5);
+    lv_obj_delete(snapshot.obj);
+
+    ui_conn_popup_show_network();
+    poll_after(119750 - (now - start));
+    CHECK(holding && sim_camera_active() == 1);
+    advance(); /* 120 s, even if Network remains open */
+    CHECK(!holding && !sim_camera_active());
+    dismiss_popup();
+    CHECK(!holding && sim_camera_active() == 1);
+    lv_obj_delete(feed);
+    CHECK(!sim_camera_active());
+}
+
+static void diagnostic_abort(void)
+{
+    lv_obj_t *feed = local_feed();
+    poll_after(20000);
+    sim_camera_output_enabled(false);
+    advance();
+    lv_obj_t *image = lv_obj_get_child(feed, 0);
+    CHECK(!holding && !sim_camera_active() && lv_obj_is_hidden(image) && !lv_image_get_src(image));
+    sim_camera_output_enabled(true);
+    advance();
+    CHECK(!holding && sim_camera_active() == 1);
+    lv_obj_delete(feed);
+
+    feed = local_feed();
+    poll_after(20000);
+    sim_camera_output_enabled(true); /* new generation, permission unchanged */
+    advance();
+    CHECK(!holding && sim_camera_active() == 1);
+    lv_obj_delete(feed);
+
+    feed = local_feed();
+    poll_after(20000);
+    lv_obj_set_hidden(feed, true);
+    advance();
+    CHECK(!holding && !sim_camera_active());
+    lv_obj_set_hidden(feed, false);
+    advance();
+    CHECK(!holding && sim_camera_active() == 1);
+    lv_obj_delete(feed);
+
+    feed = local_feed();
+    poll_after(20000);
+    lv_obj_delete(feed);
+    advance();
+    CHECK(!holding && !sim_camera_active());
+
+    feed = local_feed();
+    poll_after(20000);
+    sim_camera_sleep(true);
+    advance();
+    CHECK(!holding && !sim_camera_active());
+    sim_camera_sleep(false);
+    advance();
+    CHECK(!holding && sim_camera_active() == 1);
+    lv_obj_delete(feed);
+
+    lv_obj_t *view = ui_camera_view_open("betta-camera:local", NULL, NULL, NULL);
+    CHECK(view);
+    advance();
+    advance();
+    CHECK(!holding && sim_camera_active() == 1);
+    lv_obj_delete(view);
+    CHECK(!sim_camera_active());
+
+    feed = local_feed();
+    poll_after(20000);
+    poll_after(20000);
+    ui_conn_popup_show_network();
+    advance();
+    CHECK(holding && sim_camera_active() == 1);
+    ui_conn_popup_show_ha();
+    advance();
+    CHECK(!holding && !sim_camera_active());
+    dismiss_popup();
+    CHECK(!holding && sim_camera_active() == 1);
+    lv_obj_delete(feed);
+    CHECK(!sim_camera_active());
+}
+#endif
 
 int sim_camera_regression(void)
 {
@@ -136,11 +337,25 @@ int sim_camera_regression(void)
         CHECK(sim_camera_active() == 1 && !visible_text(widget.obj, unavailable));
         lv_obj_t *feed=lv_obj_get_child(widget.obj,2),*image=lv_obj_get_child(feed,0);
         CHECK(!lv_obj_is_hidden(image));
+#ifdef BETTA_PANEL10_CAMERA_DIAG
+        CHECK(holding == (i == 0));
+#endif
+        ui_conn_popup_show_network(); advance();
+        CHECK(sim_camera_active() == 0);
+#ifdef BETTA_PANEL10_CAMERA_DIAG
+        CHECK(!holding);
+#endif
+        dismiss_popup();
+        CHECK(sim_camera_active() == 1);
         sim_camera_output_enabled(false);advance();CHECK(sim_camera_active()==0);
         CHECK(lv_obj_is_hidden(image)&&lv_image_get_src(image)==NULL);
         lv_obj_delete(widget.obj);advance();
     }
     sim_camera_output_enabled(true);
+#ifdef BETTA_PANEL10_CAMERA_DIAG
+    diagnostic_phases();
+    diagnostic_abort();
+#endif
     printf("camera lifecycle: %u checks passed\n", checks);
     return 0;
 }

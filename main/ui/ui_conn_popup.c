@@ -10,6 +10,9 @@
  */
 #include "ui/ui_transition.h"
 #include "ui/ui_conn_popup.h"
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+#  include "drivers/panel10_camera_diag.h"
+#endif
 
 #include <inttypes.h>
 #include <stdatomic.h>
@@ -536,6 +539,12 @@ static void ui_pages_conn_popup_deleted_cb(lv_event_t *event)
     {
         return;
     }
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    if (s_conn_popup_kind == CONN_POPUP_NETWORK)
+    {
+        panel10_diag_mark("network", 0, 0);
+    }
+#endif
     s_conn_popup_overlay = NULL;
     s_conn_body = s_conn_title = NULL;
     atomic_store(&s_network_request, 0);
@@ -672,11 +681,24 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
 
     ui_pages_conn_popup_stop_timer(); /* in case a previous popup's timer is somehow still running */
     s_conn_popup_kind = kind;
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    if (kind == CONN_POPUP_NETWORK)
+    {
+        panel10_diag_mark("network", 1, 0);
+    }
+#endif
     s_conn_popup_row_count = row_count;
     s_conn_popup_timer = lv_timer_create(ui_pages_conn_popup_refresh_timer_cb, 2000, NULL);
     lv_obj_add_event_cb(overlay, ui_pages_conn_popup_deleted_cb, LV_EVENT_DELETE, NULL);
     ui_transition_fade_in(overlay);
 }
+
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+bool ui_conn_popup_is_network(const lv_obj_t *overlay)
+{
+    return overlay && overlay == s_conn_popup_overlay && s_conn_popup_kind == CONN_POPUP_NETWORK;
+}
+#endif
 
 void ui_conn_popup_show_network(void)
 {

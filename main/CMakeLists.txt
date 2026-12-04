@@ -537,6 +537,17 @@ endif()
 if(IDF_TARGET STREQUAL "esp32p4")
     idf_component_optional_requires(PRIVATE esp_driver_ppa esp_driver_jpeg esp_eth ip101)
 endif()
+# Temporary optical tests. Reconfigure without this environment variable for a normal build.
+if("$ENV{BETTA_PANEL10_CAMERA_DIAG}" STREQUAL "1")
+    if(NOT CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+        message(FATAL_ERROR "BETTA_PANEL10_CAMERA_DIAG requires panel10")
+    endif()
+    message(WARNING "Panel10 camera diagnostic image. Not for release.")
+    target_sources(${COMPONENT_LIB} PRIVATE drivers/panel10_camera_diag.c)
+    set_property(SOURCE drivers/panel10_camera_diag.c drivers/display_brightness.c
+        drivers/display_present.c ui/ui_camera_view.c ui/ui_conn_popup.c ha/ha_camera_stream.c
+        APPEND PROPERTY COMPILE_DEFINITIONS BETTA_PANEL10_CAMERA_DIAG=1)
+endif()
 if(CONFIG_APP_PANEL_VARIANT_S3_480)
     idf_component_optional_requires(PRIVATE esp_driver_dma)
     target_link_options(${COMPONENT_LIB} INTERFACE

@@ -10,6 +10,9 @@
 #include "drivers/display_backlight.h"
 #include "drivers/display_init.h"
 #include "drivers/display_policy.h"
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+#  include "drivers/panel10_camera_diag.h"
+#endif
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -56,6 +59,9 @@ esp_err_t display_set_brightness_percent(int percent)
         return ESP_OK;
     }
     const esp_err_t err = display_backlight_write(next);
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    panel10_diag_mark("backlight", next, err);
+#endif
     if (err == ESP_OK) {
         s_backlight_percent = next;
     }
@@ -98,6 +104,9 @@ static void display_dim_timer_cb(void *arg)
 
 esp_err_t display_brightness_start(void)
 {
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    panel10_diag_init();
+#endif
     if (s_dim_timer != NULL) {
         return ESP_OK;
     }
@@ -123,6 +132,14 @@ void display_note_activity(void)
     if (!display_is_ready()) {
         return;
     }
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    /* A popup tap must not apply a newly sampled ambient limit. Real wake still wins. */
+    if (panel10_diag_active() && !display_is_dimmed() && s_backlight_percent > 0)
+    {
+        display_restart_dim_timer();
+        return;
+    }
+#endif
     s_policy.dimmed = false;
     (void)display_set_brightness_percent(display_policy_wake_level(&s_policy));
     display_restart_dim_timer();
@@ -131,6 +148,12 @@ void display_note_activity(void)
 void display_set_ambient_limit_percent(int percent)
 {
     display_policy_set_ambient(&s_policy, percent);
+#if defined(BETTA_PANEL10_CAMERA_DIAG)
+    if (panel10_diag_active())
+    {
+        return;
+    }
+#endif
     if (!display_is_ready()) {
         return;
     }

@@ -33,6 +33,26 @@ command -v esptool >/dev/null 2>&1 || command -v esptool.py >/dev/null 2>&1 || {
 esptool_cmd=esptool
 command -v esptool >/dev/null 2>&1 || esptool_cmd=esptool.py
 
+# Check the finished image before replacing any assets. Unsetting the diagnostic
+# build flag alone does not remove the trial code from an existing binary.
+for variant in "$@"; do
+    [ "$variant" = panel10 ] || continue
+    python3 - "$root/build/$variant" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+build = Path(sys.argv[1])
+app = json.loads((build / 'project_description.json').read_bytes())['app_bin']
+if (build / 'flash_args').read_text().splitlines()[-1].split()[1] != app:
+    sys.exit('panel10 app image differs from the last flash_args entry')
+image = (build / app).read_bytes()
+# The task name survives even when the build strips the log banner.
+if b'cam_diag\0' in image or b'Panel10 camera diagnostic image' in image:
+    sys.exit('Panel10 camera diagnostic image rejected. Reconfigure and build without BETTA_PANEL10_CAMERA_DIAG.')
+PY
+done
+
 rm -rf "$out"
 mkdir -p "$out"
 

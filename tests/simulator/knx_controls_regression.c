@@ -13,6 +13,14 @@
 #include "ui/theme/ui_style.h"
 #include "popup_contract_regression.h"
 #include "src/libs/lodepng/lodepng.h"
+#include "ha/ha_alarm_state.h"
+#include "layout/evcc_slots.h"
+#include "layout/knx_layout_binding.h"
+#include "layout/layout_orientation.h"
+#include "layout/room_air_slots.h"
+#include "layout/widget_types.h"
+#include "ui/display_geometry.h"
+#include "widget_loader_fixture.h"
 
 esp_err_t w_cover_create(const ui_widget_def_t *, lv_obj_t *, ui_widget_instance_t *);
 void w_cover_apply_state(ui_widget_instance_t *, const ha_state_t *);
@@ -493,6 +501,71 @@ static void compare_editor_frames(void)
     printf("%u native slider labels matched the editor\n", labels);
 }
 
+/* Exercise the firmware loader. The simulator's gallery parser accepts more
+ * input forms and used to mask skipped widgets on the physical panel. */
+static void sensor_layout_test(void)
+{
+    const char *ids[] = {"dining_room_dimming_status", "living_room_dimming_status", "bedroom_light_status"};
+    const char *states[] = {"0", "61.9607849", "unavailable"};
+    const char *labels[] = {"0%", "62%", "unavailable"};
+    const char *percent = "{\"unit_of_measurement\":\"%\",\"knx_scaling\":true}";
+    const struct { const char *name; bool legacy; bool empty; } forms[] = {
+        {"roles, empty entity_id", false, true},
+        {"roles, omitted entity_id", false, false},
+        {"object_id, omitted entity_id", true, false},
+        {"object_id, empty entity_id", true, true},
+    };
+    for (size_t mode = 0; mode < sizeof(forms) / sizeof(forms[0]); ++mode) {
+        phase = forms[mode].name;
+        cJSON *layout = cJSON_Parse(sensor_layout);
+        CHECK(layout);
+        cJSON *page = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(layout, "pages"), 0);
+        cJSON *widgets = cJSON_GetObjectItemCaseSensitive(page, "widgets");
+        CHECK(cJSON_GetArraySize(widgets) == 3);
+        ui_widget_def_t def;
+        ui_widget_instance_t cards[3] = {0};
+        unsigned loaded = 0;
+        for (int i = 0; i < 3; ++i) {
+            cJSON *w = cJSON_GetArrayItem(widgets, i);
+            CHECK(!cJSON_GetObjectItemCaseSensitive(w, "entity_id"));
+            if (forms[mode].empty) CHECK(cJSON_AddStringToObject(w, "entity_id", ""));
+            if (forms[mode].legacy) {
+                cJSON *binding = cJSON_GetObjectItemCaseSensitive(w, "binding");
+                cJSON_DeleteItemFromObjectCaseSensitive(binding, "roles");
+                CHECK(cJSON_AddStringToObject(binding, "object_id", ids[i]));
+            }
+            if (!ui_runtime_widget_from_json(w, &def)) continue;
+            CHECK(def.knx.primary && !strcmp(def.knx.primary, ids[i]));
+            CHECK(ui_widget_factory_create(&def, lv_screen_active(), &cards[i]) == ESP_OK);
+            CHECK(knx_binding_id(cards[i].entity_id) && !strcmp(knx_binding_id(cards[i].entity_id), ids[i]));
+            apply(&cards[i], ui_widget_factory_apply_state, cards[i].entity_id, states[i], i < 2 ? percent : "{}");
+            CHECK(find_label(cards[i].obj, labels[i], false));
+            ++loaded;
+        }
+        printf("KNX sensors (%s): %u/3 loaded\n", phase, loaded);
+        CHECK(loaded == 3);
+        for (int i = 0; i < 3; ++i) lv_obj_delete(cards[i].obj);
+        if (!forms[mode].legacy && !forms[mode].empty) {
+            cJSON *w = cJSON_GetArrayItem(widgets, 0);
+            CHECK(cJSON_AddNullToObject(w, "entity_id"));
+            CHECK(!ui_runtime_widget_from_json(w, &def));
+            cJSON_DeleteItemFromObjectCaseSensitive(w, "entity_id");
+            CHECK(cJSON_AddStringToObject(w, "secondary_entity_id", "sensor.room"));
+            CHECK(!ui_runtime_widget_from_json(w, &def));
+            cJSON_DeleteItemFromObjectCaseSensitive(w, "secondary_entity_id");
+            cJSON *binding = cJSON_GetObjectItemCaseSensitive(w, "binding");
+            cJSON_DeleteItemFromObjectCaseSensitive(binding, "roles");
+            CHECK(!ui_runtime_widget_from_json(w, &def));
+            cJSON_DeleteItemFromObjectCaseSensitive(w, "binding");
+            CHECK(!ui_runtime_widget_from_json(w, &def));
+            CHECK(cJSON_AddStringToObject(w, "entity_id", "sensor.room"));
+            CHECK(ui_runtime_widget_from_json(w, &def));
+            CHECK(!def.knx.primary && !strcmp(def.entity_id, "sensor.room"));
+        }
+        cJSON_Delete(layout);
+    }
+}
+
 static void preset_test(void)
 {
     phase = "HVAC operating preset";
@@ -529,6 +602,7 @@ void sim_knx_controls_regression(void (*delay)(uint32_t))
     sim_host_set_online(false);
     sim_host_service_reset(ESP_OK);
     const unsigned bindings_before = sim_host_binding_calls();
+    sensor_layout_test();
     cover_test(); climate_test(); fan_test();
     switch_test(); slider_test(false); slider_test(true); preset_test();
     compare_editor_frames();

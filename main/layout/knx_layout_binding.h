@@ -15,6 +15,20 @@ typedef struct
     bool position_open_at_100;
 } knx_layout_binding_t;
 
+/** @brief KNX widgets may omit HA slots or retain the editor's empty strings. */
+static inline bool knx_layout_ha_fields_empty(const cJSON *primary, const cJSON *secondary, const cJSON *tertiary)
+{
+    const cJSON *fields[] = {primary, secondary, tertiary};
+    for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i)
+    {
+        if (fields[i] && (!cJSON_IsString(fields[i]) || fields[i]->valuestring[0]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** @return True for a nonempty ID within the byte limit, without consulting the registry. */
 static inline bool knx_valid_id(const char *id)
 {

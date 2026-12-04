@@ -478,14 +478,9 @@ static bool validate_widget(cJSON *widget, const char *known_widget_ids, size_t 
         {
             layout_validation_add(result, "Invalid KNX object binding or fixed write value");
         }
-        const cJSON *ha_fields[] = {entity_id, secondary_entity_id, tertiary_entity_id};
-        for (size_t i = 0; i < sizeof(ha_fields) / sizeof(*ha_fields); ++i)
+        if (!knx_layout_ha_fields_empty(entity_id, secondary_entity_id, tertiary_entity_id))
         {
-            if (ha_fields[i] && (!cJSON_IsString(ha_fields[i]) || ha_fields[i]->valuestring[0]))
-            {
-                layout_validation_add(result, "KNX widgets cannot also bind Home Assistant entities");
-                break;
-            }
+            layout_validation_add(result, "KNX widgets cannot also bind Home Assistant entities");
         }
         const char *view = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(widget, "sensor_view"));
         if ((view && !strcmp(view, "list")) || cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(widget, "sensor_entities")) ||

@@ -78,7 +78,15 @@ find_package(SDL2 CONFIG REQUIRED)
 add_library(sim_cjson STATIC "${SIM_CJSON_DIR}/cJSON.c")
 target_include_directories(sim_cjson PUBLIC "${SIM_CJSON_DIR}")
 
+set(WIDGET_LOADER_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/widget_loader_fixture.h")
+add_custom_command(OUTPUT "${WIDGET_LOADER_FIXTURE}"
+    COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_LIST_DIR}/generate_widget_loader_fixture.py" "${WIDGET_LOADER_FIXTURE}"
+    DEPENDS generate_widget_loader_fixture.py generate_panel10_lock_fixture.py
+        "${REPO_ROOT}/main/ui/ui_runtime.c" "${REPO_ROOT}/tests/knx/sensor-layout.json"
+    VERBATIM)
+set_source_files_properties(knx_controls_regression.c PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 add_executable(betta-widget-sim
+    "${WIDGET_LOADER_FIXTURE}"
     "${REPO_ROOT}/main/ui/display_geometry.c"
     "${REPO_ROOT}/main/layout/layout_orientation.c"
     simulator.c
@@ -289,6 +297,15 @@ target_compile_definitions(betta-remote-test PRIVATE CONFIG_APP_REMOTE_DISPLAY=1
 target_compile_options(betta-remote-test PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter -UNDEBUG)
 target_link_libraries(betta-remote-test PRIVATE lvgl SDL2::SDL2 m)
 enable_testing()
+set(SIM_FIXED_CLOCK_EXEC
+    "import os, sys; sys.path.insert(0, sys.argv[1]); from generate_simulator_gallery import use_fixed_clock; use_fixed_clock(); os.execv(sys.argv[2], sys.argv[2:])")
+if(SIM_VARIANT STREQUAL "panels3")
+    # The other CI variants run the controls regression via simulator.sh.
+    add_test(NAME knx-layout-and-controls COMMAND ${Python3_EXECUTABLE} -c "${SIM_FIXED_CLOCK_EXEC}"
+        "${REPO_ROOT}/tools" "$<TARGET_FILE:betta-widget-sim>" --regression controls
+        WORKING_DIRECTORY "${REPO_ROOT}")
+    set_tests_properties(knx-layout-and-controls PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+endif()
 add_test(NAME license-warning-lifecycle-and-layout
     COMMAND betta-widget-sim --regression license-warning --fixture "${CMAKE_CURRENT_LIST_DIR}/screen_settings.json")
 set_tests_properties(license-warning-lifecycle-and-layout PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;BETTA_SIM_NOW=1792233000")
@@ -319,8 +336,7 @@ add_test(NAME screen-settings-events-and-layout
 set_tests_properties(screen-settings-events-and-layout PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;BETTA_SIM_NOW=real")
 # Exercise the same fixed clock as scripts/check.sh, without duplicating its timestamp.
 add_test(NAME screen-settings-fixed-clock-events-and-layout
-    COMMAND ${Python3_EXECUTABLE} -c
-        "import os, sys; sys.path.insert(0, sys.argv[1]); from generate_simulator_gallery import use_fixed_clock; use_fixed_clock(); os.execv(sys.argv[2], sys.argv[2:])"
+    COMMAND ${Python3_EXECUTABLE} -c "${SIM_FIXED_CLOCK_EXEC}"
         "${REPO_ROOT}/tools" "$<TARGET_FILE:betta-widget-sim>"
         --regression screen-settings --fixture "${CMAKE_CURRENT_LIST_DIR}/screen_settings.json")
 set_tests_properties(screen-settings-fixed-clock-events-and-layout PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")

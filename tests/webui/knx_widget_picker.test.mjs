@@ -111,6 +111,46 @@ test("feedback preview isolates identical HA and KNX IDs through disable and rec
   assert.equal(run("previewSourceState(" + JSON.stringify(key) + ")"), "unavailable");
 });
 
+test("three KNX feedback sensors reload without HA entity IDs and keep their preview values", async () => {
+  const run = chooser();
+  const layout = JSON.parse(readFileSync(new URL("../knx/sensor-layout.json", import.meta.url), "utf8"));
+  const widgets = layout.pages[0].widgets;
+  assert.ok(widgets.every(w => !Object.hasOwn(w, "entity_id")));
+  const objects = widgets.map((w, i) => ({
+    id: w.binding.roles.value_feedback, name: w.title, readable: true, writable: false,
+    widget_roles: ["value_feedback"], widget_types: ["sensor"],
+    group_address: ["2/0/4", "2/0/2", "1/0/6"][i], datapoint_type: i < 2 ? "DPT-5.001" : "DPT-1.001",
+    live_feedback: i < 2, value: [0, 61.9607849, false][i],
+  }));
+  run(`routing = "running"; objects = ${JSON.stringify(objects)}`);
+  for (const form of ["roles omitted", "roles empty", "legacy omitted", "legacy empty"]) {
+    const input = structuredClone(layout);
+    for (const [i, w] of input.pages[0].widgets.entries()) {
+      if (form.endsWith("empty")) w.entity_id = "";
+      if (form.startsWith("legacy")) w.binding = {source: "knx", object_id: objects[i].id};
+    }
+    run("globalThis.saved = " + JSON.stringify(JSON.stringify(input)));
+    assert.equal(await run("loadLayout()"), true);
+    run("saved = null");
+    await run("saveLayout()");
+    assert.equal(await run("loadLayout()"), true);
+    await run("refreshKnxWidgetPreview()");
+    for (const json of [run("saved"), run("layoutSnapshot()")]) {
+      const actual = JSON.parse(json).pages[0].widgets;
+      assert.equal(actual.length, 3);
+      actual.forEach((w, i) => {
+        const expected = input.pages[0].widgets[i];
+        assert.equal(w.id, expected.id);
+        assert.equal(w.entity_id, expected.entity_id);
+        assert.deepEqual(w.binding, expected.binding);
+      });
+    }
+    ["0%", "62%", "--"].forEach((value, i) => {
+      assert.ok(run(`tilePreviewMarkup(selectedPage().widgets[${i}])`).includes(`>${value}</b>`), form);
+    });
+  }
+});
+
 test("confirmed KNX text renders HA availability words as literal sensor values", async () => {
   const run = chooser();
   await run("startKnxWidgetPicker()");

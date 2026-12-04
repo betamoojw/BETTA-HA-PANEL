@@ -333,7 +333,7 @@ class CheckRunnerTest(unittest.TestCase):
         self.assertEqual(guition.returncode, 0, guition.stderr)
         cases = [line.partition(" <- ")[0].removeprefix("Guition CTest ")
                  for line in guition.stdout.splitlines() if line.startswith("Guition CTest ")]
-        self.assertCountEqual(cases, ["ota-progress-layout", "screen-settings-events-and-layout",
+        self.assertCountEqual(cases, ["knx-layout-and-controls", "ota-progress-layout", "screen-settings-events-and-layout",
                                       "screen-settings-fixed-clock-events-and-layout"])
         self.assertEqual(self.run_check(["--quick"], ci=True).returncode, 2)
         builds = self.run_check(["--build", "--list"])
@@ -356,6 +356,12 @@ class CheckRunnerTest(unittest.TestCase):
         self.assertIn("KNX host CTest", knx.stdout)
         self.assertIn("editor unit tests", knx.stdout)
         self.assertNotIn("widget layout", knx.stdout)
+        sensors = self.run_check(["--changed", "--list"], paths=["tests/knx/sensor-layout.json"])
+        self.assertEqual(sensors.returncode, 0, sensors.stderr)
+        for name in ("editor unit tests", "Guition simulator build", "Guition CTest knx-layout-and-controls",
+                     "simulator regressions panel4", "simulator regressions paneljc", "simulator regressions tab5"):
+            self.assertIn(name + " <-", sensors.stdout)
+        self.assertNotIn("widget layout", sensors.stdout)
         docs = self.run_check(["--changed", "--list"], paths=["docs/example.md"])
         self.assertIn("documentation build", docs.stdout)
         self.assertNotIn("editor unit tests", docs.stdout)

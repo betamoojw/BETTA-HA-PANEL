@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "pages": [{
+    "id": "bench_knx",
+    "title": "KNX sync",
+    "widgets": [
+      {
+        "id": "probe_early", "type": "sensor", "title": "Early",
+        "rect": {"x": 16, "y": 22, "w": 330, "h": 228},
+        "sensor_show_age": false,
+        "binding": {"source": "knx", "roles": {"value_feedback": "dining_room_dimming_status"}}
+      },
+      {
+        "id": "probe_late", "type": "sensor", "title": "Late",
+        "rect": {"x": 366, "y": 22, "w": 330, "h": 228},
+        "sensor_show_age": false,
+        "binding": {"source": "knx", "roles": {"value_feedback": "living_room_dimming_status"}}
+      },
+      {
+        "id": "probe_silent", "type": "sensor", "title": "Silent",
+        "rect": {"x": 16, "y": 282, "w": 330, "h": 228},
+        "sensor_show_age": false,
+        "binding": {"source": "knx", "roles": {"value_feedback": "bedroom_light_status"}}
+      }
+    ]
+  }]
+}

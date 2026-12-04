@@ -131,6 +131,10 @@ Assign objects by purpose, select **Use bindings**, then **Save** the layout. Ea
 shows the object's name, ID, group address, DPT and access (R, W or R/W). If a selector
 has no candidates, its hint identifies the required access and DPT.
 
+When editing layout JSON, set `binding.source` to `"knx"` and use
+`binding.roles` or a supported legacy `binding.object_id`. Omit `entity_id`
+or leave it as `""`. A KNX widget cannot also bind a Home Assistant entity.
+
 | Widget | Command (writable) | Feedback (readable) |
 | --- | --- | --- |
 | Button in switch mode | Switch command, DPT 1 (for example 1.001) | Switch feedback, DPT 1 |

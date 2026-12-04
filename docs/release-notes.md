@@ -14,6 +14,10 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
 - [KNX initial state synchronization](knx.md#initial-state-synchronization)
   can read selected feedback groups after startup, reconnection or a registry
   replacement. Existing registries keep automatic reads disabled.
+- The panel now loads [KNX widgets](knx.md#dashboard-widgets) from layouts
+  that omit `entity_id`, including legacy single-object bindings.
+  The [Panel86 validation](development/panel86-knx-layout-validation.md)
+  covers the editor save, power cycle and Ethernet reconnection.
 
 - The on-panel [System settings](top-bar.md#system-settings) dialog follows the active appearance and
   colour theme, including open option lists, brightness sliders, switches and the Save button.

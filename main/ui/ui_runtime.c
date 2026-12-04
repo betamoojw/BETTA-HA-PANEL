@@ -1220,12 +1220,6 @@ static bool ui_runtime_widget_from_json(cJSON *widget_json, ui_widget_def_t *out
         return false;
     }
 
-    const bool requires_entity = (strcmp(type->valuestring, "empty_tile") != 0);
-    if (requires_entity && !cJSON_IsString(entity_id))
-    {
-        return false;
-    }
-
     cJSON *x = cJSON_GetObjectItemCaseSensitive(rect, "x");
     cJSON *y = cJSON_GetObjectItemCaseSensitive(rect, "y");
     cJSON *w = cJSON_GetObjectItemCaseSensitive(rect, "w");
@@ -1288,18 +1282,23 @@ static bool ui_runtime_widget_from_json(cJSON *widget_json, ui_widget_def_t *out
         snprintf(out->type, sizeof(out->type), "%s", "vacuum_tile"); /* legacy name */
     }
     snprintf(out->title, sizeof(out->title), "%s", cJSON_IsString(title) ? title->valuestring : id->valuestring);
-    if (cJSON_IsString(entity_id) && entity_id->valuestring != NULL)
-    {
-        snprintf(out->entity_id, sizeof(out->entity_id), "%s", entity_id->valuestring);
-    }
     const cJSON *binding = cJSON_GetObjectItemCaseSensitive(widget_json, "binding");
     if (binding)
     {
-        if (!knx_layout_binding(binding, out->type, &out->knx))
+        if (!knx_layout_ha_fields_empty(entity_id, secondary_entity_id, tertiary_entity_id) ||
+            !knx_layout_binding(binding, out->type, &out->knx))
         {
             return false;
         }
         snprintf(out->entity_id, sizeof(out->entity_id), KNX_BINDING_PREFIX "%s", out->knx.primary);
+    }
+    else if (cJSON_IsString(entity_id) && entity_id->valuestring != NULL)
+    {
+        snprintf(out->entity_id, sizeof(out->entity_id), "%s", entity_id->valuestring);
+    }
+    else if (strcmp(out->type, "empty_tile") != 0)
+    {
+        return false;
     }
     if (cJSON_IsString(secondary_entity_id) && secondary_entity_id->valuestring != NULL)
     {

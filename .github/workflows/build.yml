@@ -55,10 +55,14 @@ jobs:
           version=$(sed -n 's/^set(BETTAOS_RELEASE_VERSION "\(.*\)")$/\1/p' CMakeLists.txt)
           scripts/package_release.sh "$version" "$VARIANT"
           mkdir -p dist && cp release/out/"$version"/*.bin dist/
+          # Only one matrix job supplies the shared font when artifacts are merged.
+          if [ "$VARIANT" = panel10 ]; then
+            cp release/out/"$version"/chinese-font.zip dist/
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: images-${{ matrix.variant }}
-          path: dist/*.bin
+          path: dist/
           if-no-files-found: error
   checksums:
     needs: firmware
@@ -70,7 +74,10 @@ jobs:
           pattern: images-*
           merge-multiple: true
           path: dist
-      - run: cd dist && sha256sum *.bin | tee SHA256SUMS
+      - run: |
+          cd dist
+          sha256sum *.bin chinese-font.zip > SHA256SUMS
+          cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: release-images
@@ -114,11 +121,12 @@ jobs:
           flag=""
           case "$version" in *-*) flag="--prerelease" ;; esac
           scripts/release_body.sh "$version" "${GITHUB_SHA::7}" > notes.md
+          assets=(dist/*.bin dist/chinese-font.zip dist/SHA256SUMS)
           if [ "$DRY_RUN" = "true" ]; then
             echo "Dry run, would publish $version ($flag) from $GITHUB_SHA with:"
-            ls dist/*.bin dist/SHA256SUMS
+            ls "${assets[@]}"
             cat notes.md
             exit 0
           fi
           gh release create "$version" --target "$GITHUB_SHA" --title "BETTA HA Panel $version" \
-            --notes-file notes.md --generate-notes $flag dist/*.bin dist/SHA256SUMS
+            --notes-file notes.md --generate-notes $flag "${assets[@]}"

@@ -12,7 +12,8 @@
 #                                                       write the parts separately, docs/development/build.md "Changing the partition table")
 #   betta86-ha-panel-<version>-<variant>.ota.bin       the app binary (OTA upload and the panel's update check)
 #   betta86-ha-panel-<version>-<variant>.wake-model.bin  custom phrase resource from each voice-capable build
-# and a SHA256SUMS file. The names are what the update check looks for (`betta86-ha-panel-*-<variant>.ota.bin`).
+# Voice-capable variants share one optional chinese-font.zip (noto_cjk_reply.ttf.gz and SIL license).
+# SHA256SUMS covers all assets. The update check looks for `betta86-ha-panel-*-<variant>.ota.bin`.
 #
 # Needs ESP-IDF 6.1 in the environment (esptool) and a finished build of every variant that reports <version>:
 #   (edit BETTAOS_RELEASE_VERSION in CMakeLists.txt, or BETTA_VERSION=<version>)  scripts/build.sh <variant> reconfigure build
@@ -35,6 +36,7 @@ command -v esptool >/dev/null 2>&1 || esptool_cmd=esptool.py
 rm -rf "$out"
 mkdir -p "$out"
 
+include_font=false
 for variant in "$@"; do
     build="$root/build/$variant"
     [ -f "$build/flash_args" ] || { echo "no build for $variant ($build/flash_args missing): run scripts/build.sh $variant build" >&2; exit 1; }
@@ -52,10 +54,23 @@ for variant in "$@"; do
         panel10|panel86-v1|panel86-v3)
             [ -f "$build/xiaozhi-custom-wake.bin" ] || { echo "$variant wake model missing: complete its firmware build first" >&2; exit 1; }
             cp "$build/xiaozhi-custom-wake.bin" "$out/$base.wake-model.bin"
+            include_font=true
             ;;
     esac
     echo "$variant: $base.factory.bin and $base.ota.bin"
 done
 
-(cd "$out" && shasum -a 256 ./*.bin | sed 's| \./| |' > SHA256SUMS)
+if [ "$include_font" = true ]; then
+    python3 "$root/tools/prepare_reply_font.py" --archive "$out/chinese-font.zip"
+fi
+(
+    cd "$out"
+    shopt -s nullglob
+    assets=(./*.bin ./*.zip)
+    if command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "${assets[@]}"
+    else
+        sha256sum "${assets[@]}"
+    fi | sed 's| \./| |' > SHA256SUMS
+)
 ls -l "$out" | awk 'NR>1 {print $5, $9}'

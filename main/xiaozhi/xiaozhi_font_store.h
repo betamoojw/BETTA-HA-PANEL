@@ -21,6 +21,21 @@ size_t xiaozhi_font_received(void);
 
 /** @return Existing temporary-file size for storage accounting, or zero if unusable. */
 size_t xiaozhi_font_pending_bytes(void);
+
+typedef struct
+{
+    size_t stored_bytes, pending_bytes;
+    bool present, partial;
+} xiaozhi_font_files_t;
+
+/** @brief Inspect just the versioned resource and its temporary upload, including invalid or empty files. */
+bool xiaozhi_font_inspect(xiaozhi_font_files_t *out);
+/** @brief Stop new file opens under the display lock. Returns the prior verified state. */
+bool xiaozhi_font_deactivate(void);
+/** @brief Remove only the two owned files. Restore prior readiness on failure.
+ * @pre Single HTTP writer holding the flash gate, after deactivation and closing cached fonts.
+ */
+bool xiaozhi_font_remove(bool was_ready);
 /** @brief Append a bounded sequential upload chunk from the HTTP task only.
  * Offset zero abandons only this module's incomplete temporary resource.
  *

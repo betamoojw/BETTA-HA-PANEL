@@ -474,6 +474,13 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I tests/host/user_auth_stubs -I tests/ho
   "${cjson_flags[@]}" tests/host/test_license_http.c "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_license_http"
 "$out/test_license_http"
 
+# Assistant font management uses the real account guard and file store.
+cc -std=gnu11 -Wall -Wextra -Werror -DXIAOZHI_FONT_TEST \
+  -I tests/host/user_auth_stubs -I tests/host/auth_stubs -I tests/host/xiaozhi_api_stubs -I main \
+  "${cjson_flags[@]}" tests/host/test_xiaozhi_font_http.c main/xiaozhi/xiaozhi_font_store.c main/util/sha256_soft.c \
+  "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_xiaozhi_font_http"
+"$out/test_xiaozhi_font_http" "$out/http-font.ttf"
+
 # Production screenshots: shared layer capture, PNG pixels/CRCs, failures and JPEG engine cleanup.
 cc -std=gnu11 -Wall -Wextra -Werror -g -I tests/host/screenshot_stubs -I main \
   tests/host/test_screenshot.c -lz -o "$out/test_screenshot"

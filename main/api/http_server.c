@@ -111,6 +111,9 @@ esp_err_t http_server_start(void)
     }
     cfg.task_priority = http_task_prio;
     cfg.max_uri_handlers = 92;
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
+    cfg.max_uri_handlers += 1; /* Transcript font removal. */
+#endif
 #if CONFIG_APP_PANEL_86_ETH_2RO
     cfg.max_uri_handlers += 4; /* Controls module, status, relay output and RS485. */
 #endif

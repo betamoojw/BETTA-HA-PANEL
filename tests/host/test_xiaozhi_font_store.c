@@ -5,6 +5,11 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 int main(int argc, char **argv)
 {
@@ -36,5 +41,30 @@ int main(int argc, char **argv)
     assert(!xiaozhi_font_append(0, "abc", 3));
     f = fopen(argv[1], "rb"); assert(f); assert(fread(value, 1, 3, f) == 3); fclose(f);
     assert(!strcmp(value, "old"));
-    puts("Pinned font resource: bounds, interruption, checksum, persistence and preservation passed");
+    xiaozhi_font_files_t files;
+    assert(xiaozhi_font_inspect(&files) && files.present && files.partial);
+    assert(files.stored_bytes == 3 && files.pending_bytes == 3);
+    assert(xiaozhi_font_remove(xiaozhi_font_deactivate()));
+    assert(xiaozhi_font_inspect(&files) && !files.present && !files.partial);
+    assert(!xiaozhi_font_received() && !xiaozhi_font_available());
+    assert(xiaozhi_font_append(0, "a", 1));
+    assert(xiaozhi_font_remove(xiaozhi_font_deactivate()));
+    assert(!xiaozhi_font_append(1, "bc", 2)); /* A cancelled upload cannot resume. */
+    assert(xiaozhi_font_append(0, "abc", 3));
+    assert(!xiaozhi_font_remove(true)); /* File still available to readers. */
+    char tmp[160];
+    assert(snprintf(tmp, sizeof(tmp), "%s.part", argv[1]) < (int)sizeof(tmp));
+#ifdef _WIN32
+    assert(!_mkdir(tmp));
+#else
+    assert(!mkdir(tmp, 0700));
+#endif
+    assert(!xiaozhi_font_inspect(&files));
+    assert(!xiaozhi_font_remove(xiaozhi_font_deactivate()));
+    assert(xiaozhi_font_available() && !rmdir(tmp)); /* Failure keeps the installed file. */
+    assert(xiaozhi_font_remove(xiaozhi_font_deactivate()));
+    xiaozhi_font_store_init();
+    assert(!xiaozhi_font_available() && xiaozhi_font_inspect(&files) && !files.present);
+    assert(xiaozhi_font_remove(false));
+    puts("Pinned font resource: bounds, checksum, restart, removal, recovery and reinstall passed");
 }

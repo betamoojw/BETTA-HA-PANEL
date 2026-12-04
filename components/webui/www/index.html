@@ -323,6 +323,24 @@
           <div class="form">
           <p class="meta" id="xiaozhiPrivacy" data-i18n-key="xiaozhi.privacy">Off by default. Optional wake-word detection stays on the panel. After wake-up or Talk, conversation audio is sent to the paired voice service. Pairing shares device identity.</p>
           <label class="row"><input type="checkbox" id="xiaozhiEnabled" /> <span id="xiaozhiEnableLabel" data-i18n-key="xiaozhi.enable">Enable AI Assistant</span></label>
+          <details id="xiaozhiFont" hidden>
+            <summary>
+              <span id="xiaozhiFontLimited" data-i18n-key="xiaozhi.font_limited">Chinese font · Some characters may appear as boxes</span>
+              <span id="xiaozhiFontReady" data-i18n-key="xiaozhi.font_ready" hidden>Chinese font · Ready for questions and replies</span>
+            </summary>
+            <p class="meta" id="xiaozhiFontPrivacy" data-i18n-key="xiaozhi.font_privacy">Fonts stay on this panel. Voice conversations still use the paired service.</p>
+            <p class="meta" id="xiaozhiFontSpace"></p>
+            <p id="xiaozhiFontNote" hidden></p>
+            <div id="xiaozhiFontInstall" hidden>
+              <a href="https://github.com/betamoojw/BETTA-HA-PANEL/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+              <label for="xiaozhiFontFile" id="xiaozhiFontLabel" data-i18n-key="xiaozhi.font_file">On GitHub Releases, download chinese-font.zip for your panel’s firmware version. Unzip it, select noto_cjk_reply.ttf.gz as is and click “Install on this panel”.</label>
+              <input id="xiaozhiFontFile" type="file" accept=".gz,.ttf" />
+              <button class="btn small" id="xiaozhiFontUpload" type="button" data-i18n-key="xiaozhi.font_install" disabled>Install on this panel</button>
+            </div>
+            <button class="btn small" id="xiaozhiFontRefresh" type="button" data-i18n-key="xiaozhi.font_refresh">Refresh</button>
+            <button class="btn small danger" id="xiaozhiFontRemove" type="button" data-i18n-key="xiaozhi.font_remove" hidden disabled>Remove font files</button>
+            <output id="xiaozhiFontProgress" aria-live="polite"></output>
+          </details>
           <div id="xiaozhiFields" class="form" hidden>
             <button class="btn small" id="xiaozhiPair" type="button" data-i18n-key="xiaozhi.pair">Pair / check pairing</button>
             <a href="https://xiaozhi.me" target="_blank" rel="noopener noreferrer">xiaozhi.me</a>

@@ -189,14 +189,30 @@ static void noncommands(void)
 }
 static void long_text(void)
 {
+    const char *question = "请问现在几点了？";
+    const char *answer = "現在是早上8點16分喔！\nAI Assistant：客厅 RGB 灯光已调整至 62%。";
+    start_voice();
+    packet("stt", NULL, question);
+    packet("tts", "sentence_start", answer);
+    assert(!strcmp(status.recognized, question) && !strcmp(status.reply, answer));
+    assert(!strcmp(status.text, answer));
+
     char text[700];
     for (unsigned i=0;i<699;i+=3) memcpy(text+i,"\xe4\xb8\xad",3);
-    text[699]=0;start_voice();
+    text[699]=0;
     packet("stt",NULL,text);
     assert(strlen(status.recognized)==510&&!memcmp(status.recognized,text,510));
     packet("tts","sentence_start",text);
     assert(strlen(status.reply)==510&&!memcmp(status.reply,text,510));
     assert(strlen(status.text)==510&&status.dialog_active&&!closes);
+
+    /* If the message itself ends inside a character, JSON parsing must fail
+     * before replacing either bubble with partial text. */
+    uint8_t truncated[] = "{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"\xe4\xb8";
+    packet_t p = {.opcode = 1, .data = truncated, .len = sizeof(truncated) - 1};
+    receive_packet(&p);
+    assert(failed && strlen(status.reply) == 510 && !memcmp(status.reply, text, 510));
+    assert(!strcmp(status.recognized, status.reply));
 }
 static void commands_test(void)
 {

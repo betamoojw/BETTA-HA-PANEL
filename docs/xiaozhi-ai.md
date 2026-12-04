@@ -230,12 +230,18 @@ Local custom translations may override the built-in wording.
 This does not make speech recognition or answers offline. Those remain cloud
 services; reply text is displayed as received, without automatic conversion
 between simplified and traditional Chinese. The embedded font covers built-in
-interface text. On Waveshare P4, the optional local transcript font expands
-recognized speech and replies to 29,417 Chinese/punctuation/source characters.
-Install it once with the [resource installer](development/xiaozhi-resources.md#local-transcript-font);
-later app updates retain it. Without this resource, characters outside the compact
-subset still show placeholders. Both variants currently use
-Noto Sans SC outlines, not separate regional Traditional Chinese glyph shapes.
+interface text. Other Chinese characters can appear as boxes in either speech bubble.
+Panel10 and both Panel86 revisions share a 29,417-character Noto Sans SC font.
+
+1. As an administrator, open **Settings → AI Assistant** in the web editor and expand the Chinese font section.
+2. Follow the firmware releases link. Find your panel’s version, download `chinese-font.zip` and unzip it.
+3. Select `noto_cjk_reply.ttf.gz` and click **Install on this panel**. Keep the page open until verification finishes.
+
+If your browser can’t open the font, unpack the `.gz` file and select `noto_cjk_reply.ttf`.
+The font remains installed across app updates and while the assistant is off.
+To reclaim about 9.71 MiB, click **Remove font files** and confirm. Some characters in either bubble may appear as boxes again.
+You can remove or reinstall the font without enabling the assistant or restarting the panel.
+See [coverage and installation on older firmware](development/xiaozhi-resources.md#local-transcript-font).
 The browser uses its installed fonts.
 
 ## Validation limits

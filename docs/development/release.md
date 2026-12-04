@@ -41,20 +41,23 @@ daily check now.
 ## Publish a release
 
 Merging a pull request into `main` publishes the release; nothing is pushed or released without the owner's request. The
-`release` job of `.github/workflows/build.yml` runs after the five variants are built and packaged:
+`release` job of `.github/workflows/build.yml` runs after all seven P4 variants are built and packaged.
 
 1. It reads `BETTAOS_RELEASE_VERSION` from the root `CMakeLists.txt`. Raise it in the pull request that is meant to release
    (`v0.9.2-rc2` for a test version, `v0.9.2` for a release) and describe it in `docs/release-notes.md`.
 2. If a release with that name exists it does nothing, so merges without a version change publish nothing.
-3. Otherwise it creates the tag on the merged commit and the GitHub release with the images, `SHA256SUMS`, the text of
+3. Otherwise it creates the tag on the merged commit and the GitHub release with the images, `chinese-font.zip`, `SHA256SUMS`, the text of
    `scripts/release_body.sh` and GitHub's list of merged work. A version with a suffix (`-rc1`) is a pre-release.
 
-`workflow_dispatch` runs the same steps; on any ref but `main`, or with `dry_run`, it stops before creating anything and
-prints the release it would publish. To publish by hand instead: set the version,
-`scripts/build.sh <variant> reconfigure build` for each board, `scripts/package_release.sh <version> <variant>...`
-(`release/out/<version>/`) and
-`gh release create <version> -R andre68723/BETTA-HA-PANEL --target <commit> --notes-file <notes>
-release/out/<version>/*.bin release/out/<version>/SHA256SUMS`; `--target` must be the commit the images were built from.
+`workflow_dispatch` prints the proposed release and stops before publication on branches other than `main` or with `dry_run`.
+For a manual release, set the version and run `scripts/build.sh <variant> reconfigure build` for each board, then
+`scripts/package_release.sh <version> <variant>...`. Review the files in `release/out/<version>/`,
+verify `SHA256SUMS` and attach the listed assets plus the checksum file with
+`gh release create <version> --target <commit> --notes-file <notes> <assets>...`. Use the commit that produced the images.
+
+Including `panel10`, `panel86-v1` or `panel86-v3` adds one shared font ZIP. Packaging verifies the source
+and firmware identity, then archives the original `noto_cjk_reply.ttf.gz` and `NOTO_CJK-OFL.txt`. The font stays outside
+the firmware images. See [Chinese font installation](../xiaozhi-ai.md#chinese-interface).
 
 Check a release: enable "Include pre-releases", `POST /api/ota/check`, read `update` in `GET /api/ota/status`. Install a
 changed partition table over USB first.

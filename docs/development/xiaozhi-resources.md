@@ -17,8 +17,9 @@ and rejects a response that predates an edit. Command ordering is unchanged.
 
 ## Local transcript font
 
-The compact embedded CJK subset remains the UI fallback. Free-form recognized
-speech and AI replies can instead use a pinned Noto Sans SC 2.004 resource with
+Panel10, panel86-v1 and panel86-v3 use the same font chain for recognized
+speech and replies in every UI language. The embedded CJK subset covers 989
+characters. Free-form dialogue can use a pinned Noto Sans SC 2.004 resource with
 29,417 codepoints. It includes 20,976 unified ideographs through U+9FEF and
 6,582 Extension A characters through U+4DB5, plus punctuation and additional
 source glyphs. This is not all Unicode or regional Traditional Chinese shaping.
@@ -31,15 +32,30 @@ Regeneration uses the same pinned source as the compact font:
 python tools/prepare_reply_font.py --source NotoSansSC-VF.ttf --check
 ```
 
-The expanded file is 10,178,080 bytes. It is deliberately outside the application
-image: the verified image preceding this change had only 180,320 bytes of OTA
-headroom. No partition migration is needed. The panel reads outlines from
+The 10,178,080-byte font exceeds the 6,815,744-byte application slot. It is
+installed separately on each panel. The panel reads outlines from
 LittleFS through a private read-only LVGL drive with a 4 KiB file cache and
 64 cached glyphs per size, rather than allocating the whole font in PSRAM.
 Only the two transcript labels receive the extended fallback; existing widget
 fonts and font chains are not mutated. New instances share the 96-font budget.
 
-After an authorized firmware update, install the resource once from this checkout:
+Unzip `chinese-font.zip` from the matching firmware release. Open
+**Settings → AI Assistant** as an administrator, expand the Chinese font
+section, select `noto_cjk_reply.ttf.gz` and click **Install on this panel**.
+If the browser cannot open gzip files, unpack it and select `noto_cjk_reply.ttf`.
+Web Crypto may be unavailable over plain HTTP. The panel always checks
+the pinned hash. The operation leaves pairing and the assistant switches alone.
+Expand the font status or select **Refresh** to check the space used by the
+font and its temporary file and the remaining LittleFS capacity. File sizes
+exclude filesystem overhead. A verified font uses 9.71 MiB of the 18.625 MiB
+data partition. Removing it has no effect on the OTA slots.
+
+Select **Remove font files** and confirm to reclaim space. The assistant
+uses the embedded font again. Some Chinese glyphs may be missing until
+reinstallation. Cancelling, disabling voice or resetting the assistant keeps
+the stored font. This control also removes an interrupted or invalid upload.
+
+On older firmware with the font API, use the CLI from this checkout.
 
 ```bash
 python tools/install_reply_font.py --url http://PANEL_IP --install
@@ -58,13 +74,96 @@ Uploads use the flash gate and retain at least 1 MiB free space. Partial writes
 stay under a private `.part` name; rerunning the installer restarts that file.
 The final hash must match the compiled identity before an atomic rename exposes
 the resource. Existing final files are never overwritten. If a final resource
-is corrupt, retain it for diagnosis before an explicit recovery operation.
+is invalid, inspect it before explicitly removing it to allow reinstallation.
+
+Guarded DELETE on the same endpoint checks `X-Font-SHA256` and
+`X-Font-State`. A stale state returns 409, a busy flash or display lock 503.
+Under the display lock, stable wrappers revert to their compact fallback and
+release the file-backed faces. Removal runs outside the display lock and
+targets only the versioned font and its `.part` file. If deletion fails,
+the previous verified state is restored. Reinstallation reuses the wrappers.
 
 Boot verifies the saved resource before UI/HTTP startup. A new upload becomes
 available on the next dialogue refresh, without a reboot. Missing or invalid
 resources retain the compact fallback; flashing the app alone does not install
-the expanded font. Package the compressed resource, manifest, license and the
-two Python tools alongside firmware releases that use this feature.
+the expanded font. [Release packaging](release.md#publish-a-release) puts the
+unchanged gzip file and its license in one optional ZIP shared by all three boards.
+
+## Panel86 transcript verification, 2026-12-04
+
+The [COM27 voice check](panel86-voice-validation.md) and the later pre-flash
+LittleFS inventory lacked the verified font. COM24 had installed it separately.
+A screenshot of boxes cannot identify the original characters. In the production
+LVGL popup, the same synthetic time question and answer showed the reported
+gaps on either display with only the embedded subset. Mounting the existing
+file removed them, including with an English UI.
+
+WebSocket fragments are joined before JSON parsing. STT and TTS messages
+replace the corresponding speech snapshot. Each field holds up to 511 bytes
+and truncates valid UTF-8 at a code point boundary. A complete transport
+message is limited to 8,192 bytes. The popup refreshes the two label styles
+even when their text has not changed. In the standard profiles, the question
+uses 24 px and the answer 28 px. Poppins falls back to the verified font,
+the compact CJK subset and emoji. Only the dialogue gets the extended chain.
+
+The new editor reads `reply_font_ready` from the existing status poll.
+Verification refers to the file. A budget or allocation failure when opening
+a size can still fall back to the embedded font. No font data, decoder,
+partition layout or text processing changed.
+
+### Offline results
+
+- Both roles on 720×720 and 1280×800 had 21 missing character occurrences
+  in the sample before installation and none after. LVGL verified 27,558
+  ideographs per role and profile. Render checks included Dark and Light
+  with Glow, Dark with Flat and Pure Black with Glow in seven UI languages.
+- The host exercised 284 STT/TTS fragment combinations, disconnect, incomplete
+  JSON and long UTF-8 messages. Popup checks included font changes during a
+  conversation, repeat opens and a long multiline scroll over 600 virtual seconds.
+- All 720 Web tests passed. The original gzip file from the ZIP and its
+  extracted TTF each passed a 311-chunk mock upload. Cancellation sent no DELETE.
+  Chrome checked the font controls in seven languages at five widths.
+- Host tests covered admin access, CSRF, stale state, busy locks, interrupted
+  uploads, failed verification, deletion errors and cleanup of partial files.
+- Each of three SDL sizes passed 486 font checks. Four detach and reload
+  cycles reused the same file, including at the instance limit. Windows
+  regained exclusive file access after detaching. Heap use matched after
+  cycles 2 and 32 of the separate popup test.
+
+Windows host measurements used the production popup with mocked status.
+A monotonic SDL timer covered creation, layout and an RGB888 snapshot.
+The table compares the compact subset with the verified font for the same
+time dialogue. Warm timings are medians over 100 reopens.
+
+| Profile | Cold draw (ms) | Warm draw (ms) | Verify file (ms) | Open both sizes (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 720×720 | 1.346 → 2.114 | 1.124 → 1.053 | 45.427 | 0.196 |
+| 1280×800 | 1.565 → 2.892 | 1.497 → 1.994 | 49.520 | 0.199 |
+
+Opening both sizes added 10,000 host heap bytes before drawing. Font instances
+rose from 7 to 11. Within each run, heap use after closes 21 and 101 was
+identical. Timers and instance counts stayed stable. Device heap, PSRAM use
+and LCD refresh latency still require physical measurements.
+
+### Firmware size
+
+Windows ESP-IDF 6.1.1 builds used the same per-board configuration, lock
+and partition table before and after the editor change on `e620ef1`.
+The Panel10 baseline also carried a dirty stamp from concurrent test edits.
+The table predates the release ZIP instructions. Sizes are bytes per image or OTA slot.
+
+| Build | Baseline BIN | Install only | Install and remove | Free per slot |
+| --- | ---: | ---: | ---: | ---: |
+| panel10 | 6,742,208 | 6,745,168 | 6,749,328 | 66,416 |
+| panel86-v1 | 6,577,216 | 6,580,048 | 6,584,336 | 231,408 |
+| panel86-v3 | — | 6,556,848 | 6,561,136 | 254,608 |
+
+Changing the font labels and ZIP name reduced the Panel10 BIN from 6,749,728 to
+6,749,648 bytes. Each slot has 66,096 bytes free. All four local assets passed SHA-256 checks.
+The renamed 6,136,067-byte ZIP and its gzip payload retained their original hashes.
+The [COM27 font check](panel86-chinese-font-validation.md) covers a separate
+Panel86 v1.3 build, the full installation and removal sequence, storage
+accounting, physical speech bubbles and retained settings.
 
 ## Local checks
 

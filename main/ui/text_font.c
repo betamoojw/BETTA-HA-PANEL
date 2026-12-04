@@ -109,9 +109,7 @@ int ui_fonts_role_px(ui_text_role_t role)
 
 ui_fonts_stats_t ui_fonts_stats(void)
 {
-    ui_fonts_stats_t stats = s_stats;
-    stats.instances = s_count;
-    return stats;
+    return s_stats;
 }
 
 static font_instance_t *find_instance(font_family_t family, int key)
@@ -169,6 +167,7 @@ static font_instance_t *add_instance(font_family_t family, int key, lv_font_t *f
         return NULL;
     }
     s_instances[s_count] = (font_instance_t) {family, key, font};
+    s_stats.instances++;
     return &s_instances[s_count++];
 }
 
@@ -354,11 +353,13 @@ const lv_font_t *ui_font_reply(const lv_font_t *base)
         return base;
     }
     font_instance_t *cached = find_instance(FAMILY_REPLY, px);
-    if (cached)
+    /* Each wrapper owns the preceding slot. Reserve that slot even when
+     * detached so a reinstall still works at the instance limit. */
+    if (cached && cached[-1].font)
     {
         return cached->font;
     }
-    if (s_count > UI_FONT_MAX_INSTANCES - 2)
+    if (!cached && s_count > UI_FONT_MAX_INSTANCES - 2)
     {
         s_stats.budget_hits++;
         return base;
@@ -369,7 +370,7 @@ const lv_font_t *ui_font_reply(const lv_font_t *base)
         s_stats.create_failures++;
         return base;
     }
-    lv_font_t *wrapper = lv_malloc(sizeof(*wrapper));
+    lv_font_t *wrapper = cached ? cached->font : lv_malloc(sizeof(*wrapper));
     if (!wrapper)
     {
         lv_tiny_ttf_destroy(full);
@@ -378,14 +379,40 @@ const lv_font_t *ui_font_reply(const lv_font_t *base)
     }
     /* The base stays immutable for widgets. Only transcript labels get this
      * wrapper; the full font uses a bounded cache, never a 10 MiB RAM copy. */
-    *wrapper = *base;
+    if (cached)
+    {
+        cached[-1].font = full;
+        s_stats.instances++;
+    }
+    else
+    {
+        *wrapper = *base;
+        add_instance(FAMILY_REPLY_CJK, px, full);
+        add_instance(FAMILY_REPLY, px, wrapper);
+    }
+    full->line_height = wrapper->line_height;
+    full->base_line = wrapper->base_line;
+    full->fallback = wrapper->fallback;
     wrapper->fallback = full;
-    full->line_height = base->line_height;
-    full->base_line = base->base_line;
-    full->fallback = base->fallback;
-    add_instance(FAMILY_REPLY_CJK, px, full);
-    add_instance(FAMILY_REPLY, px, wrapper);
     return wrapper;
+}
+
+void ui_font_reply_detach(void)
+{
+    for (int i = 0; i < s_count; ++i)
+    {
+        font_instance_t *slot = &s_instances[i];
+        if (slot->family != FAMILY_REPLY_CJK || !slot->font)
+        {
+            continue;
+        }
+        /* Even a hidden label can still borrow the wrapper. Restore its
+         * compact fallback before closing the file and freeing glyph caches. */
+        slot[1].font->fallback = slot->font->fallback;
+        lv_tiny_ttf_destroy(slot->font);
+        slot->font = NULL;
+        s_stats.instances--;
+    }
 }
 
 const lv_font_t *ui_font_text_px(int px)

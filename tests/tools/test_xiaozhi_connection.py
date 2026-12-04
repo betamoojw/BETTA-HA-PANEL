@@ -81,7 +81,8 @@ class XiaozhiConnection(unittest.TestCase):
 
     def test_close_faults_and_rewake(self):
         for case in ("normal", "queued-close", "abnormal", "malformed", "transport",
-                     "late-error", "timeout", "unexpected-finish", "rewake", "local-stop", "dialog-close", "busy-retry", "backpressure", "stop-backpressure"):
+                     "late-error", "timeout", "unexpected-finish", "rewake", "local-stop", "dialog-close", "busy-retry",
+                     "backpressure", "stop-backpressure", "transcript-fragments"):
             with self.subTest(case=case):
                 result = subprocess.run([str(self.fixed), case], capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

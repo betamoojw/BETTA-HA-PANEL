@@ -13,6 +13,7 @@
   let voiceActive = false, spectrumAt = 0, spectrumVisible = false;
   let statusReady = false;
   let statusController = null;
+  let fontBusy = false, fontReady, fontMeta = null;
   let dialogSeq = null, dialogEpoch = null, endedSeq = null, dialogActive = false, voiceOpened = false, capture = null;
   const spectrumNow = () => typeof performance !== "undefined" ? performance.now() : Date.now();
   const spectrumBars = [];
@@ -138,6 +139,7 @@
       node("xiaozhiEnabled").disabled = !s.supported;
       node("xiaozhiReset").disabled = !s.supported;
       node("xiaozhiFields").hidden = !s.enabled || !s.supported;
+      if (!fontBusy) showFontState(s.supported ? s.reply_font_ready : undefined);
       node("xiaozhiTalk").disabled = !s.paired;
       if (document.activeElement !== node("xiaozhiVolume")) node("xiaozhiVolume").value = s.volume;
       node("xiaozhiCode").textContent = s.code;
@@ -283,15 +285,161 @@
       node("xiaozhiWakeResult").textContent = t("xiaozhi.state.wake_config_error");
     }
   });
-  async function modelRequest(options = {}) {
+  async function resourceRequest(path, options = {}, timeout = 20000) {
     const controller = new AbortController();
-    const deadline = setTimeout(() => controller.abort(), 20000);
+    const deadline = setTimeout(() => controller.abort(), timeout);
     try {
-      const response = await fetch("/api/xiaozhi/wake-model", {...options, signal: controller.signal, cache: "no-store"});
-      if (!response.ok) throw new Error("upload");
+      const response = await fetch(path, {...options, signal: controller.signal, cache: "no-store"});
+      if (!response.ok) throw new Error(response.status === 507 ? "storage" : "upload");
       return await response.json();
     } finally { clearTimeout(deadline); }
   }
+  const modelRequest = (options) => resourceRequest("/api/xiaozhi/wake-model", options);
+  const fontPath = "/api/xiaozhi/font";
+  const fontAdmin = () => typeof userAccess !== "undefined" && userAccess.authenticated && userIsAdmin();
+  const fontState = m => m.ready ? "installed" : m.present ? "invalid" : m.partial ? "partial" : "absent";
+  const removable = m => m?.can_remove === true && fontState(m) !== "absent";
+  const byteCount = n => Number.isSafeInteger(n) && n >= 0;
+  function checkFontMeta(m) {
+    if (typeof m.ready !== "boolean" || !byteCount(m.bytes) || !m.bytes ||
+        !/^[a-f0-9]{64}$/.test(m.sha256)) throw new Error("status");
+    if (m.can_remove === true && (typeof m.present !== "boolean" || typeof m.partial !== "boolean" ||
+        !byteCount(m.stored_bytes) || !byteCount(m.pending_bytes) || (!m.partial && m.pending_bytes) ||
+        (!m.present && m.stored_bytes) || (m.ready && m.stored_bytes !== m.bytes))) throw new Error("status");
+    return m;
+  }
+  function renderFont() {
+    const m = fontMeta, lock = fontBusy || !fontAdmin(), invalid = m?.present && !m.ready;
+    node("xiaozhiFont").hidden = typeof fontReady !== "boolean" || !fontAdmin();
+    node("xiaozhiFontLimited").hidden = fontReady !== false;
+    node("xiaozhiFontReady").hidden = fontReady !== true;
+    node("xiaozhiFontInstall").hidden = fontReady !== false || !!invalid;
+    node("xiaozhiFontRefresh").disabled = lock;
+    node("xiaozhiFontFile").disabled = lock;
+    node("xiaozhiFontUpload").disabled = lock || !node("xiaozhiFontFile").files?.length;
+    node("xiaozhiFontRemove").hidden = !removable(m);
+    node("xiaozhiFontRemove").disabled = lock || !removable(m);
+    node("xiaozhiFontNote").hidden = fontReady || (!invalid && !m?.partial);
+    setText("xiaozhiFontNote", invalid ? t("xiaozhi.font_invalid") : m?.partial ? t("xiaozhi.font_partial") : "");
+    const mib = n => byteCount(n) ? (n / 1048576).toFixed(2) : "—";
+    const used = m?.stored_bytes + m?.pending_bytes;
+    setText("xiaozhiFontSpace", m ? t("xiaozhi.font_storage", {
+      size: mib(m.bytes), bytes: byteCount(used) ? used : "—", used: mib(used), free: mib(m.free_bytes)
+    }) : "");
+  }
+  function showFontState(ready) {
+    // Older firmware may omit this field. Never treat that as a missing file.
+    if (ready !== fontReady) {
+      fontMeta = null;
+      setText("xiaozhiFontProgress", "");
+    }
+    fontReady = ready;
+    renderFont();
+  }
+  async function readFont(file, meta) {
+    const size = meta.bytes;
+    if (size > 16 * 1024 * 1024 || !file.size || file.size > size) throw new Error("size");
+    let data;
+    if (/\.gz$/i.test(file.name)) {
+      if (typeof DecompressionStream !== "function" || !file.stream) throw new Error("unpack");
+      // Stop inflation at the pinned size. The panel only accepts raw TTF.
+      const stream = file.stream().pipeThrough(new DecompressionStream("gzip"));
+      const reader = stream.getReader();
+      data = new Uint8Array(size);
+      let count = 0;
+      try {
+        for (;;) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          if (count + value.length > size) { await reader.cancel(); throw new Error("size"); }
+          data.set(value, count);
+          count += value.length;
+        }
+      } finally { reader.releaseLock(); }
+      if (count !== size) throw new Error("size");
+    } else {
+      if (file.size !== size) throw new Error("size");
+      data = new Uint8Array(await file.arrayBuffer());
+    }
+    if (data[0] !== 0 || data[1] !== 1 || data[2] !== 0 || data[3] !== 0) throw new Error("ttf");
+    // Plain HTTP may lack Web Crypto. The panel always verifies SHA-256
+    // before making the file available to LVGL.
+    if (globalThis.crypto?.subtle) {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+      if (Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== meta.sha256) throw new Error("checksum");
+    }
+    return data;
+  }
+  node("xiaozhiFontFile").addEventListener("change", () => {
+    renderFont();
+    setText("xiaozhiFontProgress", "");
+  });
+  async function fontAction(action) {
+    if (fontBusy || !fontAdmin() || !statusReady || node("xiaozhiFont").hidden) return;
+    const input = node("xiaozhiFontFile"), file = input.files?.[0];
+    if (action === "install" && (!file || node("xiaozhiFontInstall").hidden)) return;
+    const previous = fontMeta;
+    if (action === "remove" && (!removable(previous) || !window.confirm(t("xiaozhi.font_confirm")))) return;
+    fontBusy = true;
+    renderFont();
+    setText("xiaozhiFontProgress", action === "install" ? "0%" : "");
+    try {
+      const meta = checkFontMeta(await resourceRequest(fontPath));
+      fontMeta = meta;
+      if (action === "remove") {
+        // Do not let a stale partial-file cleanup remove a completed install.
+        const keys = ["sha256", "bytes", "ready", "present", "partial", "stored_bytes", "pending_bytes"];
+        if (!fontAdmin() || !removable(meta) || keys.some(k => meta[k] !== previous[k])) throw new Error("changed");
+        const state = checkFontMeta(await resourceRequest(fontPath, {
+          method:"DELETE", headers:{"X-Font-SHA256": meta.sha256, "X-Font-State": fontState(meta)}
+        }));
+        if (state.sha256 !== meta.sha256 || state.bytes !== meta.bytes || state.ready ||
+            state.present !== false || state.partial !== false ||
+            state.stored_bytes !== 0 || state.pending_bytes !== 0) throw new Error("removal");
+        fontMeta = state;
+      } else if (action === "install" && !meta.ready) {
+        if (meta.present) throw new Error("invalid");
+        const data = await readFont(file, meta);
+        for (let offset = 0; offset < data.length;) {
+          if (!fontAdmin()) throw new Error("permission");
+          const end = Math.min(offset + 32768, data.length);
+          const state = await resourceRequest(fontPath, {
+            method: "PUT", headers: {"Content-Type": "application/octet-stream", "X-Font-Offset": String(offset)},
+            body: data.subarray(offset, end)
+          }, 60000);
+          if (state.received !== end || state.sha256 !== meta.sha256 || state.bytes !== data.length ||
+              state.ready !== (end === data.length)) throw new Error("verification");
+          offset = end;
+          setText("xiaozhiFontProgress", `${Math.floor(100 * end / data.length)}%`);
+          if (end < data.length) await new Promise(resolve => setTimeout(resolve, 150));
+          else fontMeta = checkFontMeta(state);
+        }
+      }
+      if (action !== "refresh") input.value = "";
+      setText("xiaozhiFontProgress", action === "remove" ? t("xiaozhi.font_removed") : "");
+    } catch (err) {
+      fontMeta = null;
+      // A lost response may follow a successful write. Recheck once without
+      // repeating a mutation or silently discarding a partial file.
+      if (action !== "refresh" && fontAdmin()) {
+        try { fontMeta = checkFontMeta(await resourceRequest(fontPath)); } catch (_) {}
+      }
+      setText("xiaozhiFontProgress", t(err.message === "storage" ? "xiaozhi.font_space" :
+        err.message === "unpack" ? "xiaozhi.font_unpack" :
+        action === "install" ? "xiaozhi.font_failed" : "xiaozhi.font_recheck"));
+    } finally {
+      revision++; // A late voice poll cannot undo a newer font status.
+      if (fontMeta) fontReady = fontMeta.ready;
+      fontBusy = false;
+      renderFont();
+    }
+  }
+  node("xiaozhiFont").addEventListener("toggle", () => {
+    if (node("xiaozhiFont").open) return fontAction("refresh");
+  });
+  node("xiaozhiFontUpload").addEventListener("click", () => fontAction("install"));
+  node("xiaozhiFontRemove").addEventListener("click", () => fontAction("remove"));
+  node("xiaozhiFontRefresh").addEventListener("click", () => fontAction("refresh"));
   node("xiaozhiModelFile").addEventListener("change", async (event) => {
     const file = event.target.files?.[0]; if (!file) return;
     busy++; revision++; event.target.disabled = true;

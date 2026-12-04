@@ -6,9 +6,10 @@
  * (ui/text_scale.h); the manager applies the line metrics of the former bitmap fonts, which lv_tiny_ttf would otherwise
  * replace by the font's own (about 20 % taller lines), and wires the fallback chains at run time.
  *
- * Threading: like all LVGL objects, call it from the UI task or with the display lock held; never from the HTTP task.
- * Lifetime: an instance is created once and kept; the number of instances is bounded (UI_FONT_MAX_INSTANCES). A font that
- * widgets or styles use is never resized or freed.
+ * Threading: call from the UI task or with the display lock held. The only HTTP task exception is
+ * ui_font_reply_detach() under the display lock during administrator removal. It changes no LVGL objects.
+ * Lifetime: UI_FONT_MAX_INSTANCES bounds the cache. Fonts borrowed by widgets or styles are never resized
+ * or freed. A reply wrapper can detach its private file-backed fallback.
  *
  * Failure outcome (budget reached or lv_tiny_ttf out of memory): ui_font_text_px(), ui_font_role() and ui_font_probe() return the nearest
  * existing text size at or below the request, else the smallest above it, else LVGL's default font; ui_font_icon() returns LVGL's default
@@ -80,6 +81,11 @@ const lv_font_t *ui_font_emotion(int max_height);
 const lv_font_t *ui_font_clock(int max_width, int max_height, bool format_24h, bool seconds);
 /* Local, verified extended CJK for free-form speech/replies; base until installed. */
 const lv_font_t *ui_font_reply(const lv_font_t *base);
+
+/** Close all file-backed reply faces before removing the resource.
+ * Mark the resource unavailable first and hold the LVGL display lock.
+ * Borrowed wrapper pointers remain valid and fall back to the embedded face. */
+void ui_font_reply_detach(void);
 
 /** @return Shared measuring font valid only until the next probe call. Never attach it to a label. */
 const lv_font_t *ui_font_probe(int px);

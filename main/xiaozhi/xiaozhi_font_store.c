@@ -7,6 +7,7 @@
 #include "xiaozhi_font_store.h"
 #include "ui/fonts/cjk_reply_resource.h"
 #include "util/sha256_soft.h"
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +85,58 @@ const char *xiaozhi_font_path(void)
 size_t xiaozhi_font_received(void)
 {
     return received;
+}
+
+static bool inspect_file(const char *name, bool *present, size_t *bytes)
+{
+    struct stat st;
+    if (stat(name, &st))
+    {
+        return errno == ENOENT;
+    }
+    if (!S_ISREG(st.st_mode) || st.st_size < 0)
+    {
+        return false;
+    }
+    *present = true;
+    *bytes = (size_t) st.st_size;
+    return true;
+}
+
+bool xiaozhi_font_inspect(xiaozhi_font_files_t *out)
+{
+    char tmp[160];
+    *out = (xiaozhi_font_files_t) {0};
+    return snprintf(tmp, sizeof(tmp), "%s.part", path) < (int) sizeof(tmp) && inspect_file(path, &out->present, &out->stored_bytes) &&
+           inspect_file(tmp, &out->partial, &out->pending_bytes);
+}
+
+bool xiaozhi_font_deactivate(void)
+{
+    return atomic_exchange(&ready, false);
+}
+
+bool xiaozhi_font_remove(bool was_ready)
+{
+    if (xiaozhi_font_available())
+    {
+        return false;
+    }
+    /* Remove the temporary file first. On either error the verified file
+     * remains in place and the next UI refresh can reopen it. */
+    char tmp[160];
+    if (snprintf(tmp, sizeof(tmp), "%s.part", path) >= (int) sizeof(tmp) || (unlink(tmp) && errno != ENOENT))
+    {
+        atomic_store(&ready, was_ready);
+        return false;
+    }
+    received = 0;
+    if (unlink(path) && errno != ENOENT)
+    {
+        atomic_store(&ready, was_ready);
+        return false;
+    }
+    return true;
 }
 
 size_t xiaozhi_font_pending_bytes(void)

@@ -34,7 +34,8 @@ void display_note_activity(void) { ++wakeups; }
 int ui_fonts_role_px(ui_text_role_t role) { (void)role; return 48; }
 const lv_font_t *ui_font_emoji_for_text(int px) { (void)px; return LV_FONT_DEFAULT; }
 const lv_font_t *ui_font_emotion(int height) { (void)height; return LV_FONT_DEFAULT; }
-const lv_font_t *ui_font_reply(const lv_font_t *base) { return base; }
+static const lv_font_t *installed_font;
+const lv_font_t *ui_font_reply(const lv_font_t *base) { return installed_font ? installed_font : base; }
 void ui_popup_style_frame(lv_obj_t *card) { (void)card; }
 lv_obj_t *ui_popup_card_create(lv_obj_t *parent)
 {
@@ -339,6 +340,16 @@ int main(void)
         }
         assert(!strcmp(lv_label_get_text(lv_obj_get_child(question,1)),"hello"));
         assert(!strcmp(lv_label_get_text(lv_obj_get_child(answer,1)),"welcome"));
+        /* A verified font may appear during a conversation. Both existing
+         * bodies must switch on the next poll even without a text update. */
+        static lv_font_t transcript;
+        transcript = *LV_FONT_DEFAULT;
+        installed_font = &transcript;
+        lv_tick_inc(300);lv_timer_handler();
+        assert(lv_obj_get_style_text_font(lv_obj_get_child(question,1),0) == installed_font);
+        assert(lv_obj_get_style_text_font(lv_obj_get_child(answer,1),0) == installed_font);
+        assert(lv_obj_get_style_text_font(lv_obj_get_child(question,0),0) != installed_font);
+        installed_font = NULL;
         lv_obj_t *spectrum=lv_obj_get_child(panel,6);
         assert(lv_obj_get_child_count(spectrum)==0); /* one bounded drawing surface */
         assert(lv_obj_get_y(chat)+lv_obj_get_height(chat)<=lv_obj_get_y(spectrum));
@@ -526,8 +537,12 @@ int main(void)
      * text at the 4 Hz status cadence, or reset the reader's scroll position. */
     reset_mock();mock_open(true);mock.emoji_style=1;
     mock.wake_enabled=mock.wake_ready=true;strcpy(mock.state,"speaking_listening");
-    memset(mock.reply,'W',sizeof(mock.reply)-1);
-    for (unsigned i=1;i<sizeof(mock.reply)-1;i+=2) mock.reply[i]='\n';
+    static const char line[] = "灯\nW\n";
+    size_t n = 0;
+    while (n + sizeof(line) <= sizeof(mock.reply)) {
+        memcpy(mock.reply + n, line, sizeof(line));
+        n += sizeof(line) - 1;
+    }
     xiaozhi_ui_create(screen);lv_tick_inc(300);lv_timer_handler();lv_obj_update_layout(screen);
     root=lv_obj_get_child(screen,0);panel=lv_obj_get_child(root,1);
     lv_obj_t *long_chat=lv_obj_get_child(panel,3);
@@ -538,6 +553,7 @@ int main(void)
     unsigned style_changes=0;
     lv_obj_t *long_answer=lv_obj_get_child(lv_obj_get_child(long_chat,1),0);
     lv_obj_t *long_body=lv_obj_get_child(long_answer,1);
+    assert(!strcmp(lv_label_get_text(long_body),mock.reply));
     lv_obj_add_event_cb(long_body,count_style_change,LV_EVENT_STYLE_CHANGED,&style_changes);
     for (unsigned i=0;i<12000;i++) {lv_tick_inc(50);lv_timer_handler();}
     printf("Unchanged answer: %u style events in 600 virtual seconds\n",style_changes);

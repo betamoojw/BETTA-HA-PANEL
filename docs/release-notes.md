@@ -9,6 +9,12 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- [AI Assistant](xiaozhi-ai.md) settings on Panel10 and Panel86 show the
+  extended Chinese font status and available storage. Releases include
+  the original `noto_cjk_reply.ttf.gz` in `chinese-font.zip`.
+  All seven editor languages link to the downloads and explain installation.
+  Administrators can install or remove the font and
+  clean up incomplete uploads without restarting the panel.
 - A K-shaped [top bar indicator](top-bar.md#status-chips) follows the KNXnet/IP
   switch in the editor. It stays visible during network loss and disappears when KNX is disabled.
 - [KNX initial state synchronization](knx.md#initial-state-synchronization)

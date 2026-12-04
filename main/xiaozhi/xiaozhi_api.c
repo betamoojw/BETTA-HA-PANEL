@@ -10,6 +10,9 @@
 #include "cJSON.h"
 #include <stdlib.h>
 #include <string.h>
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
+#  include "xiaozhi_font_store.h"
+#endif
 
 /** @brief Send an uncached status snapshot for the editor.
  *
@@ -26,6 +29,9 @@ static esp_err_t get_status(httpd_req_t *req)
         return httpd_resp_send_500(req);
     }
     cJSON_AddBoolToObject(j, "supported", s.supported);
+#if CONFIG_APP_FEATURE_VOICE_ASSISTANT
+    cJSON_AddBoolToObject(j, "reply_font_ready", xiaozhi_font_available());
+#endif
     cJSON_AddBoolToObject(j, "enabled", s.enabled);
     cJSON_AddBoolToObject(j, "paired", s.paired);
     cJSON_AddBoolToObject(j, "listening", s.listening);

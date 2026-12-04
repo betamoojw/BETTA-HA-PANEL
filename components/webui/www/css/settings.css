@@ -334,6 +334,11 @@
 /* Assistant controls share the immediate-save display settings layout. */
 #xiaozhiFields[hidden] { display: none; }
 #xiaozhiFields { gap: 12px; }
+#xiaozhiFont { min-width: 0; overflow-wrap: anywhere; }
+#xiaozhiFontInstall:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
+#xiaozhiFontInstall a { justify-self: start; color: var(--accent); }
+#xiaozhiFontFile { width: 100%; min-width: 0; }
+#xiaozhiFont .btn { justify-self: start; max-width: 100%; white-space: normal; }
 #xiaozhiText, #xiaozhiCode { overflow-wrap: anywhere; white-space: pre-wrap; }
 #xiaozhiTalk { touch-action: none; user-select: none; }
 

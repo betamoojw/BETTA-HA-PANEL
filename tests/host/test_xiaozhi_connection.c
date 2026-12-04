@@ -50,6 +50,7 @@ static xiaozhi_tx_t outgoing;
 static bool outgoing_overlap, queue_blocked;
 static bool packet_during_audio_stop;
 static unsigned blocked_calls, release_after, stop_after, received_packets;
+static const char *expected_text_packet;
 static int64_t now_us = 10;
 static void ws_event(void *, esp_event_base_t, int32_t, void *);
 static void event(int id) { ws_event(NULL, NULL, id, NULL); }
@@ -82,6 +83,10 @@ static int xQueueSend(int queue, const packet_t *p, int wait)
         if (stop_after && blocked_calls == stop_after) connection.stopping = true;
         if (release_after && blocked_calls == release_after) queue_blocked = false;
         return 0;
+    }
+    if (expected_text_packet) {
+        assert(p->opcode == 1 && p->len == strlen(expected_text_packet));
+        assert(!memcmp(p->data, expected_text_packet, p->len + 1));
     }
     ++received_packets; free(p->data); return pdTRUE;
 }
@@ -363,6 +368,52 @@ static void stop_backpressure(void)
     assert(send_packet("test", 4, true) && pump_outgoing());
     close_event(1000); end(false, "normal_close");
 }
+
+static void transcript_fragments(void)
+{
+    const char *messages[] = {
+        "{\"type\":\"stt\",\"text\":\"现在几点了？\"}",
+        "{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"現在是早上8點16分喔！\\nRGB 62% · 26°C 🙂\"}"
+    };
+    start();
+    for (unsigned i = 0; i < sizeof(messages) / sizeof(messages[0]); ++i) {
+        expected_text_packet = messages[i];
+        int n = (int)strlen(messages[i]);
+        /* Cut at every byte, including inside 2-, 3- and 4-byte scalars.
+         * Exercise SDK callbacks for one frame and RFC 6455 continuations. */
+        for (int split = 1; split < n; ++split) {
+            for (int continuation = 0; continuation < 2; ++continuation) {
+                unsigned before = received_packets;
+                esp_websocket_event_data_t first = {.op_code = 1, .data_ptr = messages[i],
+                    .data_len = split, .payload_len = continuation ? split : n, .fin = !continuation};
+                ws_event(NULL, NULL, WEBSOCKET_EVENT_DATA, &first);
+                assert(received_packets == before);
+                esp_websocket_event_data_t last = {.op_code = continuation ? 0 : 1, .data_ptr = messages[i] + split,
+                    .data_len = n - split, .payload_len = continuation ? n - split : n,
+                    .payload_offset = continuation ? 0 : split, .fin = true};
+                ws_event(NULL, NULL, WEBSOCKET_EVENT_DATA, &last);
+                assert(received_packets == before + 1 && !rx_len && !rx_opcode && connection_can_send());
+            }
+        }
+    }
+    /* A connection ending partway through a character cannot publish
+     * the fragment or prefix the next connection's first response. */
+    unsigned before = received_packets;
+    int cut = (int)(strstr(messages[0], "现") - messages[0]) + 1;
+    esp_websocket_event_data_t e = {.op_code = 1, .data_ptr = messages[0], .data_len = cut, .payload_len = cut};
+    ws_event(NULL, NULL, WEBSOCKET_EVENT_DATA, &e);
+    assert(received_packets == before);
+    close_event(1000); end(false, "normal_close");
+    start();
+    assert(!rx_len && !rx_opcode);
+    e.data_ptr = expected_text_packet;
+    e.payload_len = e.data_len = (int)strlen(expected_text_packet);
+    e.fin = true;
+    ws_event(NULL, NULL, WEBSOCKET_EVENT_DATA, &e);
+    assert(received_packets == 1);
+    close_event(1000); end(false, "normal_close");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -376,6 +427,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "busy-retry")) busy_retry();
     else if (!strcmp(argv[1], "backpressure")) backpressure();
     else if (!strcmp(argv[1], "stop-backpressure")) stop_backpressure();
+    else if (!strcmp(argv[1], "transcript-fragments")) transcript_fragments();
     else if (!strcmp(argv[1], "unexpected-finish")) {
         start(); event(WEBSOCKET_EVENT_FINISH); end(true, "unexpected_disconnect");
         start(); event(WEBSOCKET_EVENT_DISCONNECTED); close_event(1000); end(true, "unexpected_disconnect");

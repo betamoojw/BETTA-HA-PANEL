@@ -39,5 +39,10 @@ Use \`*.factory.bin\` for a first USB installation and \`*.ota.bin\` for an upda
 For a custom Chinese wake phrase on ETH-2RO or LCD-X, install your variant's \`*.wake-model.bin\`
 under **Settings → AI Assistant**. The built-in wake phrases work without this upload.
 
+If Chinese characters appear as boxes in AI Assistant questions or replies, download \`chinese-font.zip\`
+for your panel's firmware version. Extract only the ZIP. In **Settings → AI Assistant**, select
+\`noto_cjk_reply.ttf.gz\` and click
+**Install on this panel**. Panel10 and both Panel86 versions use the same optional font.
+
 All images were built by the release workflow from commit \`$commit\` with ESP-IDF 6.1.
 BODY

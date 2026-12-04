@@ -74,6 +74,10 @@ the selected page. Saved sources work without enabling built-in image output; IP
 cameras do not require a Home Assistant connection. Existing HA Camera tiles can
 still use their entity's MJPEG stream. RTSP, H.264/H.265 and audio are unsupported.
 
+On P4 panels, progressive JPEG stills use software decoding and can require
+more memory than a baseline JPEG. If a camera tile repeatedly shows no
+picture, try a smaller baseline snapshot from that camera.
+
 Leave a saved password field untouched to retain it. Editing it to blank removes
 it. Changing the URL, username or source type clears the old password unless you
 enter a replacement. Credentials are sent only to that source; redirects are

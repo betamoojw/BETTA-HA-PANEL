@@ -1,9 +1,4 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
-static esp_err_t invoke(unsigned format)
-{
-    httpd_req_t req={0};
-    return format==0 ? api_screenshot_png_get_handler(&req) : format==1 ? api_screenshot_jpg_get_handler(&req) : api_screenshot_bmp_get_handler(&req);
-}
 static void verify_pixels(unsigned format)
 {
     uint8_t *rgb=malloc((size_t)display_w*display_h*3); CHECK(rgb);
@@ -36,24 +31,30 @@ static void large_cases(void)
             CHECK(invoke(f)==ESP_OK && !status[0] && body_len); clean();
             CHECK(lock_calls==2 && unlock_calls==2 && largest_alloc<=1048576 && peak_bytes<=5169152);
             if(f!=1) verify_pixels(f);
-            else CHECK(jpeg_calls==(display_h+31)/32 && body[body_len-2]==255 && body[body_len-1]==217);
+            else {
+                CHECK(jpeg_calls==(display_h+31)/32 && body_len>=2 && body[body_len-2]==255 && body[body_len-1]==217);
+                CHECK(!retries && dma_calls == 1 && dma_bytes == (size_t)display_w * 32 * 4 + 4096);
+            }
         }
         reset(); display_w=1280;display_h=800;popup=true; CHECK(invoke(f)==ESP_OK); int count=heap_calls;
         /* Every application/zlib allocation ordinal, including partial band lists. */
         for(int i=1;i<=count;i++) {
             reset(); display_w=1280;display_h=800;popup=true;fail_alloc_at=i;
-            CHECK(invoke(f)==ESP_OK && !strcmp(status,"500 Internal Server Error") && !body_len); clean();
+            CHECK(invoke(f)==ESP_OK);
+            if (f == 1 && LV_USE_LZ4_INTERNAL) jpeg_retry_succeeded();
+            else CHECK(!strcmp(status,"500 Internal Server Error") && !body_len && !retries);
+            clean();
         }
         const int failures_at[]={1,2,25,49,50};
         for(unsigned i=0;i<5;i++) {
             reset();display_w=1280;display_h=800;popup=true;fail_render_at=failures_at[i];
-            CHECK(invoke(f)==ESP_OK && !strcmp(status,"500 Internal Server Error") && !body_len); clean();
+            CHECK(invoke(f)==ESP_OK && !strcmp(status,"500 Internal Server Error") && !body_len && !retries); clean();
         }
         reset();display_w=1280;display_h=800;opaque_cover=true;fail_render_at=25;
-        CHECK(invoke(f)==ESP_OK && !strcmp(status,"500 Internal Server Error"));clean();
+        CHECK(invoke(f)==ESP_OK && !strcmp(status,"500 Internal Server Error") && !retries);clean();
         for(int i=0;i<12;i++) {
             reset();popup=true; fail_send_at=i%2 ? 1 : 0;
-            CHECK(invoke(f)==(fail_send_at ? ESP_FAIL : ESP_OK));clean();
+            CHECK(invoke(f)==(fail_send_at ? ESP_FAIL : ESP_OK) && !retries);clean();
         }
     }
     for(int at=1;at<=3;at++) {
@@ -67,7 +68,7 @@ static void large_cases(void)
     for(int error=0;error<5;error++) {
         reset();display_w=1280;display_h=800;
         if(error==0)fail_engine=1; else if(error==1)fail_jpeg_at=25; else bad_jpeg=error-1;
-        CHECK(invoke(1)==ESP_OK && !strcmp(status,"500 Internal Server Error") && !body_len);clean();
+        CHECK(invoke(1)==ESP_OK && !strcmp(status,"500 Internal Server Error") && !body_len && !retries);clean();
     }
 #endif
 }

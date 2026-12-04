@@ -13,29 +13,45 @@
 #define SCREENSHOT_BAND_ROWS     32U                                               /**< Maximum rows per captured band. */
 #define SCREENSHOT_MAX_DIMENSION 4096U                                             /**< Maximum capture width or height, in pixels. */
 #define SCREENSHOT_MAX_BANDS     (SCREENSHOT_MAX_DIMENSION / SCREENSHOT_BAND_ROWS) /**< Frame band pointer capacity. */
-#define SCREENSHOT_MAX_ENCODED   (1024U * 1024U)                                   /**< Encoded screenshot size budget in bytes. */
 
-/** @brief Owned PSRAM bands containing tightly packed BGR888 pixels. */
+/** @brief Owned PSRAM bands containing a lossless BGR888 frame. */
 typedef struct
 {
     uint32_t width,                       /**< Captured width in pixels. */
         height,                           /**< Captured height in pixels. */
-        count;                            /**< Number of bands in a successful frame. */
+        count,                            /**< Number of bands in a successful frame. */
+        band_rows;                        /**< Standard band height of this frame. */
     uint8_t *bands[SCREENSHOT_MAX_BANDS]; /**< Top-to-bottom bands; the final band can be short. */
+    struct screenshot_packed *packed;     /**< Optional compact storage and one aligned decode buffer. */
 } screenshot_frame_t;
+
+/** @brief Storage policy for a single capture attempt. */
+typedef enum
+{
+    SCREENSHOT_RAW,     /**< BMP streams immutable rows directly. */
+    SCREENSHOT_AUTO,    /**< Pack under memory pressure when LZ4 is available. */
+    SCREENSHOT_COMPACT, /**< JPEG allocation retry using smaller, packed MCU-aligned bands. */
+} screenshot_mode_t;
+
+/** @brief Only allocation failures permit a compact retry. */
+typedef enum
+{
+    SCREENSHOT_OK,
+    SCREENSHOT_BUSY,
+    SCREENSHOT_NO_MEMORY,
+    SCREENSHOT_FAILED,
+} screenshot_result_t;
 
 /** @brief Capture an immutable BGR888 frame in separate PSRAM bands.
  * @param format Format label used in capture diagnostics.
  * @param[out] frame Destination frame; release a successful capture with screenshot_frame_free().
- * @param[out] busy Set on a display lock timeout, not on allocation or render failure.
- * @param workspace Borrowed render scratch, or NULL to allocate scratch for the call.
- * @param workspace_capacity Available render scratch bytes if workspace is supplied.
- * @return True for a complete frame. On failure capture releases any partially allocated bands.
+ * @param mode Storage policy. Compact requires internal LZ4.
+ * @return SCREENSHOT_OK for a complete frame. Failures release all partial allocations.
  */
-bool api_screenshot_capture(const char *format, screenshot_frame_t *frame, bool *busy, uint8_t *workspace, size_t workspace_capacity);
-/** @return Borrowed pixels for a frame row, valid only while the frame is owned.
- * @pre The caller supplies a captured frame and a row index below its height.
+screenshot_result_t api_screenshot_capture(const char *format, screenshot_frame_t *frame, screenshot_mode_t mode);
+/** @return Borrowed aligned BGR888 band until the next read or release, or NULL on unpack failure.
+ * @pre The caller supplies a captured frame and a band index below its count.
  */
-const uint8_t *screenshot_frame_row(const screenshot_frame_t *frame, uint32_t y);
+const uint8_t *screenshot_frame_band(const screenshot_frame_t *frame, uint32_t index);
 /** @brief Release the frame's owned bands. */
 void screenshot_frame_free(screenshot_frame_t *frame);

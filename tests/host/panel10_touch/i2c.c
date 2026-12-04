@@ -19,6 +19,7 @@ typedef uint32_t TickType_t;
 #define ESP_ERR_INVALID_ARG 3
 #define ESP_ERR_NO_MEM 4
 #define ESP_ERR_NOT_FOUND 5
+#define ESP_ERR_INVALID_RESPONSE 0x108
 #define pdTRUE 1
 #define portMAX_DELAY UINT32_MAX
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
@@ -37,6 +38,19 @@ typedef uint32_t TickType_t;
 #define __containerof(p,t,m) ((t *)((char *)(p) - offsetof(t,m)))
 #define portENTER_CRITICAL_SAFE(x) ((void)(x))
 #define portEXIT_CRITICAL_SAFE(x) ((void)(x))
+#define portENTER_CRITICAL(x) ((void)(x))
+#define portEXIT_CRITICAL(x) ((void)(x))
+#define PERIPH_RCC_ATOMIC()
+#define i2c_hal_set_bus_timing(...) ((void)0)
+#define s_i2c_timeout_range_check(...) false
+#define i2c_hal_master_set_scl_timeout_val(...) ((void)0)
+#define i2c_ll_master_set_fractional_divider(...) ((void)0)
+#define i2c_ll_update(...) ((void)0)
+#define i2c_ll_txfifo_rst(...) ((void)0)
+#define i2c_ll_rxfifo_rst(...) ((void)0)
+#define i2c_ll_enable_intr_mask(...) ((void)0)
+#define i2c_ll_disable_intr_mask(...) ((void)0)
+#define s_i2c_send_command_async(...) assert(false)
 
 static unsigned allocations, live_devices, resets, recoveries, takes, gives, bus_takes, bus_gives, queue_resets, busy_polls;
 static bool bus_available=true, bus_held;
@@ -50,8 +64,9 @@ static void *counted_calloc(size_t n, size_t s) { if(allocation_failure) { alloc
 static void counted_free(void *p) { if(p) { assert(allocations); --allocations; free(p); } }
 #define calloc counted_calloc
 #define free counted_free
-enum { I2C_EVENT_ALIVE, I2C_EVENT_DONE, I2C_EVENT_NACK };
-enum { I2C_STATUS_ACK_ERROR, I2C_STATUS_TIMEOUT, I2C_STATUS_DONE };
+enum { I2C_EVENT_ALIVE, I2C_EVENT_DONE, I2C_EVENT_NACK, I2C_EVENT_TIMEOUT };
+enum { I2C_STATUS_IDLE, I2C_STATUS_ACK_ERROR, I2C_STATUS_TIMEOUT, I2C_STATUS_DONE };
+enum { PERIPHERAL_TIMEOUT = 3 };
 enum { I2C_LL_CMD_WRITE, I2C_LL_CMD_READ, I2C_LL_CMD_STOP };
 typedef int i2c_master_event_t;
 typedef struct { int op_code; } i2c_ll_hw_cmd_t;
@@ -65,7 +80,9 @@ typedef struct {
     i2c_operation_t i2c_ops[3];
     bool trans_done,addr_10bits_bus,sent_all,trans_finish,queue_trans,ack_check_disable;
     void *bus_lock_mux;
-    unsigned trans_idx, cmd_idx;
+    atomic_uint trans_idx;
+    unsigned cmd_idx, rx_cnt, read_len_static, read_buf_pos;
+    bool async_trans;
     void *event_queue, *cmd_semphr;
     int event;
     atomic_int status;
@@ -84,39 +101,55 @@ static void xQueueReset(void *q) { (void)q; ++queue_resets; }
 static int xSemaphoreTake(void *s, TickType_t timeout) {
     assert(timeout <= 50);
     if(s == &bus_tag) { ++bus_takes; if(!bus_available) return 0; assert(!bus_held);bus_held=true;return pdTRUE; }
-    assert(s == &cmd_tag); ++takes; return semaphore_available;
+    assert(s == &cmd_tag);
+    if (scenario == 1 || scenario == 2) atomic_store(&bus.status, I2C_STATUS_ACK_ERROR);
+    ++takes;
+    return semaphore_available;
 }
 static void xSemaphoreGive(void *s) {
     if(s == &bus_tag) { assert(bus_held && gives == 1);bus_held=false;++bus_gives; } else { assert(s == &cmd_tag);++gives; }
 }
 static int xQueueReceive(void *q, i2c_master_event_t *e, TickType_t timeout) {
-    (void)q; assert(timeout <= 50); *e=scenario ? I2C_EVENT_NACK : I2C_EVENT_DONE; return queue_available;
+    (void)q; assert(timeout <= 50);
+    if (scenario == PERIPHERAL_TIMEOUT) {
+        /* Both hardware timeout and arbitration loss deliver this event. */
+        atomic_store(&bus.status, I2C_STATUS_TIMEOUT);
+        *e = I2C_EVENT_TIMEOUT;
+    } else {
+        *e = scenario ? I2C_EVENT_NACK : I2C_EVENT_DONE;
+    }
+    return queue_available;
 }
 static TickType_t xTaskGetTickCount(void) { return tick++; }
-static bool i2c_ll_is_bus_busy(void *dev) { (void)dev; assert(++busy_polls < 200); return scenario == 2 || busy_polls < clear_after; }
-static void s_i2c_hw_fsm_reset(bus_t *b, bool hard) { (void)b; if(hard) ++resets; else ++recoveries; }
+static bool i2c_ll_is_bus_busy(void *dev) {
+    (void)dev;
+    if (!takes) return false; /* The injected busy interval starts after NACK. */
+    assert(++busy_polls < 200);
+    return scenario == 2 || busy_polls < clear_after;
+}
+static esp_err_t s_i2c_hw_fsm_reset(bus_t *b, bool hard) {
+    (void)b; assert(bus_held);
+    if(hard) ++resets; else ++recoveries;
+    return ESP_OK;
+}
 static void i2c_ll_master_write_cmd_reg(void *d, i2c_ll_hw_cmd_t c, int i) { (void)d; assert(c.op_code == I2C_LL_CMD_STOP && i == 0); }
 static void i2c_hal_master_trans_start(i2c_hal_context_t *h) { (void)h; }
 static void s_i2c_write_command(bus_t *b, i2c_operation_t *o, uint8_t *f, uint8_t *a, void *x) { (void)o;(void)f;(void)a;(void)x;b->i2c_trans.cmd_count=0; }
 static void s_i2c_read_command(bus_t *b, i2c_operation_t *o, uint8_t *f, void *x) { (void)o;(void)f;(void)x;b->i2c_trans.cmd_count=0; }
 static void s_i2c_start_end_command(bus_t *b, i2c_operation_t *o, uint8_t *a, void *x) { (void)o;(void)a;(void)x;b->i2c_trans.cmd_count=0; }
-static void s_i2c_err_log_print(int e, bool quiet) { (void)e;(void)quiet; }
+static int last_event;
+static void s_i2c_err_log_print(int e, bool quiet) { last_event = e; (void)quiet; }
 static const char *TAG;
 
 /* SDK_SEND_COMMANDS */
 
-static esp_err_t s_i2c_transaction_start(i2c_master_dev_handle_t dev, int timeout) {
-    atomic_store(&bus.status, scenario ? I2C_STATUS_ACK_ERROR : I2C_STATUS_DONE);
-    assert(dev == &device);
-    s_i2c_send_commands(&bus, pdMS_TO_TICKS(timeout));
-    if (atomic_load(&bus.status) == I2C_STATUS_TIMEOUT) return ESP_ERR_TIMEOUT;
-    return scenario ? ESP_FAIL : ESP_OK;
-}
+/* SDK_TRANSACTION_START */
 /* SDK_SYNC_TRANSACTION */
 static esp_err_t transfer(int timeout) {
     last_timeout=timeout; assert(timeout == 50);
     i2c_operation_t operation={.hw_cmd.op_code=I2C_LL_CMD_WRITE};
     busy_polls=0; tick=0; takes=gives=bus_takes=bus_gives=0;
+    last_event = I2C_EVENT_ALIVE;
     esp_err_t result=s_i2c_synchronous_transaction(&device,&operation,1,timeout);
     assert(!bus_held && bus_takes == 1);
     if(bus_available) assert(gives == 1 && takes == 1 && bus_gives == 1);
@@ -186,20 +219,28 @@ int main(void) {
     scenario=0;
     assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_OK && last_timeout == 50);
     scenario=1;clear_after=3;
-    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_FAIL && resets == 0);
+    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE && resets == 0);
     scenario=2;
-    assert(tp->io->tx_param(tp->io,0x814e,&data,1) == ESP_ERR_TIMEOUT && resets == 1);
+    assert(tp->io->tx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE && resets == 1);
     assert(tick >= 50 && tick <= 53);
     scenario=0;queue_available=false;
-    assert(tp->io->rx_param(tp->io,-1,&data,1) == ESP_ERR_TIMEOUT);
+    assert(tp->io->rx_param(tp->io,-1,&data,1) == ESP_ERR_INVALID_RESPONSE);
     assert(bus.cmd_idx == 0 && bus.trans_idx == 0);
     queue_available=true;bus_available=false;
     assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_TIMEOUT);
+    assert(last_event == I2C_EVENT_ALIVE);
     bus_available=true;semaphore_available=false;
-    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_TIMEOUT);
+    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE);
     assert(bus.cmd_idx == 0 && bus.trans_idx == 0);
     semaphore_available=true;
     assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_OK);
+    unsigned clears = resets, errors = recoveries;
+    scenario = PERIPHERAL_TIMEOUT;
+    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE);
+    assert(last_event == I2C_EVENT_TIMEOUT && recoveries == errors + 1 && resets == clears);
+    scenario = 0;
+    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_OK);
+    assert(last_event == I2C_EVENT_DONE && resets == clears + 1);
     destroy(tp);assert(!allocations && !live_devices);
     probe_address=0x14;tp=NULL;
     assert(bsp_touch_new(&cfg,&tp) == ESP_OK && last_address == 0x14);destroy(tp);

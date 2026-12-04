@@ -17,5 +17,5 @@ static void diagnostic_cases(void)
     reset();CHECK(invoke(0)==ESP_OK);
     CHECK(strstr(capture_log,"capture=ok") && strstr(capture_log,"wait_us=5000") && strstr(capture_log,"hold_us=700") && diag_logs==1);clean();
     reset();fail_lock_at=1;fail_send_at=1;CHECK(invoke(0)==ESP_FAIL);clean();
-    reset();display_w=1280;display_h=800;total_limit=2000000;CHECK(invoke(0)==ESP_OK && !strcmp(status,"500 Internal Server Error"));clean();
+    reset();display_w=1280;display_h=800;total_limit=200000;CHECK(invoke(0)==ESP_OK && !strcmp(status,"500 Internal Server Error"));clean();
 }

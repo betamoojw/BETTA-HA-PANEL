@@ -107,11 +107,25 @@ void camera_output_publish(const uint8_t *frame, unsigned w, unsigned h)
     jpeg_encode_memory_alloc_cfg_t in_cfg = {.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER};
     jpeg_encode_memory_alloc_cfg_t out_cfg = {.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER};
     uint8_t *rgb = jpeg_alloc_encoder_mem(rgb_size, &in_cfg, &allocated);
-    /* A high-entropy quality-95 JPEG can exceed the usual 4:1 estimate. */
-    uint8_t *encoded = jpeg_alloc_encoder_mem(rgb_size + 65536, &out_cfg, &out_capacity);
+    if (!rgb)
+    {
+        return;
+    }
+    /* Prefer room for high-entropy quality-95 frames. Under memory pressure try
+     * the 4:1 estimate once. IDF bounds DMA to out_capacity and rejects overflow. */
+    const size_t margin = 65536;
+    uint8_t *encoded = NULL;
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= rgb_size + margin)
+    {
+        encoded = jpeg_alloc_encoder_mem(rgb_size + margin, &out_cfg, &out_capacity);
+    }
+    if (!encoded)
+    {
+        encoded = jpeg_alloc_encoder_mem(rgb_size / 4 + margin, &out_cfg, &out_capacity);
+    }
     jpeg_encoder_handle_t engine = NULL;
     jpeg_encode_engine_cfg_t eng_cfg = {.intr_priority = 0, .timeout_ms = 1000};
-    if (!rgb || !encoded || !camera_image_render((const uint16_t *) frame, (int) w, (int) h, (uint16_t *) rgb, allocated, &c, rotation) ||
+    if (!encoded || !camera_image_render((const uint16_t *) frame, (int) w, (int) h, (uint16_t *) rgb, allocated, &c, rotation) ||
         jpeg_new_encoder_engine(&eng_cfg, &engine) != ESP_OK)
     {
         goto done;
@@ -122,8 +136,21 @@ void camera_output_publish(const uint8_t *frame, unsigned w, unsigned h)
                              .sub_sample = JPEG_DOWN_SAMPLING_YUV422,
                              .image_quality = c.jpeg_quality};
     uint32_t length = 0;
-    if (jpeg_encoder_process(engine, &cfg, rgb, rgb_size, encoded, out_capacity, &length) != ESP_OK || !length || length > out_capacity ||
-        generation != camera_store_generation() || rotation != camera_output_rotation() || !camera_output_needed())
+    if (jpeg_encoder_process(engine, &cfg, rgb, rgb_size, encoded, out_capacity, &length) != ESP_OK || !length || length > out_capacity)
+    {
+        goto done;
+    }
+    /* The completed JPEG is only copied by the CPU. Release unused space in
+     * the IDF heap allocation now that DMA alignment is no longer required. */
+    if (length < out_capacity)
+    {
+        uint8_t *compact = heap_caps_realloc(encoded, length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (compact)
+        {
+            encoded = compact;
+        }
+    }
+    if (generation != camera_store_generation() || rotation != camera_output_rotation() || !camera_output_needed())
     {
         goto done;
     }

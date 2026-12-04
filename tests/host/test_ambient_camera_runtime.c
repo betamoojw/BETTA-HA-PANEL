@@ -165,6 +165,9 @@ int main(void)
     ambient_reset_motion(true);
     assert(!ambient_camera_get(&reading) && reading.failed && !reading.motion_valid);
     controls_fail = false;
+    assert(queue_mask == 0);
+    assert(ambient_sample(40, true, now_ms + 2000));
+    assert(ambient_camera_get(&reading) && !reading.failed && reading.exposure == 984 && reading.gain == 15.5f);
     ambient_close();
     assert(allocated == 0 && init_calls == deinit_calls);
     task_fail = true;

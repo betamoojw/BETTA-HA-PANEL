@@ -22,9 +22,13 @@ static int32_t display_w, display_h;
 static bool locked, opaque_cover, popup, display_missing, change_geometry, noise;
 static int lock_calls, unlock_calls, fail_lock_at, render_calls, fail_render_at;
 static int heap_calls, fail_alloc_at, allocations, engines, fail_engine, jpeg_calls, fail_jpeg_at, bad_jpeg;
+static int retries, fail_again_at, dma_calls, short_dma_at;
+static unsigned jpeg_rows;
+static size_t dma_bytes, fragmented_limit, fragment_at, retry_peak_bytes;
+static bool fragment_after_capture;
 static int send_calls, fail_send_at, diag_logs, memory_samples;
 static size_t heap_bytes, peak_bytes, largest_alloc, largest_limit, total_limit, sampled_bytes;
-static char status[64], type[32], capture_log[512];
+static char status[64], type[32], capture_log[512], first_capture_log[512], jpeg_log[256];
 static uint8_t body[4 << 20];
 static size_t body_len;
 static int64_t fake_us;
@@ -54,11 +58,18 @@ void display_unlock(void) { CHECK(locked); unlock_calls++; locked = false; fake_
 void test_screenshot_log(const char *fmt, ...)
 {
     CHECK(!locked);
+    va_list args; va_start(args, fmt);
     if (strstr(fmt, "capture=%s")) {
-        va_list args; va_start(args, fmt);
-        int n = vsnprintf(capture_log, sizeof(capture_log), fmt, args); va_end(args);
+        int n = vsnprintf(capture_log, sizeof(capture_log), fmt, args);
         CHECK(n > 0 && n + 48 < 256); diag_logs++;
+        if (diag_logs == 1) strcpy(first_capture_log, capture_log);
+    } else if (strstr(fmt, "Screenshot JPEG retry")) {
+        CHECK(!engines && !allocations && !heap_bytes && !send_calls && !status[0] && !type[0]);
+        retries++;
+    } else if (strstr(fmt, "Screenshot JPEG")) {
+        vsnprintf(jpeg_log, sizeof(jpeg_log), fmt, args);
     }
+    va_end(args);
     fake_us += 5000;
 }
 size_t heap_caps_get_free_size(unsigned caps)
@@ -67,19 +78,28 @@ size_t heap_caps_get_free_size(unsigned caps)
     sampled_bytes = heap_bytes; memory_samples++; fake_us += 50;
     return total_limit - heap_bytes;
 }
+static size_t largest_hole(void)
+{
+    size_t limit = largest_limit;
+    if (fragment_at && heap_bytes >= fragment_at && (!fragment_after_capture || render_calls))
+        limit = fragmented_limit;
+    return limit < total_limit - heap_bytes ? limit : total_limit - heap_bytes;
+}
 size_t heap_caps_get_largest_free_block(unsigned caps)
 {
-    CHECK(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)); fake_us += 50; return largest_limit;
+    CHECK(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)); fake_us += 50;
+    return largest_hole();
 }
 typedef union { max_align_t alignment; size_t size; } heap_header_t;
 void *heap_caps_malloc(size_t size, unsigned caps)
 {
     CHECK(!locked);
     CHECK(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (++heap_calls == fail_alloc_at || size > largest_limit || size > total_limit - heap_bytes) return NULL;
+    if (++heap_calls == fail_alloc_at || heap_calls == fail_again_at || size > largest_hole()) return NULL;
     heap_header_t *h = malloc(sizeof(*h) + size); if (!h) abort(); h->size = size;
     allocations++; heap_bytes += size;
     if (heap_bytes > peak_bytes) peak_bytes = heap_bytes;
+    if (retries && heap_bytes > retry_peak_bytes) retry_peak_bytes = heap_bytes;
     if (size > largest_alloc) largest_alloc = size;
     return h + 1;
 }
@@ -135,6 +155,8 @@ esp_err_t httpd_resp_send_chunk(httpd_req_t *r, const char *p, ssize_t n)
 }
 esp_err_t httpd_resp_send(httpd_req_t *r, const char *p, ssize_t n)
 {
+    fake_us += 1500;
+    CHECK(jpeg_rows == (unsigned)display_h);
     CHECK(allocations == 1); return httpd_resp_send_chunk(r,p,n);
 }
 esp_err_t jpeg_new_encoder_engine(const jpeg_encode_engine_cfg_t *cfg, jpeg_encoder_handle_t *ret)
@@ -146,17 +168,26 @@ esp_err_t jpeg_new_encoder_engine(const jpeg_encode_engine_cfg_t *cfg, jpeg_enco
 esp_err_t jpeg_del_encoder_engine(jpeg_encoder_handle_t e) { (void)e; engines--; return ESP_OK; }
 void *jpeg_alloc_encoder_mem(size_t size, const jpeg_encode_memory_alloc_cfg_t *cfg, size_t *allocated)
 {
-    CHECK(cfg->buffer_direction == JPEG_ENC_ALLOC_OUTPUT_BUFFER); *allocated = size;
-    return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    CHECK(cfg->buffer_direction == JPEG_ENC_ALLOC_OUTPUT_BUFFER);
+    dma_bytes = size;
+    *allocated = ++dma_calls == short_dma_at ? size - 1 : size;
+    void *p = heap_caps_malloc(*allocated, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) *allocated = 0;
+    return p;
 }
 esp_err_t jpeg_encoder_process(jpeg_encoder_handle_t e, const jpeg_encode_cfg_t *cfg, const uint8_t *in, uint32_t in_size,
                                uint8_t *out, uint32_t out_size, uint32_t *written)
 {
     (void)e; CHECK(!locked && engines == 1 && (uintptr_t)in % 16 == 0); jpeg_calls++;
+    fake_us += 200;
     CHECK(cfg->src_type == JPEG_ENCODE_IN_FORMAT_RGB888 && cfg->sub_sample == JPEG_DOWN_SAMPLING_YUV444);
     CHECK(cfg->image_quality == 90 && !cfg->pixel_reverse && in_size == cfg->width*cfg->height*3U);
+    const unsigned rows = retries && display_h <= 2048 ? 16 : 32;
+    const unsigned remaining = (unsigned)display_h - jpeg_rows;
+    CHECK(cfg->width == (unsigned)display_w && cfg->height == (remaining < rows ? remaining : rows));
     for (unsigned y=0; y<cfg->height; y++) for (unsigned x=0; x<cfg->width; x++) for (unsigned c=0;c<3;c++)
-        CHECK(in[(y*cfg->width+x)*3+c] == expected(x,(jpeg_calls-1)*32+y,c));
+        CHECK(in[(y*cfg->width+x)*3+c] == expected(x,jpeg_rows+y,c));
+    jpeg_rows += cfg->height;
     if (jpeg_calls == fail_jpeg_at) return ESP_FAIL;
     if (bad_jpeg == 1) { *written = out_size + 1; return ESP_OK; }
     /* Structural fixture only: real entropy correctness is checked by Pillow. */
@@ -176,10 +207,14 @@ static void reset(void)
     opaque_cover=popup=display_missing=change_geometry=noise=false;
     lock_calls=unlock_calls=fail_lock_at=render_calls=fail_render_at=0;
     heap_calls=fail_alloc_at=fail_engine=jpeg_calls=fail_jpeg_at=bad_jpeg=0;
+    retries=fail_again_at=dma_calls=short_dma_at=0;
+    jpeg_rows=0;
+    dma_bytes=fragment_at=fragmented_limit=retry_peak_bytes=0;
+    fragment_after_capture=false;
     send_calls=fail_send_at=diag_logs=memory_samples=0;
     fail_deflate_at=deflate_calls=0;
     peak_bytes=largest_alloc=sampled_bytes=body_len=0; largest_limit=2162688; total_limit=6850000;
-    status[0]=type[0]=capture_log[0]=0; fake_us=0;
+    status[0]=type[0]=capture_log[0]=first_capture_log[0]=jpeg_log[0]=0; fake_us=0;
 }
 static void clean(void) { CHECK(!locked && !allocations && !engines && !heap_bytes); }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -223,12 +258,24 @@ static bool decode_png(uint32_t w, uint32_t h, uint8_t *rgb)
 }
 
 
+static esp_err_t invoke(unsigned format)
+{
+    httpd_req_t req={0};
+    return format==0 ? api_screenshot_png_get_handler(&req) : format==1 ? api_screenshot_jpg_get_handler(&req) : api_screenshot_bmp_get_handler(&req);
+}
+
+#include "screenshot_jpeg_cases.h"
 #include "screenshot_large_cases.h"
 #include "screenshot_diagnostic_cases.h"
 #include "screenshot_png_cases.h"
+#include "screenshot_packed_cases.h"
 int main(void)
 {
-    large_cases(); diagnostic_cases(); png_memory_cases(); clean();
+    large_cases(); diagnostic_cases(); png_memory_cases(); packed_cases();
+#if SOC_JPEG_ENCODE_SUPPORTED
+    fragmented_jpeg_cases(); jpeg_failure_cases();
+#endif
+    clean();
     printf("Screenshot lifecycle: %d cases, %d failures (JPEG=%d)\n",cases,failures,SOC_JPEG_ENCODE_SUPPORTED);
     return failures != 0;
 }

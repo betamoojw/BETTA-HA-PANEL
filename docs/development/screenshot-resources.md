@@ -19,7 +19,7 @@ Both full-screen allocations exceeded that block. Early failure held the display
 lock for about 5.0–5.5 ms. These observations identify contiguous-allocation pressure;
 they do not establish that the license warning caused fragmentation.
 
-Capture now renders 32-row regions into separate RGB bands, reusing one ARGB
+Capture normally renders 32-row regions into separate RGB bands, reusing one ARGB
 workspace for top-layer composition. It preserves full resolution, BGR888 pixels,
 alpha blending, opaque full-screen views and popup order. No display framebuffer
 is borrowed or changed. The regional renderer adapts the pinned LVGL snapshot
@@ -32,9 +32,9 @@ ARGB scratch is **163,840 B**. Bands use 16-byte-aligned PSRAM; when the SDK
 reserves unencrypted PSRAM, input bands use that pool for JPEG DMA compatibility.
 The final RGB frame remains immutable until encoding or BMP transmission ends.
 
-JPEG reserves a **1,048,576 B** output and one aligned 1 MiB workspace before
-capture, borrowing the workspace as ARGB scratch during capture and
-reusing it for each hardware-encoded band after unlocking. BMP has only a
+JPEG reserves up to **1,048,576 B** of contiguous output before capture.
+After releasing ARGB scratch, it allocates an aligned DMA output workspace
+for the encoder. BMP has only a
 54-byte stack header and streams rows. PNG allocates encoded output as needed
 in 8 KiB PSRAM blocks after capture. These are incremental application pixel
 payloads, excluding allocator overhead and other tasks:
@@ -43,7 +43,32 @@ payloads, excluding allocator overhead and other tasks:
 | --- | ---: | ---: |
 | Capture / BMP | 3,235,840 B (3.086 MiB) | 163,840 B |
 | PNG capture | 3,235,840 B (3.086 MiB) | 163,840 B |
-| JPEG capture / encoding | 5,169,152 B (4.930 MiB) | 1,048,576 B |
+| Raw JPEG capture | 4,284,416 B | 1,048,576 B |
+| Raw JPEG encoding | 4,288,512 B (4.090 MiB) | 1,048,576 B |
+
+With LVGL internal LZ4, PNG and JPEG can store the bands losslessly in a
+preallocated PSRAM pool. The first attempt uses it above 1 MiB of raw pixels when free
+PSRAM cannot cover the frame, ARGB scratch and 128 KiB of headroom. At
+1280 × 800 it uses up to six 163,840 B blocks, one RGB band, ARGB scratch,
+metadata and LZ4 state. Packing runs under the display lock to keep a single
+consistent frame. Unpacking, final image encoding and sending run unlocked.
+Unused blocks and compression state are released before encoding. The DMA
+request for a 32-row JPEG band is 167,936 B, even when more memory is free.
+
+Total free PSRAM can include many holes smaller than a band. With internal
+LZ4, a JPEG output, frame, overlay or DMA buffer allocation failure releases
+all owned buffers and allows **one fresh packed attempt**. For Panel10 this
+uses 50 bands of 16 rows, one 61,440 B RGB buffer, up to twelve 81,920 B
+pool blocks, 81,920 B ARGB scratch and later 86,016 B DMA scratch. The
+finished JPEG still needs contiguous output space up to 1 MiB. Above
+2,048 rows the retry retains 32 rows to fit the fixed band pointer table.
+Each attempt captures a coherent frame. A retry can show a later instant.
+Neither a render failure nor a busy display, compression error, codec error
+or failed send triggers another capture.
+Incompressible frames, excessive fragmentation or an oversized JPEG band can
+still fail. BMP and builds without internal LZ4 keep raw bands.
+See the [original offline measurements](panel10-i2c-validation.md#december-4-follow-up)
+and the [COM24 results and offline retry tests](panel10-capture-validation.md).
 
 PNG frees ARGB scratch before encoding. Its encoding upper bound includes RGB
 bands, a 3,841 B row, a 4,096 B compressed-chunk buffer, 32,768 B of zlib work
@@ -85,7 +110,7 @@ settings. Multiple CRC-checked IDAT chunks carry one continuous zlib stream.
 The complete bounded PNG is assembled before sending any image bytes, then
 sent from its linked blocks. BMP retains bottom-up rows and padding.
 Hardware JPEG still uses
-RGB888, YUV444 and quality 90, encoding 32-row MCU-aligned bands. The assembler
+RGB888, YUV444 and quality 90, encoding MCU-aligned bands. The assembler
 checks baseline headers, dimensions, quantization/Huffman tables and scan
 selectors; inserts DRI/restart markers; and writes a single final EOI. It rejects
 incompatible, incomplete or oversized output before sending any image bytes.
@@ -118,7 +143,7 @@ guarantee. JPEG compression, PNG compression and HTTP sends run unlocked.
   One capture still processes all 1,024,000 pixels, regardless of band size.
 - IDF 6.1 JPEG processing waits on the shared codec mutex with `portMAX_DELAY`
   before its configured 4-second event wait. Each band releases that mutex;
-  25 calls are not a 4-second total deadline. Camera JPEG and HA image decoding
+  25 or 50 calls can exceed 4 seconds in total. Camera JPEG and HA image decoding
   can contend for the codec. No deadlock or timing bound is established here.
 - Audio capture/playback use priority 5 on core 0; the assistant uses priority 4,
   the ambient camera worker priority 3, and HA priority 8. Core separation does
@@ -130,10 +155,14 @@ Each capture attempt logs `Screenshot ... capture=...` after unlocking:
 - `display.lock` and `display.geometry` distinguish acquisition or geometry
   failure; `frame.allocate`/`top.allocate` identify RGB/ARGB allocation failure;
   `top.render`, `screen.render` and `cover.render` identify the regional draw path.
-  `complete` means capture succeeded, not encoding or sending.
+  `packed.allocate` and `frame.pack` identify compact-frame failures.
+  `complete` and `complete.packed` indicate capture success only.
 - `band` is the zero-based failing band, or the band count on success. `size`
-  is display geometry. JPEG output/scratch reservation can fail before capture starts;
-  that path returns an allocation-specific HTTP error without a capture record.
+  is display geometry. JPEG output reservation can fail before capture starts.
+  DMA workspace failure occurs after capture. The log lists the size reported
+  by the driver and the requested size. ESP-IDF can report the aligned size
+  even when allocation returns a null pointer. `Screenshot JPEG retry compact`
+  marks the only retry.
 - `psram_free`/`psram_largest` sample `SPIRAM | 8BIT` before cleanup. Consecutive
   reads are neither an atomic reservation nor whole-device peaks.
 - `wait_us` totals both lock acquisitions; `hold_us` totals the geometry probe
@@ -171,6 +200,13 @@ clock overlays, stalled draw queues and restored display state. Its Panel10
 geometry is an automated test, not a physical-device performance result.
 The seven-language warning lifecycle test covers the 30-minute boundary,
 touch targets, fullscreen priority, state changes and timer cleanup.
+
+With zlib development files and the locked checks environment, the panel4
+and panel10 simulator builds register `screenshot-jpeg-retry`. The
+`sim-panel4` CI job runs it at 1280 × 800. From the simulator build
+directory, run `ctest --no-tests=error -R '^screenshot-jpeg-retry$' -V`.
+Pillow supplies 50 baseline JPEG bands in place of the P4 encoder.
+The test checks the actual encoder input and decodes the joined HTTP body.
 
 The Host JPEG/no-JPEG/sanitizer targets retain the lifecycle cases. Browser
 cancellation tests remain unchanged. Windows native runs do not replace Linux

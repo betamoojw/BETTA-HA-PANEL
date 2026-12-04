@@ -145,13 +145,13 @@ checks() {
     fi
     for variant in panel4 paneljc tab5; do
       in_group "sim-$variant" || continue
-      verbose=$test_verbose REQUIRE='cmake sdl2-config' step "simulator regressions $variant" "$controls_inputs" bash -c '
+      verbose=$test_verbose REQUIRE='cmake sdl2-config' step "simulator regressions $variant" "$controls_inputs tests/host/screenshot_stubs" bash -c '
         for r in controls wallbox bambu history energy fonts notification price parqet screen-settings transitions popups alerts; do
           args=()
           if [ "$r" = screen-settings ] || [ "$r" = transitions ]; then args=(--fixture tests/simulator/screen_settings.json); fi
           scripts/simulator.sh "$0" --regression "$r" "${args[@]}" || exit 1
         done' "$variant"
-      REQUIRE=ctest step "simulator CTest $variant" "$sim_inputs" ctest --test-dir "build/simulator/$variant" --output-on-failure
+      verbose=$test_verbose REQUIRE=ctest step "simulator CTest $variant" "$sim_inputs tests/host/screenshot_stubs" ctest --test-dir "build/simulator/$variant" --output-on-failure
       for s in $steps; do
         REQUIRE='cmake sdl2-config' step "widget layout $variant step $s" "$sim_inputs" python3 tools/check_widget_layout.py --variant "$variant" --text-step "$s"
       done
@@ -160,7 +160,7 @@ checks() {
       verbose=$test_verbose REQUIRE='cmake ctest python3 node' step 'KNX host CTest' \
         'tests/knx tests/host/stubs tests/webui components/webui main dependencies.lock tools/generate_component_versions.py tools/test_knx_host.py managed_components/esp_knx_ip managed_components/espressif__cjson' python3 tools/test_knx_host.py
       for variant in panel4 paneljc; do
-        REQUIRE=cc step "host tests $variant" 'main tests/host tests/simulator/stubs tools/test_host.sh tools/pack_i18n.py managed_components/espressif__cjson' env VARIANT="$variant" tools/test_host.sh
+        verbose=$test_verbose REQUIRE=cc step "host tests $variant" 'main tests/host tests/simulator/stubs tools/test_host.sh tools/pack_i18n.py managed_components/espressif__cjson' env VARIANT="$variant" tools/test_host.sh
       done
     fi
   fi

@@ -35,7 +35,7 @@ class JpegBands(unittest.TestCase):
         image.save(data, "JPEG", quality=90, subsampling=0, **kwargs)
         return data.getvalue()
 
-    def join(self, width, height, bands, success=True):
+    def join(self, width, height, bands, success=True, rows=32):
         paths = []
         for i, data in enumerate(bands):
             path = self.directory / f"band-{i}.jpg"
@@ -44,7 +44,7 @@ class JpegBands(unittest.TestCase):
         out = self.directory / "result.jpg"
         if out.exists():
             out.unlink()
-        result = subprocess.run([str(self.exe), str(width), str(height), str(out), *paths])
+        result = subprocess.run([str(self.exe), str(width), str(height), str(out), str(rows), *paths])
         self.assertEqual(result.returncode == 0, success)
         if success:
             with Image.open(out) as image:
@@ -59,10 +59,13 @@ class JpegBands(unittest.TestCase):
                 raw = bytes(((x // 16) * 13 + (y // 13) * 7 + c * 63) & 255
                             for y in range(h) for x in range(w) for c in range(3))
                 image = Image.frombytes("RGB", (w, h), raw)
-                bands = [self.jpeg(image.crop((0, y, w, min(h, y + 32)))) for y in range(0, h, 32)]
-                actual = self.join(w, h, bands)
                 with Image.open(io.BytesIO(self.jpeg(image))) as expected:
-                    self.assertEqual(actual, expected.tobytes())
+                    pixels = expected.tobytes()
+                for rows in (32, 16):
+                    with self.subTest(rows=rows):
+                        bands = [self.jpeg(image.crop((0, y, w, min(h, y + rows))))
+                                 for y in range(0, h, rows)]
+                        self.assertEqual(self.join(w, h, bands, rows=rows), pixels)
 
     def test_output_limit(self):
         image = Image.frombytes("RGB", (1280, 800), random.Random(2026).randbytes(1280 * 800 * 3))

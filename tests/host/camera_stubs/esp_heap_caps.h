@@ -3,3 +3,5 @@
  */
 #pragma once
 #include "camera_test_platform.h"
+
+void *heap_caps_realloc(void *, size_t, unsigned);

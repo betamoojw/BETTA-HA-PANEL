@@ -54,10 +54,12 @@ static void *test_aligned_malloc(size_t alignment, size_t size, unsigned caps)
 #define heap_caps_aligned_alloc test_aligned_malloc
 #define heap_caps_malloc test_malloc
 #define heap_caps_free test_free
+#define heap_caps_get_free_size(caps) (buffer_budget - live_bytes)
 #include "../../main/api/api_screenshot.c"
 #undef heap_caps_aligned_alloc
 #undef heap_caps_malloc
 #undef heap_caps_free
+#undef heap_caps_get_free_size
 
 typedef struct {
     char status[64], type[32];
@@ -202,6 +204,36 @@ static void composition_and_failures(lv_obj_t *overlay, unsigned width, unsigned
 const char *ui_i18n_get_language(void) { return "en"; }
 static ui_license_warning_status_t warning_sample;
 static ui_license_warning_status_t warning_status(void) { return warning_sample; }
+/* Compare both lossless stores with the same immutable bottom-up BMP. */
+static void check_compact_pixels(unsigned width, unsigned height, const uint8_t *bmp, unsigned stride)
+{
+    if (width != 1280 || height != 800) return;
+    const size_t limit = allocation_limit;
+    for (unsigned retry = 0; retry <= 1; retry++) {
+        reset_faults();
+        buffer_budget = 2610460 - 1048576;
+        /* The smallest observed contiguous block during a failed JPEG. */
+        if (retry) allocation_limit = 96256;
+        screenshot_frame_t frame;
+        screenshot_mode_t mode = retry ? SCREENSHOT_COMPACT : SCREENSHOT_AUTO;
+        assert(api_screenshot_capture("test", &frame, mode) == SCREENSHOT_OK);
+        assert(frame.packed && !locked && peak_bytes <= buffer_budget);
+        assert(frame.count == (retry ? 50U : 25U));
+        unsigned y = 0;
+        for (unsigned i = 0; i < frame.count; i++) {
+            const uint8_t *band = screenshot_frame_band(&frame, i);
+            assert(band && (uintptr_t)band % 16 == 0);
+            for (unsigned dy = 0; dy < frame.band_rows && y < height; dy++, y++)
+                assert(!memcmp(band+dy*width*3, bmp+54+(height-1-y)*stride, width*3));
+        }
+        assert(y == height);
+        printf("Compact capture matches raw pixels, bands=%u peak=%zu bytes\n", frame.count, peak_bytes);
+        screenshot_frame_free(&frame);
+        assert(!live_buffers && !live_bytes);
+    }
+    allocation_limit = limit;
+}
+
 static void full_composition(lv_obj_t *overlay, unsigned width, unsigned height)
 {
     lv_obj_set_hidden(overlay, true);
@@ -242,6 +274,7 @@ static void full_composition(lv_obj_t *overlay, unsigned width, unsigned height)
                 abort();
             }
         }
+        check_compact_pixels(width, height, r.bytes, stride);
         cases++;free(r.bytes);lv_draw_buf_destroy(base);lv_draw_buf_destroy(top);
         if(popup)lv_obj_delete(popup);
         lv_obj_delete(bar);
@@ -283,9 +316,120 @@ void sim_screenshot_regression(lv_obj_t *overlay, const char *capture_path)
         FILE *file = fopen(capture_path, "wb"); assert(file);
         assert(fwrite(response.bytes, 1, response.size, file) == response.size); assert(!fclose(file));
     }
-    lv_draw_buf_destroy(expected); free(response.bytes); cases++;
+    lv_draw_buf_destroy(expected); cases++;
     printf("BMP screenshot: opaque flip overlay matches (%u band/scratch buffers, %zu bytes at peak)\n", peak_buffers, peak_bytes);
+    check_compact_pixels(width, height, response.bytes, stride);
+    free(response.bytes);
     full_composition(overlay, width, height);
     composition_and_failures(overlay, width, height);
     printf("BMP screenshot: %u cases passed (composition, padding, lock/capture/send failures and cleanup)\n", cases);
 }
+
+#ifdef SIM_JPEG_RETRY
+#include <sys/types.h>
+static unsigned attempts, encoded, flushes;
+static bool fail_both;
+static FILE *codec_input;
+
+static size_t output_capacity(unsigned caps)
+{
+    assert(!locked && !live_buffers && !live_bytes && !codec_input && !send_calls);
+    assert(++attempts <= 2);
+    return allocation_limit;
+}
+
+static esp_err_t httpd_resp_send(httpd_req_t *req, const char *data, ssize_t size)
+{
+    assert(!locked && !codec_input && live_buffers == 1 && size > 0 && !send_calls);
+    ++send_calls;
+    FILE *f = fopen("response.jpg", "wb");
+    assert(f && fwrite(data, 1, size, f) == (size_t)size && !fclose(f));
+    return ESP_OK;
+}
+
+#define heap_caps_get_largest_free_block output_capacity
+#define heap_caps_malloc test_malloc
+#define heap_caps_free test_free
+#include "../../main/api/screenshot_jpeg_join.c"
+#include "../../main/api/api_screenshot_image.c"
+#undef heap_caps_free
+#undef heap_caps_malloc
+#undef heap_caps_get_largest_free_block
+
+void *jpeg_alloc_encoder_mem(size_t size, const jpeg_encode_memory_alloc_cfg_t *cfg, size_t *allocated)
+{
+    assert(!locked && cfg->buffer_direction == JPEG_ENC_ALLOC_OUTPUT_BUFFER);
+    assert(size == 1280U * (attempts == 1 ? 32 : 16) * 4 + 4096);
+    /* IDF can return the aligned size even when no buffer was allocated. */
+    *allocated = size;
+    if (attempts == 1 || fail_both) return NULL;
+    return test_malloc(size, 0);
+}
+
+esp_err_t jpeg_new_encoder_engine(const jpeg_encode_engine_cfg_t *cfg, jpeg_encoder_handle_t *engine)
+{
+    assert(!locked && !codec_input);
+    codec_input = fopen("input.bgr", "wb");
+    assert(codec_input);
+    *engine = (jpeg_encoder_handle_t)codec_input;
+    return ESP_OK;
+}
+esp_err_t jpeg_del_encoder_engine(jpeg_encoder_handle_t engine)
+{
+    assert(!locked && (FILE *)engine == codec_input && !fclose(codec_input));
+    codec_input = NULL;
+    return ESP_OK;
+}
+
+/* Pillow supplies real entropy data and verifies every source pixel against
+ * the independent LVGL snapshot used to encode the corresponding band. */
+esp_err_t jpeg_encoder_process(jpeg_encoder_handle_t engine, const jpeg_encode_cfg_t *cfg,
+                               const uint8_t *src, uint32_t size, uint8_t *dst, uint32_t cap, uint32_t *written)
+{
+    assert(!locked && (FILE *)engine == codec_input && encoded < 50);
+    assert(cfg->width == 1280 && cfg->height == 16 && size == 1280 * 16 * 3);
+    assert(cfg->image_quality == 90 && cfg->sub_sample == JPEG_DOWN_SAMPLING_YUV444 && !cfg->pixel_reverse);
+    assert(fwrite(src, 1, size, codec_input) == size);
+    char path[24];
+    snprintf(path, sizeof(path), "%u.jpg", encoded++);
+    FILE *f = fopen(path, "rb");
+    assert(f);
+    *written = fread(dst, 1, cap, f);
+    assert(*written && feof(f) && !fclose(f));
+    return ESP_OK;
+}
+
+static void count_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
+{
+    ++flushes;
+    lv_display_flush_ready(display);
+}
+
+void sim_jpeg_retry(lv_obj_t *overlay)
+{
+    response_t r = {0};
+    httpd_req_t req = {.user_ctx = &r};
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0x0044cc), 0);
+    lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
+    fail_both = true;
+    assert(api_screenshot_jpg_get_handler(&req) == ESP_OK && !strcmp(r.status, "500 Internal Server Error"));
+    assert(attempts == 2 && !send_calls && take_calls == 25 + 50 && !encoded);
+    reset_faults(); /* Asserts zero live allocations and a released lock. */
+
+    static _Alignas(64) uint8_t display_pixels[1280 * 32 * 4];
+    lv_display_t *d = lv_display_get_default();
+    lv_display_set_buffers(d, display_pixels, NULL, sizeof(display_pixels), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(d, count_flush);
+    lv_obj_invalidate(overlay);
+    lv_refr_now(d);
+    assert(flushes);
+
+    r = (response_t){0};
+    attempts = 0;
+    fail_both = false;
+    assert(api_screenshot_jpg_get_handler(&req) == ESP_OK && !r.status[0] && !strcmp(r.type, "image/jpeg"));
+    assert(attempts == 2 && send_calls == 1 && take_calls == 25 + 50 && encoded == 50);
+    reset_faults();
+    puts("JPEG: two DMA failures released all buffers, LVGL refreshed, next request retried once and encoded 50 bands");
+}
+#endif

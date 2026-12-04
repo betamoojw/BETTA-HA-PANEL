@@ -62,6 +62,7 @@ class Panel10TouchI2CTest(unittest.TestCase):
         bsp = (ROOT / "third_party/waveshare__esp32_p4_wifi6_touch_lcd_x/esp32_p4_wifi6_touch_lcd_x.c").read_text()
         fixture = (FIXTURES / "i2c.c").read_text()
         source = fixture.replace("/* SDK_SEND_COMMANDS */", function(driver, "s_i2c_send_commands"))
+        source = source.replace("/* SDK_TRANSACTION_START */", function(driver, "s_i2c_transaction_start"))
         source = source.replace("/* SDK_SYNC_TRANSACTION */", function(driver, "s_i2c_synchronous_transaction"))
         source = source.replace("/* SDK_PANEL_IO */", without_includes(panel_io))
         source = source.replace("/* BSP_TOUCH_NEW */", function(bsp, "bsp_touch_new"))

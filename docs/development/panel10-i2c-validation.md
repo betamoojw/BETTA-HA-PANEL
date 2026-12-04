@@ -6,6 +6,8 @@ COM24 hardware validation on 2026-11-24 of the bounded touch-I2C correction,
 using the existing Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 LCD-X Rev3.2 panel
 at `192.168.71.76`. The root cause and host fault-injection coverage are in
 [Editor workspace validation](editor-workspace-validation.md#i2c-stall-follow-up).
+The [December 4 follow-up](#december-4-follow-up) covers a different image
+and separates the archived observations from the offline fixes.
 
 ## Firmware and baseline
 
@@ -191,3 +193,106 @@ successful samples; `camera-output-check.json` covers the later actual frames.
 `owner-confirmations.json`, `final-saver/` and `browser-workspace.json` separate
 owner observations, LVGL captures and controlled browser checks. The older
 `saver/` captures show the Wi-Fi popup and must not be reused as clock evidence.
+
+## December 4 follow-up
+
+The following observations come from the **2026-12-04 COM24** archive
+(`.local/validation/com24-b76c0da`). The offline investigation did not connect
+to the device. The installed `b76c0daa` application, built at 11:27:18, is
+6,749,632 B with 66,112 B free per OTA slot. Its descriptor at offset 0xb0
+matches ELF SHA-256
+`d1a31c7160c1b46b5b4d181b9bc135c8b4eca1da07dda128e0c7fcc7756ecb60`
+and the UART hash prefix.
+
+### Shared bus
+
+| UART elapsed | Device time | OV5647 stats error | Touch read error | Next successful light reading |
+| --- | --- | --- | --- | --- |
+| 101.120 s | 11:45:13.174 | Yes | Yes | 11:45:27.264 |
+| 116.186 s | 11:45:28.239 | Yes | None logged | 11:45:48.622 |
+| 273.046 s | 11:48:05.094 | Yes | Yes | 11:48:18.568 |
+| Outside capture | 11:49:25.396 | Yes | None logged | 11:49:44.672 |
+
+The first three events appear in both the 300.05 s UART capture and the
+retained log. The fourth appears only in the retained log. Each coincides
+with an SCCB register read failure for `V4L2_CID_CAMERA_STATS` (0x9a0929).
+In the matching ELF, line 234 reports the GT9271 status read of register
+0x814e at 0x48223b94 through the GT911-compatible driver. The ELF
+places the SCCB read at 0x4819b7a8, the GT911 read at 0x48223b2e and
+`s_i2c_synchronous_transaction` at 0x48297e9a. These are function entry
+addresses. No sampled call stacks, bus owner or raw interrupt bits were logged.
+
+ESP-IDF 6.1.1 serializes transfers. A peripheral timeout or arbitration loss
+produces the same event. A failed transaction can return
+`ESP_ERR_INVALID_RESPONSE` (0x108). Bus semaphore acquisition timeout takes
+a separate path. The ISP and ambient sampler both request statistics, but
+all four events fell between scheduled light samples. The ISP is the more
+likely caller. The records do not establish which transfer triggered the
+interrupt, an electrical cause or a deadlock. The previous firmware log
+also contained master timeouts.
+
+Touch polls every 10 ms with a 50 ms transaction setting. Camera SCCB uses
+500 ms. IDF can apply these limits to successive waits and allows a separate
+50 ms bus clear. They do not bound an entire scan or LVGL lock hold. Failed
+transfers reset the controller and release the semaphore. A subsequent
+transfer clears the bus if needed. An unknown touch scan holds a gesture
+briefly, then cancels it after repeated failures until a clean release.
+No bus timing or touch policy was changed.
+
+No LVGL lock timeout or watchdog restart appeared in the UART window.
+Later page frames and a network-icon tap at 11:49:27 corroborate recovery.
+The operator confirmed touch wake and page switching. No physical latency
+or missed-touch count was measured.
+
+### Three image paths
+
+- **Remote camera stills.** At 20.759 and 20.776 s the hardware parser
+  rejected the same downloaded JPEG before and after metadata removal.
+  Software decoding was attempted. At 28.217 s the local OV5647 was detected.
+  In the later retained log, 24 more downloads produced 48 parser errors
+  and 10 explicit software out-of-memory failures. Display success for the
+  other 14 and the startup image is unconfirmed. The original headers are
+  unavailable. SOF1 and SOF2 reproduce the hardware limitation and now go
+  directly to stb on P4. Baseline and MJPEG paths retain their existing behavior.
+- **Local camera output.** The log contains 32 failed 1,089,536 B JPEG
+  output allocations. An 800 × 640 frame now permits one 321,536 B fallback
+  buffer, still needs 1,024,000 B of RGB input, and rejects an oversized
+  result. After encoding, the cache shrinks to the actual length when possible.
+- **LCD screenshots.** Three PNG attempts failed at zero-based band 19.
+  The largest free block was 75,776 B for a 122,880 B request. Early free
+  PSRAM was 2,610,460 B, below the 3,072,000 B raw frame alone. Three JPEG
+  scratch allocations of 1 MiB failed. A later PNG succeeded with a
+  761,916 µs display lock hold. Changes in available PSRAM and the operator's
+  change of wake word do not establish causation. See the
+  [revised capture budgets](screenshot-resources.md#panel10-memory-model).
+
+### Offline checks and remaining measurements
+
+Windows host tests passed for the IDF bus event, NACK/busy, semaphore timeout,
+reset, release, subsequent read and gesture recovery. The ambient control
+failure test resumed sampling. The camera output and JPEG parser suites
+passed 2,540 and 3,345 checks respectively. The three JPEG band tests and
+five adapter tests passed. Four CTests passed, including lock recovery and
+three screenshot cases. The 1280 × 800 case compared four real LVGL
+compositions with and without lossless packing.
+
+Host screenshot runs passed 353 cases with LVGL LZ4, also under UBSan,
+353 with the test codec, 269 without JPEG and 311 without LZ4.
+With a 2,610,460 B budget, measured application buffer peaks were 1,287,752 B
+for PNG and 2,336,328 B for JPEG with simulated hardware. Both later saved
+screenshots round-tripped pixel for pixel. The failed frames were not saved.
+
+Windows built `panel10` at `b76c0daa-dirty` with ESP-IDF 6.1.1.
+Only the temporary component manager copy needed a like-for-like version
+comparison for offline resolution. Ninja used response files. All 43 component
+entries, the dependency lock, effective sdkconfig and partition table matched.
+The BIN is **6,755,392 B** (+5,760 B), leaving **60,352 B** per 6,815,744 B
+OTA slot. SHA-256 is
+`1cbcfc99dc94034a49b3927abad06d029566df49a77511968091cb6c269a4439`.
+The BIN, matching ELF, MAP and digests are in `.local/validation/panel10-b76c0da-offline`.
+
+On hardware, correlate task and transfer timing with an SDA/SCL trace before
+changing bus parameters. With camera and voice active, check image updates,
+JPEG decoding, compact-capture lock time, HTTP stack headroom, touch latency
+and recovery after a failed screenshot. Software decoding can still exhaust
+PSRAM. No hardware result above qualifies the offline candidate.

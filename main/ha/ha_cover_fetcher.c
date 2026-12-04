@@ -6,6 +6,7 @@
  * @brief Fetch and decode still images for LVGL within shared transport and memory limits.
  */
 #include "ha/ha_cover_fetcher.h"
+#include "ha/cover_jpeg.h"
 #include "camera/camera_source_fetch.h"
 
 #include <inttypes.h>
@@ -1716,74 +1717,6 @@ static bool cover_download_error_is_retryable(esp_err_t err)
 
 /* ---- Decode + dominant color ---- */
 
-static bool cover_jpeg_find_sof(const uint8_t *buf, size_t len, uint8_t *marker_out, uint16_t *width_out, uint16_t *height_out,
-                                uint8_t *components_out)
-{
-    if (buf == NULL || len < 4 || buf[0] != 0xFF || buf[1] != 0xD8)
-    {
-        return false;
-    }
-
-    size_t pos = 2;
-    while (pos + 1 < len)
-    {
-        while (pos < len && buf[pos] != 0xFF)
-        {
-            pos++;
-        }
-        while (pos < len && buf[pos] == 0xFF)
-        {
-            pos++;
-        }
-        if (pos >= len)
-        {
-            break;
-        }
-
-        uint8_t marker = buf[pos++];
-        if (marker == 0xD9 || marker == 0xDA)
-        {
-            break;
-        }
-        if ((marker >= 0xD0 && marker <= 0xD7) || marker == 0x01)
-        {
-            continue;
-        }
-        if (pos + 2 > len)
-        {
-            break;
-        }
-
-        uint16_t seg_len = ((uint16_t) buf[pos] << 8) | buf[pos + 1];
-        if (seg_len < 2 || pos + seg_len > len)
-        {
-            break;
-        }
-
-        bool is_sof = (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC);
-        if (is_sof)
-        {
-            if (seg_len < 8)
-            {
-                return false;
-            }
-            if (marker_out != NULL)
-                *marker_out = marker;
-            if (height_out != NULL)
-                *height_out = ((uint16_t) buf[pos + 3] << 8) | buf[pos + 4];
-            if (width_out != NULL)
-                *width_out = ((uint16_t) buf[pos + 5] << 8) | buf[pos + 6];
-            if (components_out != NULL)
-                *components_out = buf[pos + 7];
-            return true;
-        }
-
-        pos += seg_len;
-    }
-
-    return false;
-}
-
 static const char *cover_jpeg_sof_name(uint8_t marker)
 {
     switch (marker)
@@ -2125,7 +2058,10 @@ static bool cover_decode_stb_jpeg(const uint8_t *jpg, size_t len, int target_w, 
     uint8_t *rgb24 = stbi_load_from_memory(jpg, (int) len, &src_w, &src_h, &src_comp, 3);
     if (rgb24 == NULL)
     {
-        ESP_LOGW(TAG, "stb jpeg decode failed: %s", stbi_failure_reason());
+        cover_log_jpeg_sof(jpg, len);
+        ESP_LOGW(TAG, "stb jpeg decode failed: %s (PSRAM after decode: free=%u largest=%u)", stbi_failure_reason(),
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+                 (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         return false;
     }
     if (src_w <= 0 || src_h <= 0)
@@ -2434,6 +2370,39 @@ static bool cover_decode(const uint8_t *jpg, size_t len, int target_w, int targe
 }
 #endif /* SOC_JPEG_DECODE_SUPPORTED */
 
+/** @brief Decode a downloaded still image while the caller holds s_decode_lock. */
+static bool cover_decode_still_jpeg(http_sink_t *sink, int target_w, int target_h, ha_cover_result_t *out)
+{
+#if SOC_JPEG_DECODE_SUPPORTED
+    if (cover_jpeg_software_only(sink->buf, sink->len))
+    {
+        /* Stripping metadata cannot turn an extended or progressive frame into a baseline frame. */
+        return cover_decode_stb_jpeg(sink->buf, sink->len, target_w, target_h, out);
+    }
+#endif
+    if (cover_decode(sink->buf, sink->len, target_w, target_h, out))
+    {
+        return true;
+    }
+
+    size_t original_len = sink->len;
+    sink->len = cover_jpeg_sanitize(sink->buf, original_len);
+    if (sink->len != original_len)
+    {
+        ESP_LOGI(TAG, "retrying sanitized jpeg: len=%u -> %u", (unsigned) original_len, (unsigned) sink->len);
+        if (cover_decode(sink->buf, sink->len, target_w, target_h, out))
+        {
+            return true;
+        }
+    }
+#if SOC_JPEG_DECODE_SUPPORTED
+    ESP_LOGI(TAG, "retrying jpeg with software decoder");
+    return cover_decode_stb_jpeg(sink->buf, sink->len, target_w, target_h, out);
+#else
+    return false;
+#endif
+}
+
 /* ---- Worker task ---- */
 
 static void cover_task(void *arg)
@@ -2531,25 +2500,7 @@ static void cover_task(void *arg)
             else if (sink.len >= 2 && sink.buf[0] == 0xFF && sink.buf[1] == 0xD8)
             {
                 xSemaphoreTake(s_decode_lock, portMAX_DELAY); /* worker only; shared with MJPEG */
-                ok = cover_decode(sink.buf, sink.len, req.target_w, req.target_h, &result);
-                if (!ok)
-                {
-                    size_t original_len = sink.len;
-                    size_t sanitized_len = cover_jpeg_sanitize(sink.buf, original_len);
-                    if (sanitized_len != original_len)
-                    {
-                        ESP_LOGI(TAG, "retrying sanitized jpeg: len=%u -> %u", (unsigned) original_len, (unsigned) sanitized_len);
-                        ok = cover_decode(sink.buf, sanitized_len, req.target_w, req.target_h, &result);
-                        sink.len = sanitized_len;
-                    }
-                }
-#if SOC_JPEG_DECODE_SUPPORTED
-                if (!ok)
-                {
-                    ESP_LOGI(TAG, "retrying jpeg with software decoder");
-                    ok = cover_decode_stb_jpeg(sink.buf, sink.len, req.target_w, req.target_h, &result);
-                }
-#endif
+                ok = cover_decode_still_jpeg(&sink, req.target_w, req.target_h, &result);
                 xSemaphoreGive(s_decode_lock);
             }
             else

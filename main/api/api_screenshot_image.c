@@ -52,19 +52,21 @@ static esp_err_t image_send_text_error(httpd_req_t *req, const char *status, con
 #if LV_USE_SNAPSHOT && SOC_JPEG_ENCODE_SUPPORTED
 /* Each band is a complete MCU-row-aligned image. Joining is validated before
  * publishing any bytes; codec waits and all entropy work occur outside LVGL. */
-static uint32_t encode_jpeg(const screenshot_frame_t *frame, uint8_t *out, uint8_t *scratch, size_t scratch_capacity)
+static uint32_t encode_jpeg(const screenshot_frame_t *frame, uint8_t *out, size_t capacity, uint8_t *scratch, size_t scratch_capacity)
 {
     jpeg_encoder_handle_t engine = NULL;
     const jpeg_encode_engine_cfg_t engine_cfg = {.intr_priority = 0, .timeout_ms = SCREENSHOT_JPEG_TIMEOUT_MS};
     if (jpeg_new_encoder_engine(&engine_cfg, &engine) != ESP_OK)
         return 0;
     screenshot_jpeg_join_t join;
-    bool ok = screenshot_jpeg_join_init(&join, out, SCREENSHOT_JPEG_MAX_BYTES, frame->width, frame->height, SCREENSHOT_BAND_ROWS);
+    bool ok = screenshot_jpeg_join_init(&join, out, capacity, frame->width, frame->height, frame->band_rows);
     for (uint32_t i = 0; i < frame->count && ok; i++)
     {
-        uint32_t rows = frame->height - i * SCREENSHOT_BAND_ROWS;
-        if (rows > SCREENSHOT_BAND_ROWS)
-            rows = SCREENSHOT_BAND_ROWS;
+        uint32_t rows = frame->height - i * frame->band_rows;
+        if (rows > frame->band_rows)
+        {
+            rows = frame->band_rows;
+        }
         const jpeg_encode_cfg_t cfg = {
             .height = rows,
             .width = frame->width,
@@ -74,8 +76,9 @@ static uint32_t encode_jpeg(const screenshot_frame_t *frame, uint8_t *out, uint8
             .pixel_reverse = false,
         };
         uint32_t size = 0;
-        ok = jpeg_encoder_process(engine, &cfg, frame->bands[i], frame->width * rows * 3U, scratch, (uint32_t) scratch_capacity, &size) ==
-                 ESP_OK &&
+        const uint8_t *rgb = screenshot_frame_band(frame, i);
+        ok = rgb &&
+             jpeg_encoder_process(engine, &cfg, rgb, frame->width * rows * 3U, scratch, (uint32_t) scratch_capacity, &size) == ESP_OK &&
              size >= 4 && size <= scratch_capacity && screenshot_jpeg_join_append(&join, scratch, size);
     }
     jpeg_del_encoder_engine(engine);
@@ -235,9 +238,18 @@ static bool encode_png(const screenshot_frame_t *frame, png_output_t *out)
     }
     /* LVGL's RGB888 is stored as B, G, R; PNG wants R, G, B. Each row is swapped into a small buffer behind its filter byte. */
     bool ok = true;
+    const uint8_t *src = NULL;
     for (uint32_t y = 0; y < h && ok; y++)
     {
-        const uint8_t *src = screenshot_frame_row(frame, y);
+        if (y % frame->band_rows == 0)
+        {
+            src = screenshot_frame_band(frame, y / frame->band_rows);
+            if (!src)
+            {
+                ok = false;
+                break;
+            }
+        }
         row[0] = 0;
         for (uint32_t x = 0; x < w; x++)
         {
@@ -248,6 +260,7 @@ static bool encode_png(const screenshot_frame_t *frame, png_output_t *out)
         z.next_in = row;
         z.avail_in = 1U + w * 3U;
         ok = png_deflate(&z, out, buffer, Z_NO_FLUSH);
+        src += w * 3U;
     }
     heap_caps_free(row);
     ok = ok && png_deflate(&z, out, buffer, Z_FINISH);
@@ -260,9 +273,10 @@ static esp_err_t screenshot_png_handle(httpd_req_t *req)
 {
     const int64_t t0 = esp_timer_get_time();
     screenshot_frame_t frame;
-    bool busy;
-    if (!api_screenshot_capture("PNG", &frame, &busy, NULL, 0))
+    screenshot_result_t result = api_screenshot_capture("PNG", &frame, SCREENSHOT_AUTO);
+    if (result != SCREENSHOT_OK)
     {
+        const bool busy = result == SCREENSHOT_BUSY;
         return image_send_text_error(req, busy ? "503 Service Unavailable" : "500 Internal Server Error",
                                      busy ? "Display is busy" : "Failed to capture screenshot");
     }
@@ -308,41 +322,78 @@ static esp_err_t screenshot_handle(httpd_req_t *req, bool png)
     return image_send_text_error(req, "501 Not Implemented", "JPEG screenshots are unavailable; use PNG");
 #  else
     const int64_t t0 = esp_timer_get_time();
-    uint8_t *image = heap_caps_malloc(SCREENSHOT_MAX_ENCODED, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    uint8_t *scratch = NULL;
-    size_t scratch_capacity = 0;
-    if (image)
-    {
-        const jpeg_encode_memory_alloc_cfg_t mem = {.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER};
-        scratch = jpeg_alloc_encoder_mem(SCREENSHOT_MAX_ENCODED, &mem, &scratch_capacity);
-    }
-    /* Reserve the bounded output/scratch before fragment-sized RGB allocations. */
-    if (!image || !scratch || scratch_capacity < SCREENSHOT_MAX_ENCODED)
-    {
-        heap_caps_free(scratch);
-        heap_caps_free(image);
-        return image_send_text_error(req, "500 Internal Server Error", "Failed to allocate screenshot output");
-    }
+    const unsigned caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    uint8_t *image = NULL;
+    uint32_t len = 0;
+    int64_t t_snap = t0, t_enc = t0;
+    const char *error = NULL;
     screenshot_frame_t frame;
-    bool busy;
-    if (!api_screenshot_capture("JPEG", &frame, &busy, scratch, scratch_capacity))
+    /* A heap sample cannot predict whether all aligned bands and the DMA
+     * workspace will fit. Retry allocation failures once, with a fresh,
+     * complete frame. Never retry drawing, codec errors or a partial send. */
+    for (unsigned attempt = 0; attempt < (LV_USE_LZ4_INTERNAL ? 2U : 1U); ++attempt)
     {
+        if (attempt)
+        {
+            ESP_LOGW(TAG_HTTP, "Screenshot JPEG retry compact: %s", error);
+        }
+        size_t capacity = heap_caps_get_largest_free_block(caps);
+        if (capacity > SCREENSHOT_JPEG_MAX_BYTES)
+        {
+            capacity = SCREENSHOT_JPEG_MAX_BYTES;
+        }
+        image = capacity ? heap_caps_malloc(capacity, caps) : NULL;
+        if (!image)
+        {
+            error = "Failed to allocate screenshot output";
+            ESP_LOGW(TAG_HTTP, "Screenshot JPEG output allocation failed (%zu bytes)", capacity);
+            continue;
+        }
+        screenshot_result_t result = api_screenshot_capture("JPEG", &frame, attempt ? SCREENSHOT_COMPACT : SCREENSHOT_AUTO);
+        if (result != SCREENSHOT_OK)
+        {
+            heap_caps_free(image);
+            if (result == SCREENSHOT_BUSY)
+            {
+                return image_send_text_error(req, "503 Service Unavailable", "Display is busy");
+            }
+            error = "Failed to capture screenshot";
+            if (result == SCREENSHOT_NO_MEMORY)
+            {
+                continue;
+            }
+            break;
+        }
+        t_snap = esp_timer_get_time();
+        /* DMA receives a single 4:4:4 band. The joiner separately enforces
+         * the capacity of the finished JPEG. Keep both operations unlocked. */
+        const size_t requested = (size_t) frame.width * frame.band_rows * 4U + 4096U;
+        const jpeg_encode_memory_alloc_cfg_t mem = {.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER};
+        size_t scratch_capacity = 0;
+        uint8_t *scratch = jpeg_alloc_encoder_mem(requested, &mem, &scratch_capacity);
+        const bool allocated = scratch && scratch_capacity >= requested;
+        if (allocated)
+        {
+            len = encode_jpeg(&frame, image, capacity, scratch, scratch_capacity);
+        }
+        t_enc = esp_timer_get_time();
+        screenshot_frame_free(&frame);
         heap_caps_free(scratch);
+        if (len)
+        {
+            break;
+        }
         heap_caps_free(image);
-        return image_send_text_error(req, busy ? "503 Service Unavailable" : "500 Internal Server Error",
-                                     busy ? "Display is busy" : "Failed to capture screenshot");
+        error = "Failed to encode screenshot";
+        ESP_LOGW(TAG_HTTP, "Screenshot JPEG %s failed (output=%zu DMA=%zu/%zu)", allocated ? "encoding" : "DMA allocation", capacity,
+                 scratch_capacity, requested);
+        if (allocated)
+        {
+            break;
+        }
     }
-    const int64_t t_snap = esp_timer_get_time();
-    const uint32_t len = encode_jpeg(&frame, image, scratch, scratch_capacity);
-    const int64_t t_enc = esp_timer_get_time();
-    screenshot_frame_free(&frame);
-    heap_caps_free(scratch);
     if (!len)
-    {
-        heap_caps_free(image);
-        ESP_LOGW(TAG_HTTP, "Screenshot JPEG encoding failed");
-        return image_send_text_error(req, "500 Internal Server Error", "Failed to encode screenshot");
-    }
+        return image_send_text_error(req, "500 Internal Server Error", error);
     image_set_common_headers(req);
     httpd_resp_set_type(req, "image/jpeg");
     const esp_err_t err = httpd_resp_send(req, (const char *) image, (ssize_t) len);

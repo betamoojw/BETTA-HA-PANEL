@@ -2,6 +2,7 @@
  * Copyright (c) 2026 andre68723 -- see docs/release-notes.md
  */
 #include "ha/mjpeg_parser.h"
+#include "ha/cover_jpeg.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,8 +24,33 @@ static bool accepts(const char *body)
     CHECK(mjpeg_parser_init(&p, "multipart/x-mixed-replace; boundary=x", buffer, sizeof(buffer)));
     return mjpeg_parser_feed(&p, (const uint8_t *)body, strlen(body), frame, &frames);
 }
+static void test_still_jpeg_headers(void)
+{
+    uint8_t bytes[] = {
+        0xff, 0xd8, 0xff, 0xe2, 0, 6, 0xff, 0xc2, 0xff, 0xda, /* APP2 contains marker-like bytes */
+        0xff, 0xff, 0xc0, 0, 11, 8, 0, 180, 1, 64, 1, 1, 0x11, 0, /* fill + 320 x 180 SOF0 */
+    };
+    uint8_t marker, components;
+    uint16_t width, height;
+    CHECK(cover_jpeg_find_sof(bytes, sizeof(bytes), &marker, &width, &height, &components));
+    CHECK(marker == 0xc0 && width == 320 && height == 180 && components == 1);
+    CHECK(!cover_jpeg_software_only(bytes, sizeof(bytes)));
+    bytes[12] = 0xc1;
+    CHECK(cover_jpeg_software_only(bytes, sizeof(bytes)));
+    bytes[12] = 0xc2;
+    CHECK(cover_jpeg_software_only(bytes, sizeof(bytes)));
+    for (size_t n = 0; n < sizeof(bytes); ++n)
+        CHECK(!cover_jpeg_software_only(bytes, n));
+    bytes[3] = 0xda; /* A frame-like sequence after the first scan is not a header. */
+    CHECK(!cover_jpeg_software_only(bytes, sizeof(bytes)));
+    bytes[3] = 0xe2;
+    bytes[5] = 1; /* Impossible segment length. */
+    CHECK(!cover_jpeg_software_only(bytes, sizeof(bytes)));
+}
+
 int main(void)
 {
+    test_still_jpeg_headers();
     static const char body[] = "--x\r\nContent-Type: image/jpeg\r\nContent-Length: 8\r\n\r\n"
         "\xff\xd8" "ABCD" "\xff\xd9" "\r\n--x\r\ncontent-length: 8\r\ncontent-type: image/jpeg\r\n\r\n"
         "\xff\xd8" "ABCD" "\xff\xd9" "\r\n--x--\r\n";

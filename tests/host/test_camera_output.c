@@ -2,6 +2,7 @@
 #include "camera/camera_output.h"
 #include "camera/camera_store.h"
 #include "driver/jpeg_encode.h"
+#include "esp_heap_caps.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,9 @@ static unsigned encoded_width, encoded_height;
 static uint16_t encoded_first_pixel;
 static bool rotate_in_encode;
 static bool deliver, disable_in_encode, change_in_encode, fail_encode, fail_alloc;
+static size_t largest = SIZE_MAX, output_limit = SIZE_MAX, last_capacity;
+static unsigned output_attempts, shrinks;
+static bool fail_shrink, oversized;
 static camera_config_t config;
 static uint16_t pixels[32 * 16];
 int display_geometry_rotation(void) { return rotation; }
@@ -59,6 +63,24 @@ void *heap_caps_malloc(size_t n, unsigned caps)
     (void) caps;
     return fail_alloc ? NULL : malloc(n);
 }
+size_t heap_caps_get_largest_free_block(unsigned caps)
+{
+    CHECK(caps == MALLOC_CAP_SPIRAM);
+    return largest;
+}
+void *heap_caps_realloc(void *buffer, size_t n, unsigned caps)
+{
+    CHECK(buffer && n == 8 && caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    shrinks++;
+    if (fail_shrink)
+        return NULL;
+    /* Force relocation to check that the cache adopts the returned pointer. */
+    void *copy = malloc(n);
+    CHECK(copy);
+    memcpy(copy, buffer, n);
+    free(buffer);
+    return copy;
+}
 void vTaskDelay(TickType_t ms)
 {
     clock_ms += ms;
@@ -67,7 +89,12 @@ void vTaskDelay(TickType_t ms)
 }
 void *jpeg_alloc_encoder_mem(size_t n, const jpeg_encode_memory_alloc_cfg_t *c, size_t *size)
 {
-    (void) c;
+    if (c->buffer_direction == JPEG_ENC_ALLOC_OUTPUT_BUFFER) {
+        output_attempts++;
+        if (n > output_limit)
+            return NULL;
+        last_capacity = n;
+    }
     *size = n;
     return fail_alloc ? NULL : malloc(n);
 }
@@ -93,7 +120,7 @@ esp_err_t jpeg_encoder_process(jpeg_encoder_handle_t h,
                                uint32_t *size)
 {
     (void) h;
-    CHECK(input_len == c->width * c->height * 2 && cap >= 8 && c->image_quality == 55);
+    CHECK(input_len == c->width * c->height * 2 && cap >= 8 && cap == last_capacity && c->image_quality == 55);
     encodes++;
     encoded_width = c->width;
     encoded_height = c->height;
@@ -108,7 +135,7 @@ esp_err_t jpeg_encoder_process(jpeg_encoder_handle_t h,
            "ABCD"
            "\xff\xd9",
            8);
-    *size = 8;
+    *size = oversized ? (uint32_t) cap + 1 : 8;
     return fail_encode ? ESP_FAIL : ESP_OK;
 }
 static esp_err_t snapshot(void)
@@ -117,13 +144,49 @@ static esp_err_t snapshot(void)
     size_t n = 0;
     esp_err_t err = camera_output_snapshot(&data, &n);
     if (err == ESP_OK)
-        CHECK(data && n == 8);
+        CHECK(data && n == 8 && !memcmp(data, "\xff\xd8" "ABCD" "\xff\xd9", 8));
     else
         CHECK(data == NULL && n == 0);
     free(data);
     CHECK(engines == 0);
     return err;
 }
+static void test_native_memory_pressure(void)
+{
+    static uint16_t frame[800 * 640];
+    const size_t full = sizeof(frame) + 65536, small = sizeof(frame) / 4 + 65536;
+    unsigned seq = camera_output_sequence();
+    shrinks = output_attempts = 0;
+    camera_output_publish((const uint8_t *) frame, 800, 640);
+    CHECK(output_attempts == 1 && last_capacity == full && shrinks == 1);
+    CHECK(camera_output_sequence() == ++seq && snapshot() == ESP_OK);
+
+    /* Avoid an impossible full allocation and keep the JPEG if shrinking fails. */
+    largest = output_limit = small;
+    fail_shrink = true;
+    camera_output_publish((const uint8_t *) frame, 800, 640);
+    CHECK(output_attempts == 2 && last_capacity == small && shrinks == 2);
+    CHECK(encoded_width == 800 && encoded_height == 640);
+    CHECK(camera_output_sequence() == ++seq && snapshot() == ESP_OK);
+    fail_shrink = false;
+
+    /* Another task may take the large block between the check and allocation. */
+    largest = SIZE_MAX;
+    camera_output_publish((const uint8_t *) frame, 800, 640);
+    CHECK(output_attempts == 4 && last_capacity == small && shrinks == 3);
+    CHECK(camera_output_sequence() == ++seq && snapshot() == ESP_OK);
+
+    /* Never replace a good cache with truncated output or an allocation failure. */
+    oversized = true;
+    camera_output_publish((const uint8_t *) frame, 800, 640);
+    oversized = false;
+    output_limit = 0;
+    camera_output_publish((const uint8_t *) frame, 800, 640);
+    CHECK(output_attempts == 8 && shrinks == 3 && camera_output_sequence() == seq);
+    CHECK(snapshot() == ESP_OK);
+    output_limit = SIZE_MAX;
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < sizeof(pixels) / sizeof(pixels[0]); i++)
@@ -178,6 +241,7 @@ int main(void)
     CHECK(snapshot() == ESP_ERR_TIMEOUT);
     fail_alloc = false;
     CHECK(snapshot() == ESP_OK);
+    test_native_memory_pressure();
     config.resolution = 1;
     generation++;
     CHECK(snapshot() == ESP_OK);

@@ -7,6 +7,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #define LV_USE_SNAPSHOT 1
+#ifndef LV_USE_LZ4_INTERNAL
+#define LV_USE_LZ4_INTERNAL 1
+#endif
 typedef enum { LV_COLOR_FORMAT_RGB888 = 1, LV_COLOR_FORMAT_ARGB8888 = 2 } lv_color_format_t;
 typedef enum { LV_RESULT_OK, LV_RESULT_INVALID } lv_result_t;
 typedef struct { uint32_t w, h, stride; lv_color_format_t cf; } lv_image_header_t;

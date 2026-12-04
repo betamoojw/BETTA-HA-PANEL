@@ -11,6 +11,7 @@ typedef int esp_err_t;
 #define ESP_OK 0
 #define ESP_FAIL 1
 #define ESP_ERR_TIMEOUT 2
+#define ESP_ERR_INVALID_RESPONSE 0x108
 #define ESP_ERR_INVALID_STATE 3
 #define ESP_ERR_NOT_FINISHED 4
 #define ESP_LOGW(...) ((void)0)
@@ -102,6 +103,9 @@ int main(void) {
     scan_error=ESP_ERR_TIMEOUT;
     assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_ERR_NOT_FINISHED);
     assert(count == 0 && scans == 1 && data_reads == 0);
+    scan_error=ESP_ERR_INVALID_RESPONSE;count=9;
+    assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_ERR_NOT_FINISHED);
+    assert(count == 0 && scans == 2 && data_reads == 0);
     scan_error=ESP_OK;data_error=ESP_FAIL;count=9;
     assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_ERR_NOT_FINISHED && count == 0);
     data_error=ESP_OK;

@@ -9,6 +9,12 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- [Screenshots](development/screenshot-resources.md) can use lossless band
+  compression when a large PNG or JPEG capture would exhaust PSRAM.
+  On allocation failure, JPEG can retry once with smaller packed bands
+  while keeping the full resolution and visible overlays.
+  P4 camera stills with SOF1 or SOF2 go directly to the software decoder.
+  Panel10 camera output releases unused JPEG cache space when possible.
 - [AI Assistant](xiaozhi-ai.md) settings on Panel10 and Panel86 show the
   extended Chinese font status and available storage. Releases include
   the original `noto_cjk_reply.ttf.gz` in `chinese-font.zip`.

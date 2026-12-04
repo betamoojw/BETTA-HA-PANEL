@@ -11,6 +11,9 @@ static int64_t test_time(void) { return (int64_t)test_ms * 1000; }
 #include "ui/periodic_refresh.h"
 #include "ui/theme/ui_style_registry.h"
 void sim_screenshot_regression(lv_obj_t *overlay, const char *capture_path);
+#ifdef SIM_JPEG_RETRY
+void sim_jpeg_retry(lv_obj_t *overlay);
+#endif
 
 static runtime_settings_t saved;
 static int brightness = 60, wakes;
@@ -343,6 +346,9 @@ int main(int argc, char **argv)
         ui_analog_clock_update(s_clock_dial, &sample, saved.display_clock.show_seconds);
         if (s_flip_clock) ui_flip_clock_update(s_flip_clock, &sample, false);
         if (!strcmp(argv[3], "--bmp-regression")) sim_screenshot_regression(s_overlay, argc > 7 ? argv[7] : NULL);
+#ifdef SIM_JPEG_RETRY
+        else if (!strcmp(argv[3], "--jpeg-retry")) sim_jpeg_retry(s_overlay);
+#endif
         else snapshot(argv[3], width, height);
     }
     printf("Clock protection %dx%d: digital/analog/flip sizing, formats, fixed centre, themes, movement, timing, wake and cleanup passed\n", width, height);

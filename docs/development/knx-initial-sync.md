@@ -172,10 +172,15 @@ also allocates temporary JSON nodes. Peak heap and stack usage were not measured
 
 ## Isolated hardware follow-up
 
+The [COM27 Ethernet trial](panel86-knx-initial-sync-validation.md) measured
+the shipped selection on a P4 v1.3 with a simulated responder. For a full
+timing check, collect panel-side packet timestamps and synchronized video.
+
 1. Use a spare panel and an isolated test network with a simulated KNX
    responder. Keep operational networks and actuators disconnected. Back up
    the registry, settings and layout. Start a packet trace before enabling.
-2. Replay the shipped file with the responder silent. Check the 61 destinations,
+2. Use a copy of the shipped file on a private group and port with the responder silent.
+   Include `"entity_id": ""` on hand-built KNX sensors. Check the 61 destinations,
    minimum 500 ms spacing and zero retries on cold start and reconnect.
    Then use two readable aliases on one address, a silent selected address and an
    unselected address. Bind the first group as independent slider feedback.
@@ -188,5 +193,6 @@ also allocates temporary JSON nodes. Peak heap and stack usage were not measured
 5. Drop the link mid-pass, reconnect, then replace the registry during a
    retry wait. Verify fresh feedback, new destinations and no resumed old
    work. Repeat from cold start and record task stack and heap headroom.
-6. Disable KNX and restore the saved test configuration. No real bus,
-   actuator, cold boot or physical LCD latency was tested in the offline run.
+6. Disable KNX, restore the original layout and registry, then restore the
+   previous switch state. COM27 used a simulated responder. Real actuators,
+   mid-pass cancellation and feedback aliases still need hardware coverage.

@@ -216,15 +216,6 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -Itests/host/display_present_stubs -Imain
   tests/host/test_display_present.c main/drivers/display_present.c \
   -o "$out/test_display_present"
 "$out/test_display_present"
-cc -std=gnu11 -Wall -Wextra -Werror -g -Itests/host/display_present_stubs -Imain -DBETTA_PANEL10_CAMERA_DIAG=1 \
-  tests/host/test_display_present.c main/drivers/display_present.c \
-  -o "$out/test_display_present_diag"
-"$out/test_display_present_diag"
-cc -std=gnu11 -Wall -Wextra -Werror -g -Imain -Itests/host/storage_stubs -Itests/host/stubs -Itests/host/display_present_stubs \
-  -DCONFIG_APP_PANEL_VARIANT_10INCH_1280=1 -DBETTA_PANEL10_CAMERA_DIAG=1 \
-  tests/host/test_panel10_brightness_diag.c main/drivers/display_policy.c main/settings/brightness_model.c \
-  -o "$out/test_panel10_brightness_diag"
-"$out/test_panel10_brightness_diag"
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main \
   tests/host/test_display_timing.c -o "$out/test_display_timing"
 "$out/test_display_timing"

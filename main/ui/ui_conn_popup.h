@@ -10,10 +10,6 @@
 #pragma once
 
 #include <stdbool.h>
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-#  include "lvgl.h"
-bool ui_conn_popup_is_network(const lv_obj_t *overlay);
-#endif
 
 /** @brief Sample requested network diagnostics from the runtime task outside the display lock. */
 void ui_conn_popup_process_network(void);

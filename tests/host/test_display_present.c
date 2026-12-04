@@ -55,80 +55,8 @@ static display_present_t *create(void)
     memset(fb[1],0,sizeof(fb[1]));
     return display_present_create((void *)1,7,5);
 }
-
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-#include "drivers/panel10_camera_diag.h"
-
-static struct {
-    const char *event;
-    int32_t a, b;
-} trace[32];
-static size_t marks;
-static bool tracing;
-
-bool panel10_diag_active(void)
-{
-    return tracing;
-}
-
-void panel10_diag_mark(const char *event, int32_t a, int32_t b)
-{
-    assert(marks < sizeof(trace) / sizeof(trace[0]));
-    trace[marks].event = event;
-    trace[marks].a = a;
-    trace[marks++].b = b;
-}
-
-static void test_diag(void)
-{
-    display_present_t *ctx = create();
-    race = false;
-    marks = 0;
-    tracing = true;
-    const int64_t times[] = {0, 14586, 44586, 45586, 60172};
-    for (unsigned i = 0; i < sizeof(times) / sizeof(times[0]); ++i) {
-        now = times[i];
-        callback((void *)1, NULL, callback_ctx);
-    }
-    assert(!marks); /* Never submit a diagnostic record from the ISR. */
-    uint16_t pixel = 7;
-    const display_rect_t area = {0, 0, 1, 1};
-    uint16_t wash[35];
-    for (unsigned i = 0; i < 35; ++i) wash[i] = i % 2 ? 0x07ff : 0xffff; /* Cyan / white. */
-    assert(display_present_write(ctx, (display_rect_t){0, 0, 7, 5}, wash, true) == ESP_OK);
-    assert(marks == 3);
-    assert(!strcmp(trace[0].event, "dpi_submit") && trace[0].a == 5 && trace[0].b == 64);
-    assert(!strcmp(trace[1].event, "dpi_interval") && trace[1].a == 44586 && trace[1].b == 30000);
-    assert(!strcmp(trace[2].event, "dpi_sample") && trace[2].a == 14586 && trace[2].b == 2);
-    callback((void *)1, NULL, callback_ctx); /* Unread zero-length interval. */
-    tracing = false;
-    callback((void *)1, NULL, callback_ctx);
-    active = submitted;
-    assert(display_present_write(ctx, area, &pixel, true) == ESP_OK);
-    assert(marks == 3);
-    tracing = true;
-    now += 3000000;
-    callback((void *)1, NULL, callback_ctx);
-    now += 14586;
-    callback((void *)1, NULL, callback_ctx);
-    active = submitted;
-    assert(display_present_write(ctx, area, &pixel, true) == ESP_OK);
-    /* This sub-grid framebuffer maps two cell centers to dark pixel (0,0). */
-    assert(!strcmp(trace[3].event, "dpi_submit") && trace[3].b == 62);
-    assert(marks == 5 && !strcmp(trace[4].event, "dpi_sample") && trace[4].a == 14586 && !trace[4].b);
-    stalled = true;
-    assert(display_present_write(ctx, area, &pixel, true) == ESP_ERR_TIMEOUT);
-    assert(marks == 6 && !strcmp(trace[5].event, "dpi_timeout") && trace[5].a == 9 && trace[5].b == 9);
-    free(ctx);
-    marks = 0;
-}
-#endif
-
 int main(void)
 {
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-    test_diag();
-#endif
     assert(!display_present_create(NULL,7,5));
     fail_buffers=true;
     assert(!display_present_create((void *)1,7,5));
@@ -167,14 +95,7 @@ int main(void)
     }
     display_present_t *ctx=create(); fail_draw=true; uint16_t pixel=7;
     assert(display_present_write(ctx,(display_rect_t){0,0,1,1},&pixel,true)==ESP_FAIL);
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-    assert(marks && !strcmp(trace[marks - 1].event, "dpi_error") && trace[marks - 1].b == ESP_FAIL);
-#endif
     assert(display_present_write(ctx,(display_rect_t){0,0,1,1},&pixel,true)==ESP_ERR_INVALID_STATE);
     free(ctx);
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-    puts("Panel10 display diagnostics: PASS (bright grid, callback intervals, timeout and submit error)");
-#else
     puts("display presentation: PASS (nonblocking submit, partial repair, delayed reuse, idle completion, submit race, stale signal, timeout and failed-submit quarantine)");
-#endif
 }

@@ -5,9 +5,6 @@
  * @brief Publish the latest decoded camera frame without retaining UI objects on the worker.
  */
 #include "ha/ha_camera_stream.h"
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-#  include "drivers/panel10_camera_diag.h"
-#endif
 #include "camera/camera_source_fetch.h"
 #include "camera/camera_config.h"
 #include "ha/ha_client.h"
@@ -106,15 +103,7 @@ static bool frame_ready(void *user, const uint8_t *jpeg, size_t length)
     s->last_decode_ms = now_ms();
     ha_cover_result_t frame = {0};
     if (!ha_cover_fetcher_decode_jpeg(jpeg, length, s->width, s->height, &frame))
-    {
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-        if (!strcmp(s->path, "betta-camera:local"))
-        {
-            panel10_diag_mark("decode_fail", length, 0);
-        }
-#endif
         return false;
-    }
     xSemaphoreTake(s->lock, portMAX_DELAY);
     if (!s->cancelled)
     {
@@ -142,12 +131,6 @@ static void stream_task(void *user)
             uint8_t *picture = NULL;
             size_t length = 0;
             esp_err_t err = camera_source_fetch(s->path + 13, &picture, &length);
-#if defined(BETTA_PANEL10_CAMERA_DIAG)
-            if (!strcmp(s->path, "betta-camera:local"))
-            {
-                panel10_diag_mark("fetch", length, err);
-            }
-#endif
             if (!cancelled(s) && err == ESP_OK && frame_ready(s, picture, length))
                 failures = 0;
             else if (!cancelled(s))

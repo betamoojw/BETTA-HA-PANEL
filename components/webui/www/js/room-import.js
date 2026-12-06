@@ -288,6 +288,7 @@ function roomImportLayout() {
 // options.targetPageId: fill this (empty, regular) page instead of adding a new one -- the empty-page
 // hint on the canvas passes it.
 async function openRoomImportPicker(options = {}) {
+  if (!haEnabled()) return setStatus(t("settings.ha.disabled"), true);
   if (!el.roomImportOverlay) return;
   el.roomImportOverlay.classList.remove("hidden");
   roomImport = { rooms: [], roomName: "", area: null, roles: [], targetPageId: options.targetPageId || null };
@@ -319,7 +320,9 @@ async function openRoomImportPicker(options = {}) {
 
 // The areas from the Home Assistant registry alone, without reading any entity.
 async function fetchRoomAreas() {
+  const revision = haAccess.revision;
   for (let poll = 0; poll < 30; poll++) {
+    if (revision !== haAccess.revision) throw new Error(t("common.request_failed"));
     const data = await apiGet("/api/ha/light_entities?domain=room&areas_only=1" + (poll === 0 ? "&refresh=1" : ""));
     if (data.status === "ready") {
       const seen = new Set();

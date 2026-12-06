@@ -5,6 +5,8 @@
 /** @file
  * @brief Dispatch configured widget creation, state delivery, unavailable handling, and visibility changes.
  */
+#include "ha/ha_client.h"
+#include "layout/knx_binding.h"
 #include "ui/text_font.h"
 #include "ui/theme/ui_style.h"
 #include "ui/ui_widget_factory.h"
@@ -49,6 +51,7 @@ void w_heating_tile_mark_unavailable(ui_widget_instance_t *instance);
 esp_err_t w_weather_tile_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance);
 void w_weather_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t *state);
 void w_weather_tile_mark_unavailable(ui_widget_instance_t *instance);
+void w_weather_tile_reset_session(ui_widget_instance_t *instance);
 
 esp_err_t w_solar_forecast_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance);
 void w_solar_forecast_apply_state(ui_widget_instance_t *instance, const ha_state_t *state);
@@ -518,6 +521,10 @@ esp_err_t ui_widget_factory_create(const ui_widget_def_t *def, lv_obj_t *parent,
 
 void ui_widget_factory_apply_state(ui_widget_instance_t *instance, const ha_state_t *state)
 {
+    if (instance && !knx_binding_id(instance->entity_id) && !ha_client_active())
+    {
+        return; /* Never append a stale sample while a switch is taking effect. */
+    }
     const bool tile = instance != NULL && instance->obj != NULL;
     if (tile)
     {
@@ -697,6 +704,21 @@ void ui_widget_factory_mark_unavailable(ui_widget_instance_t *instance)
     {
         ui_fonts_tile_end();
     }
+}
+
+bool ui_widget_factory_invalidate_ha(ui_widget_instance_t *instance)
+{
+    if (!instance || knx_binding_id(instance->entity_id) || !strcmp(instance->type, "empty_tile"))
+    {
+        return false;
+    }
+    /* Camera tiles with an explicit source enforce their own source policy. */
+    if (!strcmp(instance->type, "weather_tile"))
+    {
+        w_weather_tile_reset_session(instance);
+    }
+    ui_widget_factory_mark_unavailable(instance);
+    return true;
 }
 
 bool ui_widget_factory_needs_refresh_on_show(const char *type)

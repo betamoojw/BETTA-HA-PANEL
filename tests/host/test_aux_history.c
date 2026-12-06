@@ -18,6 +18,9 @@ static unsigned task_attempts, queues, opens, closes, cleanups, reads;
 static int http_status = 200;
 static int64_t body_size;
 static bool slow;
+static uint32_t epoch;
+uint32_t ha_client_epoch(void) { return epoch; }
+bool ha_client_active(void) { return epoch != 0; }
 
 const char *esp_err_to_name(esp_err_t err) { (void)err; return "test"; }
 int64_t esp_timer_get_time(void) { return clock_us; }
@@ -83,7 +86,7 @@ ha_quote_history_outcome_t ha_quote_easy_history_parse(const char *s, size_t n, 
     (void)s; (void)n; (void)symbol; (void)out; return HA_QUOTE_HISTORY_EMPTY;
 }
 static esp_err_t fetch_test(void) {
-    easy_request_t req = {.symbol = "TEST"};
+    easy_request_t req = {.symbol = "TEST", .ha_epoch = 1};
     static ha_easy_stock_history_t history;
     return fetch(&req, &history);
 }
@@ -91,7 +94,7 @@ static void callback(uint32_t generation, ha_easy_stock_history_t *history) { (v
 static esp_err_t request_test(void) { return ha_easy_stock_request("TEST", 1, callback); }
 #else
 static esp_err_t fetch_test(void) {
-    history_request_t req = {.entity_id = "sensor.test", .numeric = true};
+    history_request_t req = {.entity_id = "sensor.test", .numeric = true, .ha_epoch = 1};
     static ha_history_snapshot_t snapshot;
     return fetch_once(&req, 24, &snapshot);
 }
@@ -116,6 +119,10 @@ int main(void) {
     const time_t early = mktime(&local);
     assert(early - history_window_start(early, 6, true) == 3600);
 #endif
+    assert(request_test() == ESP_ERR_INVALID_STATE && queues == 0);
+    epoch = 3;
+    assert(fetch_test() == ESP_ERR_INVALID_STATE && opens == 0);
+    epoch = 1;
     gate_busy = true;
     assert(fetch_test() == ESP_ERR_TIMEOUT && clock_us >= 20000000 && clock_us < 20200000 && opens == 0);
     gate_busy = false; clock_us = 0; slow = true;

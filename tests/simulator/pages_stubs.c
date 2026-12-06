@@ -13,6 +13,7 @@
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
 #include "settings/runtime_settings.h"
+#include "ha/ha_client.h"
 
 const esp_app_desc_t *esp_app_get_description(void)
 {
@@ -127,6 +128,8 @@ esp_err_t runtime_settings_load(runtime_settings_t *out)
     memset(out, 0, sizeof(*out));
     /* Public demo hosts for the connectivity popups. */
     snprintf(out->ha_ws_url, sizeof(out->ha_ws_url), "ws://homeassistant.local:8123/api/websocket");
+    out->ha_enabled = ha_client_enabled();
+    if (ha_client_active()) strcpy(out->ha_access_token, "fixture");
     out->mqtt_enabled = g_sim_mqtt;
     if (g_sim_mqtt) {
         snprintf(out->mqtt_broker_host, sizeof(out->mqtt_broker_host), "mqtt.local");

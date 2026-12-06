@@ -42,6 +42,24 @@ class LocalCapacityHandlerTest(unittest.TestCase):
         handler.rfile = io.BytesIO(raw)
         return handler.do_GET() if method == 'GET' else handler.mutation()
 
+    def test_ha_choice_persists_and_hides_synthetic_readings_without_saving_tokens(self):
+        with tempfile.TemporaryDirectory() as directory:
+            handler = self.handler('panel10', directory)
+            get = lambda path: self.request(handler, path)[1]
+            put = lambda body: self.request(handler, '/api/settings', 'PUT', body)
+            self.assertTrue(get('/api/settings')['ha']['enabled'])
+            self.assertEqual(put({'ha': {'enabled': 'false'}})[0], 400)
+            ack = put({'ha': {'enabled': False, 'access_token': 'synthetic-secret'}})[1]
+            self.assertFalse(ack['ha_enabled'])
+            self.assertNotIn('synthetic-secret', (Path(directory) / 'panel10.json').read_text(encoding='utf-8'))
+            handler = self.handler('panel10', directory)
+            self.assertFalse(get('/api/settings?time_only=1')['ha_enabled'])
+            self.assertEqual(get('/api/state')['items'], [])
+            self.assertEqual(get('/api/ha/light_entities?status_only=1')['status'], 'disabled')
+            self.assertTrue(put({'ha': {'enabled': True}})[1]['ha_enabled'])
+            self.assertEqual(get('/api/state')['ha_epoch'], ack['ha_epoch'] + 1)
+            self.assertTrue(get('/api/state')['items'])
+
     def test_capacity_metadata_and_atomic_total_limit_on_all_variants(self):
         with tempfile.TemporaryDirectory() as directory:
             for variant, page_limit, widget_limit in [('panel4', 8, 224), ('panel10', 12, 224),

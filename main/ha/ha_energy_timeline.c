@@ -19,7 +19,7 @@
 
 #include "app_config.h"
 #include "ha/ha_auth_state.h"
-#include "ha/ha_client.h"
+#include "ha/ha_request_epoch.h"
 
 #define ET_TAG              "ha_energy_tl"
 #define ET_TASK_STACK       5120
@@ -39,6 +39,7 @@ typedef struct
     char stat_id[ET_CH_COUNT][APP_MAX_ENTITY_ID_LEN];
     int64_t next_fetch_s; /* monotonic seconds */
     uint32_t failures;
+    uint32_t ha_epoch;
     ha_energy_timeline_snapshot_t *snap; /* PSRAM: about 1.5 KB per widget, kept off the scarce internal RAM */
 } tl_widget_t;
 
@@ -76,7 +77,7 @@ static void reply_cb(bool success, cJSON *result, void *user)
 }
 
 /* Builds and sends one statistics request; the client takes the command whether or not it is sent. */
-static esp_err_t send_channel_request(const char *stat_id, const char *start_iso, const char *end_iso, uint32_t generation)
+static esp_err_t send_channel_request(const char *stat_id, const char *start_iso, const char *end_iso, uint32_t generation, uint32_t epoch)
 {
     cJSON *cmd = cJSON_CreateObject();
     if (cmd == NULL)
@@ -98,10 +99,10 @@ static esp_err_t send_channel_request(const char *stat_id, const char *start_iso
     cJSON_AddItemToArray(ids, cJSON_CreateString(stat_id));
     cJSON_AddItemToArray(types, cJSON_CreateString("change"));
     cJSON_AddStringToObject(units, "energy", "kWh");
-    return ha_client_send_command_with_response(cmd, reply_cb, (void *) (uintptr_t) generation);
+    return ha_client_send_command_for_epoch(cmd, reply_cb, (void *) (uintptr_t) generation, epoch);
 }
 
-static esp_err_t request_channel(et_channel_t channel, const char *stat_id, int64_t start_epoch, int64_t end_epoch)
+static esp_err_t request_channel(et_channel_t channel, const char *stat_id, int64_t start_epoch, int64_t end_epoch, uint32_t epoch)
 {
     char start_iso[32], end_iso[32];
     struct tm start_tm, end_tm;
@@ -126,7 +127,11 @@ static esp_err_t request_channel(et_channel_t channel, const char *stat_id, int6
         s_reply_parts = 0;
         xSemaphoreTake(s_reply, 0);
         const uint32_t generation = ++s_generation;
-        err = send_channel_request(stat_id, start_iso, end_iso, generation);
+        if (!ha_request_current(epoch))
+        {
+            return ESP_ERR_INVALID_STATE;
+        }
+        err = send_channel_request(stat_id, start_iso, end_iso, generation, epoch);
         if (err != ESP_ERR_INVALID_STATE || mono_s() >= give_up_s || !ha_client_is_connected())
         {
             if (err != ESP_OK)
@@ -156,7 +161,7 @@ static void publish(size_t slot, ha_energy_timeline_state_t state, int64_t now_e
     xSemaphoreGive(s_mutex);
 }
 
-static void fetch_widget(size_t slot)
+static void fetch_widget(size_t slot, uint32_t epoch)
 {
     char ids[ET_CH_COUNT][APP_MAX_ENTITY_ID_LEN];
     xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -182,7 +187,11 @@ static void fetch_widget(size_t slot)
         {
             continue;
         }
-        esp_err_t err = request_channel((et_channel_t) c, ids[c], s_work->window_start, now);
+        if (!ha_request_current(epoch))
+        {
+            return;
+        }
+        esp_err_t err = request_channel((et_channel_t) c, ids[c], s_work->window_start, now, epoch);
         if (err != ESP_OK)
         {
             xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -200,6 +209,10 @@ static void fetch_widget(size_t slot)
         {
             import_parts = s_reply_parts;
         }
+    }
+    if (!ha_request_current(epoch))
+    {
+        return;
     }
     publish(slot, import_parts > 0 ? HA_ET_READY : HA_ET_NO_STATISTICS, now);
     ESP_LOGI(ET_TAG, "%s: %u grid import parts", s_slots[slot].widget_id, (unsigned) import_parts);
@@ -229,11 +242,20 @@ static void timeline_task(void *arg)
         for (size_t i = 0; i < HA_ET_MAX_WIDGETS; i++)
         {
             xSemaphoreTake(s_mutex, portMAX_DELAY);
+            uint32_t epoch = ha_client_epoch();
+            if (s_slots[i].used && s_slots[i].ha_epoch != epoch)
+            {
+                s_slots[i].ha_epoch = epoch;
+                s_slots[i].next_fetch_s = 0;
+                s_slots[i].failures = 0;
+                s_slots[i].snap->state = HA_ET_LOADING;
+                s_slots[i].snap->version++;
+            }
             bool due = s_slots[i].used && mono_s() >= s_slots[i].next_fetch_s;
             xSemaphoreGive(s_mutex);
             if (due)
             {
-                fetch_widget(i);
+                fetch_widget(i, epoch);
             }
         }
     }
@@ -356,6 +378,10 @@ bool ha_energy_timeline_get(const char *widget_id, ha_energy_timeline_snapshot_t
     {
         if (s_slots[i].used && strcmp(s_slots[i].widget_id, widget_id) == 0)
         {
+            if (!ha_request_current(s_slots[i].ha_epoch))
+            {
+                break;
+            }
             *out = *s_slots[i].snap;
             found = true;
             break;

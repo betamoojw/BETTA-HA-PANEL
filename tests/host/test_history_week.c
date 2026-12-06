@@ -222,6 +222,8 @@ static struct {
 static pthread_mutex_t g_ws_m = PTHREAD_MUTEX_INITIALIZER;
 
 bool ha_client_is_connected(void) { return true; }
+bool ha_client_active(void) { return true; }
+uint32_t ha_client_epoch(void) { return 1; }
 void ha_client_cancel_pending_responses_for_user(void *user) { (void)user; pthread_mutex_lock(&g_ws_m); g_ws.cancels++; pthread_mutex_unlock(&g_ws_m); }
 
 typedef struct { ha_client_response_cb_t cb; void *user; cJSON *reply; bool success; int delay_ms; } reply_job_t;
@@ -256,8 +258,9 @@ static time_t parse_iso(const char *iso)
     return timegm(&tm);
 }
 
-esp_err_t ha_client_send_command_with_response(cJSON *cmd, ha_client_response_cb_t cb, void *user)
+esp_err_t ha_client_send_command_for_epoch(cJSON *cmd, ha_client_response_cb_t cb, void *user, uint32_t epoch)
 {
+    if (epoch != ha_client_epoch()) { cJSON_Delete(cmd); return ESP_ERR_INVALID_STATE; }
     const char *type = cJSON_GetObjectItemCaseSensitive(cmd, "type")->valuestring;
     const bool meta = strcmp(type, "recorder/get_statistics_metadata") == 0;
     const cJSON *ids = cJSON_GetObjectItemCaseSensitive(cmd, "statistic_ids");

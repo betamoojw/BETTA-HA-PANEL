@@ -29,7 +29,7 @@
 
 #include "app_config.h"
 #include "ha/ha_auth_state.h"
-#include "ha/ha_client.h"
+#include "ha/ha_request_epoch.h"
 #include "util/transfer_deadline.h"
 
 #define HISTORY_MAX_RESPONSE     (512U * 1024U)
@@ -46,6 +46,7 @@ typedef struct
     bool numeric;
     bool today;
     uint32_t generation;
+    uint32_t ha_epoch;
     ha_history_cb_t callback;
 } history_request_t;
 
@@ -62,6 +63,7 @@ static ha_history_snapshot_t *s_cache;
 static char s_cache_entity[APP_MAX_ENTITY_ID_LEN];
 static bool s_cache_numeric;
 static int64_t s_cache_at_us;
+static uint32_t s_cache_epoch;
 
 void ha_history_snapshot_free(ha_history_snapshot_t *snapshot)
 {
@@ -77,6 +79,10 @@ static ha_history_snapshot_t *snapshot_new(void)
 static void dispatch_on_lvgl(void *user)
 {
     history_dispatch_t *dispatch = (history_dispatch_t *) user;
+    if (!ha_request_current(dispatch->request.ha_epoch))
+    {
+        dispatch->status = ESP_ERR_INVALID_STATE;
+    }
     dispatch->request.callback(dispatch->request.generation, dispatch->snapshot, dispatch->status);
     free(dispatch);
 }
@@ -102,13 +108,17 @@ static time_t history_window_start(time_t end, int hours, bool today)
 
 static esp_err_t fetch_once(const history_request_t *request, int hours, ha_history_snapshot_t *snapshot)
 {
-    if (ha_auth_state_blocked())
+    if (!ha_request_current(request->ha_epoch) || ha_auth_state_blocked())
+    {
         return ESP_ERR_INVALID_STATE;
+    }
     const int64_t gate_started = esp_timer_get_time() / 1000;
     while (ha_client_heavy_gate_is_busy())
     {
-        if (ha_auth_state_blocked())
+        if (!ha_request_current(request->ha_epoch) || ha_auth_state_blocked())
+        {
             return ESP_ERR_INVALID_STATE;
+        }
         if (esp_timer_get_time() / 1000 - gate_started >= 20000)
             return ESP_ERR_TIMEOUT;
         vTaskDelay(pdMS_TO_TICKS(120));
@@ -166,8 +176,10 @@ static esp_err_t fetch_once(const history_request_t *request, int hours, ha_hist
     transfer_deadline_t deadline;
     transfer_deadline_init(&deadline, started_us / 1000, 15000, 30000);
     ha_client_set_aux_http_pressure(true, 2000);
-    if (esp_http_client_open(cli, 0) != ESP_OK)
+    if (!ha_request_current(request->ha_epoch) || esp_http_client_open(cli, 0) != ESP_OK)
+    {
         goto done;
+    }
     int64_t content_len = esp_http_client_fetch_headers(cli);
     status = esp_http_client_get_status_code(cli);
     if (ha_auth_state_report_http(status, false, true))
@@ -206,7 +218,7 @@ static esp_err_t fetch_once(const history_request_t *request, int hours, ha_hist
         }
         received += (size_t) n;
         transfer_deadline_progress(&deadline, esp_timer_get_time() / 1000);
-        if (received > HISTORY_MAX_RESPONSE || ha_auth_state_blocked())
+        if (received > HISTORY_MAX_RESPONSE || !ha_request_current(request->ha_epoch) || ha_auth_state_blocked())
         {
             result = ESP_ERR_INVALID_SIZE;
             break;
@@ -255,8 +267,8 @@ static void history_task(void *arg)
         esp_err_t status = snapshot == NULL ? ESP_ERR_NO_MEM : ESP_OK;
         if (snapshot != NULL)
         {
-            if (s_cache != NULL && strcmp(req.entity_id, s_cache_entity) == 0 && req.numeric == s_cache_numeric && !req.today &&
-                esp_timer_get_time() - s_cache_at_us < HISTORY_CACHE_US)
+            if (s_cache != NULL && s_cache_epoch == req.ha_epoch && strcmp(req.entity_id, s_cache_entity) == 0 &&
+                req.numeric == s_cache_numeric && !req.today && esp_timer_get_time() - s_cache_at_us < HISTORY_CACHE_US)
             {
                 memcpy(snapshot, s_cache, sizeof(*snapshot));
             }
@@ -273,6 +285,7 @@ static void history_task(void *arg)
                         strlcpy(s_cache_entity, req.entity_id, sizeof(s_cache_entity));
                         s_cache_numeric = req.numeric;
                         s_cache_at_us = esp_timer_get_time();
+                        s_cache_epoch = req.ha_epoch;
                     }
                 }
             }
@@ -302,6 +315,11 @@ static void history_task(void *arg)
 
 static esp_err_t request_history(const char *entity_id, bool numeric, bool today, uint32_t generation, ha_history_cb_t callback)
 {
+    uint32_t epoch = ha_client_epoch();
+    if (!ha_request_current(epoch))
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     if (entity_id == NULL || callback == NULL || strlen(entity_id) >= APP_MAX_ENTITY_ID_LEN)
         return ESP_ERR_INVALID_ARG;
     const char *dot = strchr(entity_id, '.');
@@ -336,6 +354,7 @@ static esp_err_t request_history(const char *entity_id, bool numeric, bool today
         }
     }
     history_request_t request = {.numeric = numeric, .today = today, .generation = generation, .callback = callback};
+    request.ha_epoch = epoch;
     strlcpy(request.entity_id, entity_id, sizeof(request.entity_id));
     return xQueueSend(s_queue, &request, 0) == pdPASS ? ESP_OK : ESP_ERR_TIMEOUT;
 }

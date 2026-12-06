@@ -32,7 +32,9 @@ function queueEntityDiscovery(operation) {
 }
 
 function cancelEntityDiscovery(domain, search, query) {
+  const revision = haAccess.revision;
   return queueEntityDiscovery(async () => {
+    if (!haEnabled() || revision !== haAccess.revision) return;
     // No reply means no known ownership. Let the device deadline clean up;
     // an unconditional DELETE could cancel another window's same-keyword retry.
     if (query && !query.received) return;
@@ -64,6 +66,7 @@ function getEntityDiscovery(params, query, isCurrent) {
 }
 
 function entityDiscoveryStatus(data) {
+  if (data.status === "disabled") return t("settings.ha.disabled");
   const reason = ["internal_memory", "external_memory", "memory"].includes(data.wait_reason) ? "memory" :
     ["busy", "connection", "http_retry", "permission", "response", "replaced"].includes(data.wait_reason) ? data.wait_reason : "request";
   const text = t(`entity_picker.reason_${reason}`);
@@ -790,6 +793,7 @@ function entitySiblingSearch(id) {
 }
 
 function openLightEntityPicker(widgetType = "light_tile", options = {}) {
+  if (!haEnabled()) return setStatus(t("settings.ha.disabled"), true);
   closeAddTileDialog();
   stopLightEntityPicker();
   editor.lightPicker.inspectorTarget = options.inspectorTarget || null;
@@ -855,6 +859,7 @@ let addTileHaCheck = null;
 
 function renderAddTileHaStatus(status) {
   const keys = {
+    disabled: "settings.ha.disabled",
     checking: "add_tile.ha_checking",
     not_configured: "add_tile.ha_not_configured",
     disconnected: "entity_picker.disconnected",
@@ -869,10 +874,19 @@ function renderAddTileHaStatus(status) {
     el.addTileHaStatus.textContent = [keys[status] && t(keys[status]), hint].filter(Boolean).join(" ");
   }
   el.addTileHaActions?.classList.toggle("hidden", !needsRetry);
+  if (el.addTileHaRetry) el.addTileHaRetry.hidden = status === "disabled";
+  if (el.addTileSearch) el.addTileSearch.disabled = status === "disabled";
+  for (const btn of document.querySelectorAll("#addTileTypes .add-tile-type[data-add-target]")) {
+    btn.disabled = status === "disabled" && btn.dataset.addTarget !== "addEmptyTileBtn";
+  }
   if (el.addTileHaSettings) el.addTileHaSettings.hidden = !showSettingsHelp || !userIsAdmin();
 }
 
 function checkAddTileHa() {
+  if (!haEnabled()) {
+    renderAddTileHaStatus("disabled");
+    return Promise.resolve("disabled");
+  }
   if (addTileHaCheck) return addTileHaCheck.promise;
   const check = { controller: new AbortController() };
   addTileHaCheck = check;
@@ -882,7 +896,7 @@ function checkAddTileHa() {
     let status = "unreachable";
     try {
       const data = await apiGet("/api/ha/light_entities?status_only=1", check.controller.signal);
-      if (["ready", "not_configured", "disconnected", "token_rejected", "forbidden"].includes(data?.status)) {
+      if (["disabled", "ready", "not_configured", "disconnected", "token_rejected", "forbidden"].includes(data?.status)) {
         status = data.status;
       }
     } catch (_) {
@@ -921,7 +935,7 @@ function cancelAddTileSearch() {
   addTileActiveQuery = null;
 }
 
-function openAddTileDialog() {
+function openAddTileDialog(autoSelect = true) {
   if (!el.addTileOverlay) return;
   const page = selectedPage();
   if (!page || isFixedPage(page)) {
@@ -930,7 +944,7 @@ function openAddTileDialog() {
   }
   closeAddTileDialog();
   closeLightEntityPicker();
-  showWidgetSource("ha");
+  showWidgetSource(haEnabled() ? "ha" : "local");
   if (el.addTileSearch) el.addTileSearch.value = "";
   if (el.addTileResults) el.addTileResults.textContent = "";
   if (el.addTileSearchStatus) el.addTileSearchStatus.textContent = "";
@@ -941,8 +955,37 @@ function openAddTileDialog() {
   const types = document.getElementById("addTileTypes");
   if (types) sortItemsAlphabetically(types, "add-tile-type", "add-tile-group");
   el.addTileOverlay.classList.remove("hidden");
-  el.addTileSearch?.focus();
   void checkAddTileHa();
+  el.addTileSearch?.focus();
+  if (!haEnabled() && autoSelect && knxField("addTileSource")) {
+    const seq = addTileSearchSeq;
+    void apiGet("/api/knx").then(status => {
+      if (status.enabled && seq === addTileSearchSeq && !haEnabled() && page === selectedPage()) {
+        return startKnxWidgetPicker();
+      }
+    }).catch(() => {}); // Keep the local placeholder and setup link available.
+  }
+}
+
+function resetHaPickers() {
+  // The service retired these searches. An old DELETE must not reach its successor.
+  lightEntityActiveQuery = addTileActiveQuery = null;
+  closeLightEntityPicker();
+  closeRoomImportPicker();
+  for (const state of Object.values(entityAutocomplete)) {
+    window.clearTimeout(state.timerId);
+    ++state.requestSeq;
+  }
+  Object.assign(editor.lightPicker, {items: [], itemsByDomain: {}, loadedByDomain: {}});
+  bambuPrinters = [];
+  ++evccLookupGeneration;
+  evccLoadpoints = [];
+  evccSearched = false;
+  if (el.addTileOverlay && !el.addTileOverlay.classList.contains("hidden")) {
+    // An independent KNX edit in progress must keep its draft and bindings.
+    if (knxPickerTarget) showWidgetSource("knx");
+    else openAddTileDialog();
+  }
 }
 
 function closeAddTileDialog() {
@@ -1060,7 +1103,7 @@ function bindAddTileDialog() {
       closeAddTileDialog();
       setActivePane("settings");
       setActiveSettingsSection("settingsHaSection");
-      el.settingsHaUrl?.focus();
+      (haEnabled() ? el.settingsHaUrl : el.settingsHaEnabled)?.focus();
     };
   }
   if (el.addTileBtn) el.addTileBtn.onclick = () => openAddTileDialog();

@@ -46,6 +46,9 @@ esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s)
 esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *s) { (void)r; assert(!strcmp(s,"application/json")); return ESP_OK; }
 esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *k, const char *v) { (void)r; (void)k; (void)v; return ESP_OK; }
 bool ha_client_is_connected(void) { return connected; }
+static bool enabled = true;
+bool ha_client_active(void) { return enabled; }
+bool ha_client_enabled(void) { return enabled; }
 ha_auth_block_t ha_auth_state_reason(void) { return auth; }
 esp_err_t runtime_settings_load(runtime_settings_t *out)
 {
@@ -118,6 +121,13 @@ static void check_availability(void)
 int main(void)
 {
     check_availability();
+    enabled = false;
+    httpd_req_t off = {.query="status_only=1"};
+    assert(api_light_entities_get_handler(&off) == ESP_OK && strstr(last_payload, "disabled"));
+    off.query = "domain=room&areas_only=1";
+    assert(api_light_entities_get_handler(&off) == ESP_OK && strstr(last_payload, "disabled"));
+    assert(areas == 0 && get_calls == 0);
+    enabled = true;
     httpd_req_t r = {.query="domain=any&search=button&generation=41"};
     assert(api_light_entities_get_handler(&r) == ESP_OK && get_calls == 1 && observed_generation == 41);
     assert(!strcmp(observed_domain, "any") && !strcmp(observed_search,"button") && !observed_refresh);

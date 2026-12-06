@@ -17,17 +17,22 @@ STUBS = {
     "freertos/FreeRTOS.h": "#pragma once\n#define pdTRUE 1\n#define pdPASS 1\n#define portMAX_DELAY 0xffffffff\ntypedef int portMUX_TYPE;\n#define portMUX_INITIALIZER_UNLOCKED 0\n#define portENTER_CRITICAL(p) ((void)(p))\n#define portEXIT_CRITICAL(p) ((void)(p))\n",
     "freertos/queue.h": "#pragma once\n#include <stddef.h>\ntypedef void *QueueHandle_t;\nQueueHandle_t xQueueCreate(unsigned, size_t);\nvoid vQueueDelete(QueueHandle_t);\nint xQueueSend(QueueHandle_t,const void *,unsigned);\nint xQueueReceive(QueueHandle_t,void *,unsigned);\n",
     "freertos/task.h": "int xTaskCreate(void (*)(void *), const char *, unsigned, void *, int, void *);\n",
-    "ha/ha_client.h": "#pragma once\n#include <stdbool.h>\n#include \"cJSON.h\"\n#include \"esp_err.h\"\ntypedef void (*ha_client_response_cb_t)(bool,cJSON *,void *);\nesp_err_t ha_client_send_command_with_response(cJSON *,ha_client_response_cb_t,void *);\n",
+    "ha/ha_client.h": "#pragma once\n#include <stdbool.h>\n#include <stdint.h>\n#include \"cJSON.h\"\n#include \"esp_err.h\"\ntypedef void (*ha_client_response_cb_t)(bool,cJSON *,void *);\nesp_err_t ha_client_send_command_for_epoch(cJSON *,ha_client_response_cb_t,void *,uint32_t);\n",
 }
 HARNESS = r'''
 #include <assert.h>
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdbool.h>
+#include <stdint.h>
+static uint32_t epoch=1;
+bool ha_client_active(void) { return (epoch & 1) != 0; }
+uint32_t ha_client_epoch(void) { return epoch; }
 #include "ha/ha_alarm_panel_client.c"
 int64_t test_now;
 static job_t jobs[16];
 static unsigned queued, sent;
-static bool reject;
+static bool reject, toggle_at_send;
 static jmp_buf end_worker;
 static ha_client_response_cb_t callback;
 static void *callback_user;
@@ -39,8 +44,14 @@ int xQueueSend(QueueHandle_t q,const void *job,unsigned ticks)
 { (void)q; (void)ticks; if(queued==16) return 0; jobs[queued++]=*(const job_t *)job; return pdTRUE; }
 int xQueueReceive(QueueHandle_t q,void *job,unsigned ticks)
 { (void)q; (void)ticks; if(!queued) longjmp(end_worker,1); *(job_t *)job=jobs[0]; memmove(jobs,jobs+1,--queued*sizeof(*jobs)); return pdTRUE; }
-esp_err_t ha_client_send_command_with_response(cJSON *command,ha_client_response_cb_t cb,void *user)
-{ ++sent; callback=cb; callback_user=user; cJSON_Delete(command); return reject ? ESP_ERR_INVALID_STATE : ESP_OK; }
+esp_err_t ha_client_send_command_for_epoch(cJSON *command,ha_client_response_cb_t cb,void *user,uint32_t original)
+{
+    cJSON_Delete(command);
+    if (toggle_at_send) { epoch+=2; toggle_at_send=false; }
+    if (!ha_request_current(original)) return ESP_ERR_INVALID_STATE;
+    ++sent; callback=cb; callback_user=user;
+    return reject ? ESP_ERR_INVALID_STATE : ESP_OK;
+}
 static void drain(void) { if(!setjmp(end_worker)) worker(NULL); }
 static bool poll(uint32_t owner,bool expected,bool history)
 {
@@ -52,6 +63,13 @@ static bool poll(uint32_t owner,bool expected,bool history)
 int main(void)
 {
     uint32_t owner=ha_alarm_panel_open(); assert(owner);
+    assert(ha_alarm_panel_submit(owner,cJSON_CreateObject(),false)==ESP_OK);
+    epoch=2;
+    assert(ha_alarm_panel_submit(owner,cJSON_CreateObject(),false)==ESP_ERR_INVALID_STATE);
+    epoch=3; drain(); assert(sent==0 && poll(owner,false,false));
+    /* Rapid toggle between the mailbox check and admission at the transport. */
+    assert(ha_alarm_panel_submit(owner,cJSON_CreateObject(),false)==ESP_OK);
+    toggle_at_send=true; drain(); assert(epoch==5 && sent==0 && poll(owner,false,false));
     assert(ha_alarm_panel_submit(owner,cJSON_CreateObject(),false)==ESP_OK);
     assert(ha_alarm_panel_submit(owner,cJSON_CreateObject(),false)==ESP_ERR_INVALID_STATE);
     ha_alarm_panel_cancel(owner); drain(); assert(sent==0 && !poll(owner,false,false));

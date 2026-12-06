@@ -3,13 +3,13 @@
  * @brief Queue alarm panel requests and route bounded replies to their current numeric owner.
  */
 #include "ha/ha_alarm_panel_client.h"
-#include "ha/ha_client.h"
 #include "app_config.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "ha/ha_request_epoch.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,7 +19,7 @@
 
 typedef struct
 {
-    uint32_t owner, request;
+    uint32_t owner, request, ha_epoch;
     bool ready, success, history;
     int64_t deadline;
     cJSON *reply;
@@ -85,16 +85,20 @@ static void reply_cb(bool success, cJSON *result, void *user)
     cJSON_Delete(copy);
 }
 
-static bool request_live(uint32_t request)
+static uint32_t request_epoch(uint32_t request)
 {
-    bool live = false;
+    uint32_t epoch = 0;
     int64_t now = esp_timer_get_time();
     portENTER_CRITICAL(&s_lock);
     for (unsigned i = 0; i < MAILBOXES; ++i)
-        if (s_boxes[i].owner && s_boxes[i].request == request && !s_boxes[i].ready && now < s_boxes[i].deadline)
-            live = true;
+        if (s_boxes[i].owner && s_boxes[i].request == request && !s_boxes[i].ready && now < s_boxes[i].deadline &&
+            s_boxes[i].ha_epoch == ha_client_epoch())
+        {
+            epoch = s_boxes[i].ha_epoch;
+            break;
+        }
     portEXIT_CRITICAL(&s_lock);
-    return live;
+    return epoch;
 }
 
 static void worker(void *unused)
@@ -105,12 +109,13 @@ static void worker(void *unused)
     {
         if (xQueueReceive(s_jobs, &job, portMAX_DELAY) != pdTRUE)
             continue;
-        if (!request_live(job.request))
+        const uint32_t epoch = request_epoch(job.request);
+        if (!epoch)
         {
             cJSON_Delete(job.command);
             continue;
         }
-        esp_err_t err = ha_client_send_command_with_response(job.command, reply_cb, (void *) (uintptr_t) job.request);
+        esp_err_t err = ha_client_send_command_for_epoch(job.command, reply_cb, (void *) (uintptr_t) job.request, epoch);
         /* Early rejection has no callback; a synchronous failure callback is harmlessly deduplicated. */
         if (err != ESP_OK)
             reply_cb(false, NULL, (void *) (uintptr_t) job.request);
@@ -187,7 +192,8 @@ void ha_alarm_panel_cancel(uint32_t owner)
 esp_err_t ha_alarm_panel_submit(uint32_t owner, cJSON *command, bool history)
 {
     uint32_t request = 0;
-    if (command && owner && s_jobs)
+    uint32_t epoch = ha_client_epoch();
+    if (command && owner && s_jobs && ha_request_current(epoch))
     {
         int64_t deadline = esp_timer_get_time() + REPLY_TIMEOUT_US;
         portENTER_CRITICAL(&s_lock);
@@ -195,6 +201,7 @@ esp_err_t ha_alarm_panel_submit(uint32_t owner, cJSON *command, bool history)
             if (s_boxes[i].owner == owner && !s_boxes[i].request)
             {
                 request = s_boxes[i].request = next_id();
+                s_boxes[i].ha_epoch = epoch;
                 s_boxes[i].deadline = deadline;
                 s_boxes[i].history = history;
                 break;
@@ -226,7 +233,7 @@ bool ha_alarm_panel_poll(uint32_t owner, bool *success, bool *history, cJSON **r
         mailbox_t *box = &s_boxes[i];
         if (box->owner != owner || !box->request)
             continue;
-        if (!box->ready && now >= box->deadline)
+        if (box->ha_epoch != ha_client_epoch() || (!box->ready && now >= box->deadline))
         {
             box->ready = true;
             box->success = false;

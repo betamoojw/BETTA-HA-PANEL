@@ -66,6 +66,9 @@ void vTaskDelay(TickType_t ms) {
 }
 int64_t esp_timer_get_time(void) { return clock_ms * 1000; }
 bool ha_client_is_connected(void) { return !offline; }
+bool ha_client_active(void) { return true; }
+uint32_t ha_client_epoch(void) { return 1; }
+bool camera_store_uses_ha(const char *id) { (void)id; return false; }
 bool ha_client_heavy_gate_is_busy(void) { return busy; }
 bool ha_client_get_http_context(ha_client_http_ctx_t *ctx)
 {

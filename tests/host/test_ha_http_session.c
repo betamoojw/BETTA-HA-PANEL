@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
 #include "ha/ha_http_session.h"
+#include "ha/ha_client_lifecycle.h"
 #include "ha/ha_discovery_policy.h"
 #include "app_config.h"
 #include "esp_heap_caps.h"
@@ -55,6 +56,63 @@ static void ensure(ha_http_session_t *s)
 {
     CHECK(ha_http_session_ensure(s, "http://ha.invalid", NULL) == ESP_OK);
     CHECK(s->handle == live && !s->idle && !bundle);
+}
+
+static ha_lifecycle_t lifecycle;
+static ha_http_session_t session;
+static int starts, stops;
+static bool disable_during_prepare;
+
+static void prepare(void)
+{
+    CHECK(!ha_lifecycle_current(&lifecycle, atomic_load(&lifecycle.requested)));
+    CHECK(!live);
+    ++starts;
+    if (disable_during_prepare) ha_lifecycle_set(&lifecycle, false);
+}
+
+static void suspend_session(void)
+{
+    CHECK(!ha_lifecycle_current(&lifecycle, atomic_load(&lifecycle.active)));
+    ha_http_session_reset(&session, "suspend");
+    ++stops;
+}
+
+static void test_toggle(void)
+{
+    CHECK(!ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    CHECK(!ha_lifecycle_current(&lifecycle, 0));
+    ha_lifecycle_set(&lifecycle, true);
+    uint32_t first = atomic_load(&lifecycle.requested);
+    CHECK(!ha_lifecycle_current(&lifecycle, first)); /* No worker yet. */
+    CHECK(ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    ha_lifecycle_set(&lifecycle, true);
+    CHECK(!ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    CHECK(ha_lifecycle_current(&lifecycle, first));
+    ensure(&session);
+    request_active = true;
+    ha_lifecycle_set(&lifecycle, false);
+    CHECK(!ha_lifecycle_current(&lifecycle, first) && live && stops == 0);
+    ha_lifecycle_set(&lifecycle, true); /* Both changes before I/O returns. */
+    uint32_t second = atomic_load(&lifecycle.requested);
+    CHECK(!ha_lifecycle_current(&lifecycle, first));
+    CHECK(!ha_lifecycle_current(&lifecycle, second));
+    request_active = false;
+    CHECK(ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    CHECK(!live && starts == 2 && stops == 1);
+    CHECK(!ha_lifecycle_current(&lifecycle, first)); /* Old reply or queued send. */
+    CHECK(ha_lifecycle_current(&lifecycle, second));
+    ensure(&session);
+    ha_lifecycle_set(&lifecycle, false);
+    CHECK(ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    CHECK(!live && stops == 2 && created == cleaned);
+    ha_lifecycle_set(&lifecycle, true);
+    disable_during_prepare = true;
+    CHECK(ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    CHECK(!ha_lifecycle_current(&lifecycle, atomic_load(&lifecycle.active)));
+    CHECK(ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    CHECK(!ha_lifecycle_apply(&lifecycle, suspend_session, prepare));
+    CHECK(starts == 3 && stops == 3 && !live);
 }
 
 int main(void)
@@ -174,6 +232,8 @@ int main(void)
 #endif
     ha_http_session_reset(&s, "shutdown");
     CHECK(live == NULL && created == cleaned);
-    printf("HA HTTP session: %d checks passed; reuse, pressure/idle release, TLS context, allocation failure, recovery and shutdown\n", checks);
+    free_internal = 100000; largest = 16384;
+    test_toggle();
+    printf("HA HTTP session: %d checks passed; reuse, pressure/idle release, TLS context, allocation failure, recovery, toggles and shutdown\n", checks);
     return 0;
 }

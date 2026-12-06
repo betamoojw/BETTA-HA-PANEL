@@ -191,6 +191,13 @@ class Store:
                 if key in saved: responses[key] = saved[key]
         if reset: self.persist()
 
+    def ha_status(self):
+        """Report the synthetic connection without loading or saving any credentials."""
+        ha = self.responses['/api/settings'].get('ha', {})
+        enabled = ha.get('enabled', bool(ha.get('configured')))
+        return dict(ha_enabled=enabled, ha_epoch=ha.get('epoch', 0),
+                    ha_connected=enabled and bool(ha.get('configured')) and ha.get('connected', True))
+
     def display_test_status(self):
         remaining = max(0, math.ceil(self.display_test['until'] - time.monotonic()))
         return {'active': remaining > 0, 'remaining_s': remaining, 'kind': self.display_test['kind'],
@@ -333,6 +340,12 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
             if url.path in ('/api/camera/snapshot', '/api/camera/stream'):
                 return self.reply({'error': 'Local simulation has no camera image'}, 503)
             with store.lock:
+                status = store.ha_status()
+                if not status['ha_enabled']:
+                    if url.path == '/api/state':
+                        return self.reply(dict(status, items=[], total=0))
+                    if url.path.startswith('/api/ha/') or url.path == '/api/entities':
+                        return self.reply(dict(status='disabled', pending=False, connected=False, items=[], total=0))
                 if url.path == '/api/ha/light_entities':
                     if query.get('status_only') == ['1']:
                         ha = responses['/api/settings'].get('ha', {})
@@ -354,7 +367,9 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                 if url.path == '/api/settings':
                     value = copy.deepcopy(responses[url.path])
                     clock = local_clock_status(value.get('time', {}).get('timezone', ''))
-                    if query.get('time_only') == ['1']: return self.reply(clock)
+                    if query.get('time_only') == ['1']: return self.reply(dict(clock, **status))
+                    value.setdefault('ha', {}).update(enabled=status['ha_enabled'], epoch=status['ha_epoch'],
+                                                      connected=status['ha_connected'])
                     value.setdefault('time', {}).update(clock)
                     value['time']['timezones'] = sorted(ZONE_RULES)
                     return self.reply(value)
@@ -375,6 +390,8 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                 value = responses.get(url.path, {'items': []})
                 if url.path == '/api/state' and 'entity_id' in query:
                     value = {'items': [s for s in value['items'] if s['entity_id'] == query['entity_id'][0]]}
+                if url.path == '/api/state':
+                    value = dict(value, **status)
                 return self.reply(value)
 
         def mutation(self):
@@ -463,15 +480,20 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     if 'skip_ha_setup' in body:
                         if body.get('skip_ha_setup') is not True or len(body) != 1:
                             return self.reply({'error': 'Send skip_ha_setup: true by itself'}, 400)
-                        responses[path].setdefault('ha', {})['setup_complete'] = True
-                        store.persist()
-                        return self.reply({'ok': True, 'rebooting': False, 'local_only': True})
+                        body = {'ha': {'enabled': False}}
+                    choice = body.get('ha', {})
+                    if not isinstance(choice, dict) or ('enabled' in choice and type(choice['enabled']) is not bool):
+                        return self.reply({'error': 'Expected boolean ha.enabled'}, 400)
+                    if 'enabled' in choice:
+                        previous = store.ha_status()
+                        epoch = previous['ha_epoch'] + int(previous['ha_enabled'] != choice['enabled'])
+                        responses[path].setdefault('ha', {}).update(enabled=choice['enabled'], epoch=epoch, setup_complete=True)
                     for group in ('ui', 'hardware', 'topbar', 'time'):
                         if isinstance(body.get(group), dict): responses[path].setdefault(group, {}).update(body[group])
                     store.persist()
                     if isinstance(body.get('time'), dict) and 'timezone' in body['time'] and not body.get('reboot'):
                         return self.reply(dict(ok=True, local_only=True, **local_clock_status(body['time']['timezone'])))
-                    return self.reply({'ok': True, 'local_only': True})
+                    return self.reply(dict(ok=True, rebooting=False, local_only=True, **store.ha_status()))
                 if path in ('/api/local/reset', '/api/spike/reset') and self.command == 'POST':
                     responses.clear()
                     responses.update(copy.deepcopy(store.seed))

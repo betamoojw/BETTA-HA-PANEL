@@ -379,7 +379,7 @@ esp_err_t ha_ws_start(const ha_ws_config_t *cfg)
         return err;
     }
 
-    err = esp_websocket_client_start(s_ws_client);
+    err = cfg->allowed && !cfg->allowed() ? ESP_ERR_INVALID_STATE : esp_websocket_client_start(s_ws_client);
     if (err != ESP_OK)
     {
         esp_websocket_client_destroy(s_ws_client);

@@ -184,6 +184,8 @@ const char *ui_widget_factory_caps_type(const ui_widget_def_t *def);
 esp_err_t ui_widget_factory_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_instance_t *out_instance);
 void ui_widget_factory_apply_state(ui_widget_instance_t *instance, const ha_state_t *state);
 void ui_widget_factory_mark_unavailable(ui_widget_instance_t *instance);
+/* Reset HA readings in place. Returns false for unrelated widget types. */
+bool ui_widget_factory_invalidate_ha(ui_widget_instance_t *instance);
 void ui_widget_factory_set_visible(ui_widget_instance_t *instance, bool visible);
 /* The Binary tile's state word for a binary sensor of this device class ("Open", "Motion", "On"), also
  * used by the Sensor tile (w_binary.c). */

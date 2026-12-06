@@ -223,7 +223,7 @@ static void app_start_dashboard(bool ha_configured)
     ui_boot_splash_request_hide();
     ESP_ERROR_CHECK(display_orientation_start());
 
-    if (ha_configured)
+    if (ha_configured && ha_client_enabled())
     {
         ha_client_config_t ha_cfg = {
             .ws_url = s_runtime_settings.ha_ws_url,
@@ -275,6 +275,8 @@ static void app_finish_panel86_provisioning(void)
     esp_err_t err = latest ? runtime_settings_load(latest) : ESP_ERR_NO_MEM;
     if (err == ESP_OK)
     {
+        /* The settings API already publishes HA intent after a successful
+         * save. Do not overwrite a newer toggle with this provisioning read. */
         s_runtime_settings = *latest;
     }
     else
@@ -411,6 +413,7 @@ void app_main(void)
 
     const bool network_ready = net_mgr_is_connected();
     const bool ha_configured = runtime_settings_has_ha(&s_runtime_settings);
+    ha_client_set_enabled(s_runtime_settings.ha_enabled);
     /* Also retry SNTP when a late wired lease arrives after boot's bounded wait. */
     time_sync_start(s_runtime_settings.ntp_server);
     if (network_ready)

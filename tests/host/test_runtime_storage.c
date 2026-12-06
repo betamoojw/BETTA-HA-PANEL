@@ -151,7 +151,7 @@ static void check_ha_setup(void)
     baseline();
     legacy_present[1] = false; /* A saved URL with no token is still unconfigured. */
     assert(runtime_settings_load(&settings) == ESP_OK);
-    assert(!settings.ha_setup_complete && !runtime_settings_has_ha(&settings));
+    assert(!settings.ha_setup_complete && !settings.ha_enabled && !runtime_settings_has_ha(&settings));
 
     fail_public_write = true;
     assert(runtime_settings_skip_ha_setup() != ESP_OK);
@@ -160,7 +160,7 @@ static void check_ha_setup(void)
 
     assert(runtime_settings_skip_ha_setup() == ESP_OK);
     assert(runtime_settings_load(&settings) == ESP_OK);
-    assert(settings.ha_setup_complete && !runtime_settings_has_ha(&settings));
+    assert(settings.ha_setup_complete && !settings.ha_enabled && !runtime_settings_has_ha(&settings));
     assert(strcmp(settings.ha_ws_url, "ws://old/api") == 0);
     assert(strcmp(settings.wifi_ssid, "old") == 0 && strcmp(settings.wifi_password, "old-wifi") == 0);
     assert(strcmp(settings.mqtt_password, "old-mqtt") == 0);
@@ -170,12 +170,33 @@ static void check_ha_setup(void)
     assert(runtime_settings_save(&settings) == ESP_OK);
     assert(runtime_settings_load(&settings) == ESP_OK && settings.ha_setup_complete && runtime_settings_has_ha(&settings));
     assert(strstr(public_file, "new-token") == NULL);
+    assert(!settings.ha_enabled); /* Adding credentials alone preserves explicit off. */
 
     baseline(); /* Previously configured installations do not re-enter setup. */
-    assert(runtime_settings_load(&settings) == ESP_OK && settings.ha_setup_complete);
+    assert(runtime_settings_load(&settings) == ESP_OK && settings.ha_setup_complete && settings.ha_enabled);
+    settings.ha_enabled = false;
+    settings.ha_rest_enabled = true;
+    fail_public_write = true;
+    assert(runtime_settings_save(&settings) != ESP_OK);
+    fail_public_write = false;
+    assert(runtime_settings_load(&settings) == ESP_OK && settings.ha_enabled);
+    settings.ha_enabled = false;
+    settings.ha_rest_enabled = true;
+    assert(runtime_settings_save(&settings) == ESP_OK);
+    /* Simulate a new boot. Derive the choice from persistent storage alone. */
+    memset(&settings, 0, sizeof(settings));
+    assert(runtime_settings_load(&settings) == ESP_OK && !settings.ha_enabled && settings.ha_rest_enabled);
+    assert(settings.ha_setup_complete);
+    assert(runtime_settings_has_ha(&settings) && !strcmp(settings.ha_access_token, "old-token"));
+    assert(!strstr(public_file, "old-token"));
+    settings.ha_enabled = true;
     settings.ha_access_token[0] = '\0';
     assert(runtime_settings_save(&settings) == ESP_OK);
     assert(runtime_settings_load(&settings) == ESP_OK && settings.ha_setup_complete && !runtime_settings_has_ha(&settings));
+    assert(settings.ha_enabled); /* Setup needed, but keep the chosen header indicator. */
+    strcpy(public_file, "{\"ha\":{\"enabled\":\"false\"}}");
+    assert(runtime_settings_load(&settings) == ESP_ERR_INVALID_RESPONSE);
+    puts("HA switch: migration, failed save and disabled boot with stored credentials passed");
     baseline();
 }
 

@@ -24,7 +24,7 @@
 #include "drivers/display_init.h"
 
 #include "app_config.h"
-#include "ha/ha_client.h"
+#include "ha/ha_request_epoch.h"
 
 #define WEEK_TASK_STACK 6144
 /* The waits are compile-time overridable so the host test can run the real worker with short ones. */
@@ -73,6 +73,7 @@ typedef struct
     bool convert;
     char convert_class[HA_STATS_CLASS_MAX];
     uint32_t generation;
+    uint32_t ha_epoch;
     ha_history_check_cb_t check_cb;
     ha_history_week_cb_t week_cb;
     ha_history_days_cb_t days_cb;
@@ -118,6 +119,7 @@ static QueueHandle_t s_queue;
 static SemaphoreHandle_t s_reply;
 static SemaphoreHandle_t s_lock; /* callback body versus the worker abandoning an operation */
 static check_cache_t s_cache[WEEK_CHECK_CACHE_SLOTS];
+static uint32_t s_work_epoch; /* Only read and written by the statistics worker. */
 
 /* The operation in flight. Only the worker starts one; the WS callback fills it under s_lock. */
 static uint32_t s_op;
@@ -263,7 +265,7 @@ static esp_err_t send_op(const op_t *op, uint32_t op_id)
             cJSON_AddStringToObject(units, op->units_class, op->units_target);
         }
     }
-    return ha_client_send_command_with_response(cmd, reply_cb, (void *) (uintptr_t) op_id);
+    return ha_client_send_command_for_epoch(cmd, reply_cb, (void *) (uintptr_t) op_id, s_work_epoch);
 }
 
 /* Runs one operation: waits for the heavy gate for a bounded time, then for the reply. */
@@ -289,6 +291,10 @@ static esp_err_t run_op(const op_t *op)
     esp_err_t err;
     for (;;)
     {
+        if (!ha_request_current(s_work_epoch))
+        {
+            return ESP_ERR_INVALID_STATE;
+        }
         err = send_op(op, op_id);
         if (err != ESP_ERR_INVALID_STATE || waited_ms >= op->gate_wait_ms || !ha_client_is_connected())
             break;
@@ -320,6 +326,22 @@ static esp_err_t run_op(const op_t *op)
 static void dispatch_on_lvgl(void *user)
 {
     week_dispatch_t *dispatch = (week_dispatch_t *) user;
+    if (!ha_request_current(dispatch->request.ha_epoch))
+    {
+        dispatch->check.status = ESP_ERR_INVALID_STATE;
+        if (dispatch->week)
+        {
+            dispatch->week->status = ESP_ERR_INVALID_STATE;
+        }
+        if (dispatch->days)
+        {
+            dispatch->days->status = ESP_ERR_INVALID_STATE;
+        }
+        if (dispatch->range)
+        {
+            dispatch->range->status = ESP_ERR_INVALID_STATE;
+        }
+    }
     switch (dispatch->request.kind)
     {
         case WORK_CHECK:
@@ -617,6 +639,11 @@ static void week_task(void *arg)
     {
         if (xQueueReceive(s_queue, &req, portMAX_DELAY) != pdTRUE)
             continue;
+        if (s_work_epoch != req.ha_epoch)
+        {
+            s_work_epoch = req.ha_epoch;
+            memset(s_cache, 0, sizeof(s_cache));
+        }
         switch (req.kind)
         {
             case WORK_CHECK:
@@ -679,6 +706,11 @@ static bool entity_id_ok(const char *id)
 
 static esp_err_t enqueue(week_request_t *req)
 {
+    req->ha_epoch = ha_client_epoch();
+    if (!ha_request_current(req->ha_epoch))
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = ensure_worker();
     if (err != ESP_OK)
         return err;

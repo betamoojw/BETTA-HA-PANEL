@@ -34,7 +34,7 @@ function reportedKeys() {
 const NOT_BACKED_UP = new Set([
   "wifi.password_set", "wifi.configured", "wifi.connected", "wifi.setup_ap_active", "wifi.setup_ap_ssid", "wifi.rssi_dbm",
   "wifi.connected_bssid", "wifi.connected_channel", "wifi.scan_supported",
-  "ha.access_token_set", "ha.configured", "ha.setup_complete", "ha.connected", "ha.auth",
+  "ha.access_token_set", "ha.configured", "ha.setup_complete", "ha.connected", "ha.auth", "ha.epoch",
   "mqtt.password_set", "mqtt.configured", "mqtt.connected", "mqtt.command_topic",
   "device.id", "device.name", // the id and name derive from the room
   "security.password_set", "security.user",
@@ -53,7 +53,7 @@ test("every setting the panel reports comes back through the backup", () => {
   const settings = {};
   for (const key of reported) {
     const [section, name] = key.split(".");
-    (settings[section] ||= {})[name] = key === "ui.text_step" ? 2 : name.includes("_slots") ? ["clock", "date"] : 1;
+    (settings[section] ||= {})[name] = key === "ha.enabled" ? false : key === "ui.text_step" ? 2 : name.includes("_slots") ? ["clock", "date"] : 1;
   }
   const backup = JSON.parse(run(`JSON.stringify(settingsForBackup(${JSON.stringify(settings)}))`));
   const missing = [...reported].filter((key) => {
@@ -63,6 +63,7 @@ test("every setting the panel reports comes back through the backup", () => {
   });
   assert.deepEqual(missing, [], `settings the backup drops: ${missing.join(", ")}`);
   assert.equal(backup.ui.text_step, 2);
+  assert.equal(backup.ha.enabled, false);
   assert.equal(backup.ota.auto_install, true);
 });
 

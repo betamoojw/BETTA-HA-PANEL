@@ -6,6 +6,7 @@
  */
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 
 /** @brief One outstanding request, retained through async dispatch even if the consumer address is reused.
  * @note The caller owns the node and serializes all access to the list.
@@ -14,6 +15,7 @@ typedef struct cover_request_lifetime
 {
     struct cover_request_lifetime *next;
     void *user;
+    uint32_t ha_epoch; /**< Zero for cameras independent of Home Assistant. */
     bool cancelled;
     bool camera;
 } cover_request_lifetime_t;

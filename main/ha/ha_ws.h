@@ -44,6 +44,7 @@ typedef struct
     const char *uri;
     ha_ws_event_cb_t event_cb;
     void *user_ctx;
+    bool (*allowed)(void); /**< Optional admission recheck after DNS resolution. */
 } ha_ws_config_t;
 
 /** @brief Start the singleton transport, copying the URI and borrowing the callback context. */

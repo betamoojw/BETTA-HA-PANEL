@@ -6,6 +6,7 @@
  * @brief Coordinate the Home Assistant session, layout subscriptions, model updates, and request dispatch.
  */
 #include "ha/ha_client.h"
+#include "ha/ha_client_lifecycle.h"
 #include "ha/ha_service_request.h"
 #include "util/entity_id.h"
 #include "util/json_util.h"
@@ -200,7 +201,7 @@ typedef struct {
 typedef ha_registry_device_t ha_light_discovery_device_t;
 
 typedef struct {
-    bool started;
+    atomic_bool started;
     bool authenticated;
     bool published_disconnect;
     bool pending_send_auth;
@@ -342,6 +343,45 @@ typedef struct {
 } ha_client_state_t;
 
 static ha_client_state_t s_client = {0};
+static ha_lifecycle_t s_lifecycle;
+static SemaphoreHandle_t s_send_mutex;
+
+uint32_t ha_client_epoch(void)
+{
+    return atomic_load(&s_lifecycle.requested);
+}
+
+bool ha_client_enabled(void)
+{
+    return (ha_client_epoch() & 1U) != 0;
+}
+
+bool ha_client_active(void)
+{
+    return ha_lifecycle_current(&s_lifecycle, ha_client_epoch());
+}
+
+static bool ha_transport_allowed(void)
+{
+    return ha_client_active() && !ha_auth_state_blocked();
+}
+
+void ha_client_set_enabled(bool enabled)
+{
+    ha_lifecycle_set(&s_lifecycle, enabled);
+    if (s_client.started)
+    {
+        xTaskNotifyGive(s_client.task_handle);
+    }
+}
+
+void ha_client_stop(void)
+{
+    ha_client_set_enabled(false);
+}
+
+static void ha_client_suspend(void);
+static void ha_client_prepare(void);
 
 /* ---- Central WS/TLS send gate helpers (caller must hold s_client.mutex) --- */
 
@@ -538,6 +578,10 @@ static esp_err_t ha_client_force_recover_with_escalation(bool prefer_transport, 
         *out_used_transport = prefer_transport;
     }
 
+    if (!ha_client_active())
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     if (net_mgr_uses_ethernet())
         return ESP_OK; /* Radio recovery cannot repair the wired HA path. */
     if (prefer_transport) {
@@ -554,6 +598,10 @@ static esp_err_t ha_client_force_recover_with_escalation(bool prefer_transport, 
              (reason != NULL) ? reason : "unknown",
              esp_err_to_name(err));
 
+    if (!ha_client_active())
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t transport_err = wifi_mgr_force_transport_recover();
     if (transport_err == ESP_OK) {
         if (out_used_transport != NULL) {
@@ -937,7 +985,8 @@ static void ha_client_auth_status(int status, bool template_request) {
 }
 
 static esp_err_t ha_client_http_open_budgeted(esp_http_client_handle_t client, int write_len, const char *reason) {
-    if (client == NULL || ha_auth_state_blocked()) {
+    if (client == NULL || !ha_transport_allowed())
+    {
         return client == NULL ? ESP_ERR_INVALID_ARG : ESP_ERR_INVALID_STATE;
     }
 
@@ -990,6 +1039,10 @@ static esp_err_t ha_client_http_open_budgeted(esp_http_client_handle_t client, i
         return ESP_ERR_TIMEOUT;
     }
 
+    if (!ha_transport_allowed())
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = esp_http_client_open(client, write_len);
     if (s_client.mutex != NULL) {
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -1949,6 +2002,11 @@ static esp_err_t ha_client_fetch_weather_daily_forecast_http(const char *base_ur
 
     int total_read = 0;
     while (total_read < (int) payload_cap - 1) {
+        if (!ha_client_active())
+        {
+            err = ESP_ERR_INVALID_STATE;
+            break;
+        }
         int read = esp_http_client_read(s_client.http.handle, payload + total_read, (int) payload_cap - 1 - total_read);
         if (read < 0) {
             err = ESP_FAIL;
@@ -2443,8 +2501,9 @@ static bool ha_client_resolve_ipv4_with_cache(const char *host, char *ip_out, si
 static bool ha_client_build_http_request_context(const char *ws_url, char *out_base_url, size_t out_base_url_size, char *out_host_header,
                                                  size_t out_host_header_size, char *out_cert_common_name,
                                                  size_t out_cert_common_name_size) {
-    if (ws_url == NULL || out_base_url == NULL || out_base_url_size == 0 || out_host_header == NULL || out_host_header_size == 0 ||
-        out_cert_common_name == NULL || out_cert_common_name_size == 0) {
+    if (!ha_client_active() || ws_url == NULL || out_base_url == NULL || out_base_url_size == 0 || out_host_header == NULL ||
+        out_host_header_size == 0 || out_cert_common_name == NULL || out_cert_common_name_size == 0)
+    {
         return false;
     }
 
@@ -2828,6 +2887,11 @@ static esp_err_t ha_client_fetch_state_http(const char *entity_id, bool allow_we
 
     int total_read = 0;
     while (total_read < (int) payload_cap - 1) {
+        if (!ha_client_active())
+        {
+            err = ESP_ERR_INVALID_STATE;
+            break;
+        }
         int read = esp_http_client_read(s_client.http.handle, payload + total_read, (int) payload_cap - 1 - total_read);
         if (read < 0) {
             err = ESP_FAIL;
@@ -3079,22 +3143,50 @@ static void ha_client_pending_response_expire_all(bool invoke_callbacks) {
     }
 }
 
-static esp_err_t ha_client_send_json_impl(cJSON *obj, bool retry) {
+/* External service callers may be sending while the worker tears down a
+ * socket. Serialize sends with destruction without holding the state mutex. */
+static void ha_client_stop_ws(void)
+{
+    xSemaphoreTake(s_send_mutex, portMAX_DELAY);
+    ha_ws_stop();
+    xSemaphoreGive(s_send_mutex);
+}
+
+static esp_err_t ha_client_send_current(const char *payload, uint32_t epoch)
+{
+    if (!ha_lifecycle_current(&s_lifecycle, epoch) || xSemaphoreTake(s_send_mutex, pdMS_TO_TICKS(150)) != pdTRUE)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (ha_lifecycle_current(&s_lifecycle, epoch) && !ha_auth_state_blocked() && ha_ws_is_connected())
+    {
+        err = ha_ws_send_text(payload);
+    }
+    xSemaphoreGive(s_send_mutex);
+    return err;
+}
+
+static esp_err_t ha_client_send_json_impl(cJSON *obj, bool retry, uint32_t epoch)
+{
     char *payload = cJSON_PrintUnformatted(obj);
-    if (payload == NULL) {
+    if (!payload)
+    {
         return ESP_ERR_NO_MEM;
     }
-    esp_err_t err = ha_ws_send_text(payload);
-    if (retry && err != ESP_OK && ha_ws_is_connected()) {
+    esp_err_t err = ha_client_send_current(payload, epoch);
+    if (retry && err != ESP_OK && ha_lifecycle_current(&s_lifecycle, epoch) && ha_ws_is_connected())
+    {
         vTaskDelay(pdMS_TO_TICKS(15));
-        err = ha_ws_send_text(payload);
+        err = ha_client_send_current(payload, epoch);
     }
     cJSON_free(payload);
     return err;
 }
 
-static esp_err_t ha_client_send_json(cJSON *obj) {
-    return ha_client_send_json_impl(obj, true);
+static esp_err_t ha_client_send_json(cJSON *obj)
+{
+    return ha_client_send_json_impl(obj, true, atomic_load(&s_lifecycle.active));
 }
 
 static void ha_client_publish_event(app_event_type_t type, const char *entity_id) {
@@ -3179,7 +3271,8 @@ size_t ha_client_energy_source_ids(ha_energy_resource_t resource, char ids[][APP
                        (int) HA_ENERGY_RES_BATTERY_CHARGE == (int) HA_ENERGY_STAT_BATTERY_TO &&
                        (int) HA_ENERGY_RES_GAS == (int) HA_ENERGY_STAT_GAS && (int) HA_ENERGY_RES_WATER == (int) HA_ENERGY_STAT_WATER,
                    "ha_energy_resource_t must match ha_energy_stat_kind_t");
-    if (ids == NULL || max_ids == 0 || s_client.mutex == NULL) {
+    if (ids == NULL || max_ids == 0 || !ha_client_active())
+    {
         return 0;
     }
     size_t n = 0;
@@ -3756,6 +3849,10 @@ static esp_err_t ha_client_send_pong(uint32_t pong_id) {
 static double s_import_last_changed_s = 0.0; /* set by the WS import around ha_client_import_state_object */
 
 static bool ha_client_import_state_object(cJSON *state_obj) {
+    if (!ha_client_active())
+    {
+        return false;
+    }
     if (!cJSON_IsObject(state_obj)) {
         return false;
     }
@@ -4448,7 +4545,8 @@ static void ha_client_handle_result_message(cJSON *root) {
     if (has_pending_response && pending_cb != NULL) {
         bool ok = cJSON_IsBool(success_item) && cJSON_IsTrue(success_item);
         cJSON *result_obj = ok ? cJSON_GetObjectItemCaseSensitive(root, "result") : NULL;
-        pending_cb(ok, result_obj, pending_cb_user);
+        const bool current = ha_client_active();
+        pending_cb(current && ok, current ? result_obj : NULL, pending_cb_user);
     }
 
     if (is_entities_sub) {
@@ -5012,8 +5110,8 @@ static void ha_client_handle_text_message(const char *data, int len) {
 }
 
 static void ha_client_ws_event_cb(const ha_ws_event_t *event, void *user_ctx) {
-    (void) user_ctx;
-    if (event == NULL) {
+    if (!event || !ha_lifecycle_current(&s_lifecycle, (uint32_t) (uintptr_t) user_ctx))
+    {
         return;
     }
 
@@ -5188,13 +5286,24 @@ static void evcc_sessions_reply(bool success, cJSON *result, void *user) {
 
 static void ha_client_task(void *arg) {
     (void) arg;
-    /* Keep the initial websocket start attempt from being torn down immediately
-       by the periodic restart logic while it is still handshaking. */
-    int64_t last_ws_restart_ms = esp_timer_get_time() / 1000;
+    /* Startup publishes the task and all buffers before waking the worker. */
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    int64_t last_ws_restart_ms = 0;
     int64_t wifi_down_since_ms = 0;
     int64_t last_wifi_force_recover_ms = 0;
     bool wifi_seen_connected_once = false;
     while (true) {
+        if (ha_lifecycle_apply(&s_lifecycle, ha_client_suspend, ha_client_prepare))
+        {
+            last_ws_restart_ms = ha_client_now_ms() - HA_WS_RESTART_INTERVAL_MAX_MS - HA_WS_RESTART_JITTER_MS;
+            wifi_down_since_ms = 0;
+            wifi_seen_connected_once = false;
+        }
+        if (!ha_client_active())
+        {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            continue;
+        }
         /* Owner-only boundary: no synchronous request can still use the handle. */
         ha_http_session_idle(&s_client.http, ha_client_now_ms());
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -5203,7 +5312,7 @@ static void ha_client_task(void *arg) {
         if (manual_retry) {
             /* Transport operations run here, never under the display lock of the popup. */
             ha_cover_fetcher_cancel_cameras();
-            ha_ws_stop();
+            ha_client_stop_ws();
             ha_client_reset_ws_rx_assembly();
             ha_client_flush_ws_rx_queue();
             ha_client_pending_response_expire_all(true);
@@ -5216,7 +5325,10 @@ static void ha_client_task(void *arg) {
             s_client.ping_timeout_strikes = 0;
             s_client.ws_short_session_strikes = 0;
             s_client.pending_force_wifi_recover = false;
-            ha_auth_state_begin_retry();
+            if (ha_client_active())
+            {
+                ha_auth_state_begin_retry();
+            }
             xSemaphoreGive(s_client.mutex);
             last_ws_restart_ms = ha_client_now_ms() - HA_WS_RESTART_INTERVAL_MAX_MS - HA_WS_RESTART_JITTER_MS;
             ESP_LOGI(TAG_HA_CLIENT, "Home Assistant reconnect requested by user");
@@ -5224,7 +5336,8 @@ static void ha_client_task(void *arg) {
         if (s_client.ws_rx_queue != NULL) {
             ha_ws_rx_msg_t msg = {0};
             int drained = 0;
-            while (drained < HA_WS_RX_DRAIN_BUDGET && xQueueReceive(s_client.ws_rx_queue, &msg, 0) == pdTRUE) {
+            while (ha_client_active() && drained < HA_WS_RX_DRAIN_BUDGET && xQueueReceive(s_client.ws_rx_queue, &msg, 0) == pdTRUE)
+            {
                 if (msg.payload != NULL && msg.len > 0) {
                     ha_client_handle_text_message(msg.payload, msg.len);
                 }
@@ -5308,7 +5421,7 @@ static void ha_client_task(void *arg) {
         if (net_mgr_connection_changed(&previous_network)) {
             /* The existing TCP socket retains its old source address after route failover. */
             ESP_LOGI(TAG_HA_CLIENT, "Network interface/address changed; reconnecting Home Assistant");
-            ha_ws_stop();
+            ha_client_stop_ws();
             ha_client_reset_ws_rx_assembly();
             ha_client_flush_ws_rx_queue();
             ha_client_pending_response_expire_all(true);
@@ -5437,7 +5550,7 @@ static void ha_client_task(void *arg) {
                 (now_ms - last_wifi_force_recover_ms) >= HA_WIFI_FORCE_RECOVER_COOLDOWN_MS) {
                 if (connected) {
                     ESP_LOGW(TAG_HA_CLIENT, "Wi-Fi link appears down while WS is still connected, stopping websocket");
-                    ha_ws_stop();
+                    ha_client_stop_ws();
                     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                     s_client.authenticated = false;
                     s_client.pending_send_auth = false;
@@ -5588,7 +5701,7 @@ static void ha_client_task(void *arg) {
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
             s_client.ws_error_streak++;
             xSemaphoreGive(s_client.mutex);
-            ha_ws_stop();
+            ha_client_stop_ws();
             xSemaphoreTake(s_client.mutex, portMAX_DELAY);
             s_client.authenticated = false;
             s_client.pending_send_auth = false;
@@ -5627,13 +5740,18 @@ static void ha_client_task(void *arg) {
                 vTaskDelay(HA_CLIENT_TASK_DELAY_TICKS);
                 continue;
             }
-            ha_ws_stop();
+            ha_client_stop_ws();
             ha_ws_config_t ws_cfg = {
                 .uri = s_client.ws_url,
                 .event_cb = ha_client_ws_event_cb,
-                .user_ctx = NULL,
+                .allowed = ha_transport_allowed,
+                .user_ctx = (void *) (uintptr_t) atomic_load(&s_lifecycle.active),
             };
             ha_client_log_mem_snapshot("ws_restart_attempt", false);
+            if (!ha_transport_allowed())
+            {
+                continue;
+            }
             esp_err_t ws_err = ha_ws_start(&ws_cfg);
             if (ws_err != ESP_OK) {
                 ESP_LOGW(TAG_HA_CLIENT, "WebSocket restart failed: %s (next retry in %" PRId64 " ms)", esp_err_to_name(ws_err),
@@ -6056,7 +6174,7 @@ static void ha_client_task(void *arg) {
             uint32_t ping_id = 0;
             if (ha_client_send_ping(&ping_id) != ESP_OK) {
                 ESP_LOGW(TAG_HA_CLIENT, "Failed to send HA ping, forcing websocket reconnect");
-                ha_ws_stop();
+                ha_client_stop_ws();
                 xSemaphoreTake(s_client.mutex, portMAX_DELAY);
                 s_client.authenticated = false;
                 s_client.pending_send_auth = false;
@@ -6289,12 +6407,17 @@ static void cjson_psram_free(void *ptr) {
     free(ptr);
 }
 
-esp_err_t ha_client_start(const ha_client_config_t *cfg) {
+static esp_err_t ha_client_create(const ha_client_config_t *cfg)
+{
     if (cfg == NULL || cfg->ws_url == NULL || cfg->access_token == NULL || cfg->ws_url[0] == '\0' || cfg->access_token[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
-    if (s_client.started) {
-        return ESP_OK;
+    if (s_client.started)
+    {
+        return !strcmp(cfg->ws_url, s_client.ws_url) && !strcmp(cfg->access_token, s_client.access_token) &&
+                       cfg->rest_enabled == s_client.rest_enabled
+                   ? ESP_OK
+                   : ESP_ERR_INVALID_STATE; /* Credential changes require the existing restart path. */
     }
 
     /* Route all cJSON allocations to PSRAM to keep internal RAM free for TLS. */
@@ -6308,6 +6431,14 @@ esp_err_t ha_client_start(const ha_client_config_t *cfg) {
     if (s_client.mutex == NULL) {
         s_client.mutex = xSemaphoreCreateMutex();
         if (s_client.mutex == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
+    if (!s_send_mutex)
+    {
+        s_send_mutex = xSemaphoreCreateMutex();
+        if (!s_send_mutex)
+        {
             return ESP_ERR_NO_MEM;
         }
     }
@@ -6335,106 +6466,9 @@ esp_err_t ha_client_start(const ha_client_config_t *cfg) {
     snprintf(s_client.ws_url, sizeof(s_client.ws_url), "%s", cfg->ws_url);
     snprintf(s_client.access_token, sizeof(s_client.access_token), "%s", cfg->access_token);
     s_client.next_message_id = 1;
-    s_client.get_states_req_id = 0;
-    s_client.authenticated = false;
-    s_client.published_disconnect = false;
-    s_client.pending_send_auth = false;
-    s_client.pending_initial_layout_sync = false;
-    s_client.pending_send_pong = false;
-    s_client.pending_subscribe = false;
-    s_client.pending_get_states = false;
-    s_client.initial_layout_sync_done = false;
-    s_client.sub_state_via_trigger = false;
-    s_client.trigger_sub_req_id = 0;
-    s_client.sub_state_via_entities = false;
-    s_client.entities_sub_req_id = 0;
     s_client.ws_entities_subscribe_supported = true;
-    s_client.entities_sub_target_count = 0;
-    s_client.entities_sub_sent_count = 0;
-    s_client.entities_sub_seen_count = 0;
-    s_client.entities_sub_all_sent_unix_ms = 0;
-    s_client.next_entities_subscribe_unix_ms = 0;
-    ha_client_clear_entities_sub_buffers();
-    s_client.pending_pong_id = 0;
-    s_client.ping_inflight = false;
-    s_client.ping_inflight_id = 0;
-    s_client.ping_sent_unix_ms = 0;
-    s_client.ping_timeout_strikes = 0;
-    s_client.ws_short_session_strikes = 0;
-    s_client.pending_force_wifi_recover = false;
-    s_client.last_rx_unix_ms = ha_client_now_ms();
-    s_client.ws_last_connected_unix_ms = 0;
-    s_client.next_auth_retry_unix_ms = 0;
-    s_client.next_initial_layout_sync_unix_ms = 0;
-    s_client.next_periodic_layout_sync_unix_ms = ha_client_now_ms() + ha_client_interval_periodic_step_ms(s_client.bg_budget_level);
-    s_client.initial_layout_sync_index = 0;
-    s_client.initial_layout_sync_imported = 0;
-    s_client.periodic_layout_sync_cursor = 0;
-    memset(s_client.priority_sync_entities, 0, sizeof(s_client.priority_sync_entities));
-    s_client.priority_sync_head = 0;
-    s_client.priority_sync_tail = 0;
-    s_client.priority_sync_count = 0;
-    s_client.next_priority_sync_unix_ms = 0;
-    s_client.ws_error_streak = 0;
     s_client.bg_budget_level = HA_BG_BUDGET_NORMAL;
-    s_client.bg_budget_level_since_unix_ms = ha_client_now_ms();
-    s_client.bg_budget_last_log_unix_ms = 0;
-    s_client.bg_budget_level_change_count = 0;
-    s_client.http_open_count_window = 0;
-    s_client.http_open_fail_count_window = 0;
-    s_client.http_open_fail_streak = 0;
-    s_client.http_open_window_start_unix_ms = ha_client_now_ms();
-    s_client.http_open_cooldown_until_unix_ms = 0;
-    s_client.aux_http_pressure_until_unix_ms = 0;
-    s_client.next_weather_forecast_retry_unix_ms = 0;
-    s_client.layout_needs_weather_forecast = false;
-    s_client.weather_ws_req_inflight = false;
-    s_client.weather_ws_req_id = 0;
-    s_client.weather_ws_req_entity_id[0] = '\0';
-    s_client.layout_needs_ha_energy = ha_client_layout_needs_ha_energy();
-    s_client.pending_energy_prefs = s_client.layout_needs_ha_energy;
-    s_client.pending_energy_stats = false;
-    s_client.energy_prefs_req_inflight = false;
-    s_client.energy_stats_req_inflight = false;
-    s_client.energy_prefs_req_id = 0;
-    s_client.energy_stats_req_id = 0;
-    s_client.next_energy_sync_unix_ms = s_client.layout_needs_ha_energy ? ha_client_now_ms() : 0;
-    ha_client_energy_clear_refs_locked();
-    s_client.layout_entity_signature = 0;
-    s_client.layout_entity_count = 0;
-    s_client.ws_priority_boost_until_unix_ms = 0;
-    s_client.last_ws_bad_input_unix_ms = 0;
-    s_client.ws_get_states_block_until_unix_ms = 0;
-    s_client.light_discovery_requested = false;
-    s_client.light_discovery_inflight = false;
-    s_client.light_discovery_phase = HA_LIGHT_DISCOVERY_PHASE_NONE;
-    s_client.light_discovery_domain[0] = '\0';
-    s_client.light_discovery_search[0] = '\0';
-    s_client.light_discovery_req_id = 0;
-    s_client.light_discovery_started_unix_ms = 0;
-    s_client.light_discovery_updated_unix_ms = 0;
-    s_client.light_discovery_next_step_unix_ms = 0;
-    s_client.light_discovery_last_wait_log_unix_ms = 0;
-    s_client.light_discovery_template_offset = 0;
-    s_client.light_discovery_template_total = 0;
-    s_client.light_discovery_count = 0;
-    s_client.light_discovery_truncated = false;
-    s_client.light_discovery_pending_count = 0;
-    s_client.light_discovery_pending_truncated = false;
-    s_client.light_discovery_area_count = 0;
-    s_client.light_discovery_area_truncated = false;
-    s_client.light_discovery_device_count = 0;
-    s_client.light_discovery_device_truncated = false;
-    if (s_client.light_discovery_items != NULL) {
-        heap_caps_free(s_client.light_discovery_items);
-        s_client.light_discovery_items = NULL;
-    }
-    ha_client_light_discovery_free_work_buffers_locked();
-    memset(s_client.service_traces, 0, sizeof(s_client.service_traces));
-    s_client.http_resolved_host[0] = '\0';
-    s_client.http_resolved_ip[0] = '\0';
-    ha_client_reset_http_client();
-    ha_client_refresh_layout_capabilities();
+    ha_client_clear_entities_sub_buffers();
     ESP_LOGI(TAG_HA_CLIENT, "HA REST fallback: %s", s_client.rest_enabled ? "enabled" : "disabled (WS-only)");
 
     int64_t effective_ping_ms = ha_client_ping_interval_ms_effective();
@@ -6459,49 +6493,57 @@ esp_err_t ha_client_start(const ha_client_config_t *cfg) {
         return ESP_FAIL;
     }
 
-    ha_ws_config_t ws_cfg = {
-        .uri = s_client.ws_url,
-        .event_cb = ha_client_ws_event_cb,
-        .user_ctx = NULL,
-    };
-    ha_client_log_mem_snapshot("ws_start_initial", false);
-    esp_err_t err = ha_ws_start(&ws_cfg);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG_HA_CLIENT, "Initial websocket start deferred: %s", esp_err_to_name(err));
-        xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-        if (s_client.ws_error_streak < UINT32_MAX) {
-            s_client.ws_error_streak++;
-        }
-        xSemaphoreGive(s_client.mutex);
-    }
-
     s_client.started = true;
+    xTaskNotifyGive(s_client.task_handle);
     return ESP_OK;
 }
 
-void ha_client_stop(void) {
-    if (!s_client.started) {
-        return;
+esp_err_t ha_client_start(const ha_client_config_t *cfg)
+{
+    /* HTTP and delayed network startup can reach the first enable together. */
+    static atomic_flag starting = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&starting))
+    {
+        return ESP_ERR_INVALID_STATE;
     }
-    if (s_client.task_handle != NULL) {
-        vTaskDelete(s_client.task_handle);
-        s_client.task_handle = NULL;
-    }
-    ha_ws_stop();
+    esp_err_t err = ha_client_create(cfg);
+    atomic_flag_clear(&starting);
+    return err;
+}
+
+static void ha_client_prepare(void)
+{
+    /* The layout can change while suspended. Read it again before subscribing. */
+    ha_client_refresh_layout_capabilities();
+}
+
+static void ha_client_suspend(void)
+{
+    /* Called only by the HA task after synchronous REST work returns. Never
+     * hold the client state mutex while joining WS callbacks or notifying users. */
+    ha_client_stop_ws();
     ha_client_reset_http_client();
+    ha_client_reset_ws_rx_assembly();
     ha_client_flush_ws_rx_queue();
-    if (s_client.ws_rx_queue != NULL) {
-        vQueueDelete(s_client.ws_rx_queue);
-        s_client.ws_rx_queue = NULL;
-    }
-    if (s_ws_rx_buf != NULL) {
-        heap_caps_free(s_ws_rx_buf);
-        s_ws_rx_buf = NULL;
-        s_ws_rx_buf_cap = 0;
-    }
+    ha_client_pending_response_expire_all(true);
+    ha_printer_lookup_cancel();
+    ha_evcc_lookup_cancel();
+    ha_evcc_sessions_cancel();
+    ha_evcc_vehicle_names_cancel();
+    ha_display_precision_cancel();
+    ha_model_reset();
+    ha_energy_model_reset();
+
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    s_client.started = false;
-    s_client.rest_enabled = false;
+    (void) ha_auth_state_take_retry(); /* Discard a queued retry, retain rejection and cooldown. */
+    ha_room_registry_cancel();
+    ha_discovery_cancel(&s_client.discovery_guard);
+    s_client.published_disconnect = false;
+    s_client.heavy_ws_gate_next_allowed_unix_ms = 0;
+    s_client.missing_entities_updated_unix_ms = 0;
+    s_client.missing_entities_total = s_client.missing_entities_count = 0;
+    s_client.energy_stats_batch_offset = 0;
+    memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
     s_client.authenticated = false;
     s_client.pending_send_auth = false;
     s_client.pending_initial_layout_sync = false;
@@ -6600,11 +6642,12 @@ void ha_client_stop(void) {
     s_client.http_resolved_host[0] = '\0';
     s_client.http_resolved_ip[0] = '\0';
     xSemaphoreGive(s_client.mutex);
-    ha_client_free_entities_sub_buffers();
+    ha_client_publish_event(EV_HA_DISCONNECTED, NULL);
 }
 
 esp_err_t ha_client_notify_layout_updated(void) {
-    if (s_client.mutex == NULL) {
+    if (!ha_client_active())
+    {
         return ESP_OK;
     }
 
@@ -6790,7 +6833,8 @@ esp_err_t ha_client_notify_layout_updated(void) {
 }
 
 esp_err_t ha_client_request_energy_refresh(void) {
-    if (s_client.mutex == NULL) {
+    if (!ha_client_active())
+    {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -6814,6 +6858,10 @@ esp_err_t ha_client_request_energy_refresh(void) {
 }
 
 bool ha_client_is_connected(void) {
+    if (!ha_client_active())
+    {
+        return false;
+    }
     bool authenticated = false;
     if (s_client.mutex != NULL) {
         xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -6824,8 +6872,8 @@ bool ha_client_is_connected(void) {
 }
 
 static bool ha_client_reconnect_available_locked(void) {
-    return s_client.task_handle != NULL && s_client.ws_url[0] != '\0' && (!s_client.authenticated || ha_auth_state_blocked()) &&
-           ha_auth_state_retry_available(ha_client_now_ms());
+    return ha_client_active() && s_client.task_handle != NULL && s_client.ws_url[0] != '\0' &&
+           (!s_client.authenticated || ha_auth_state_blocked()) && ha_auth_state_retry_available(ha_client_now_ms());
 }
 
 bool ha_client_reconnect_available(void) {
@@ -6847,6 +6895,10 @@ bool ha_client_request_reconnect(void) {
 }
 
 bool ha_client_is_initial_sync_done(void) {
+    if (!ha_client_active())
+    {
+        return false;
+    }
     if (!APP_HA_FETCH_INITIAL_STATES) {
         return true;
     }
@@ -6863,6 +6915,11 @@ bool ha_client_is_initial_sync_done(void) {
 bool ha_client_try_ui_status(bool *connected, bool *initial_sync_done) {
     if (!connected || !initial_sync_done)
         return false;
+    if (!ha_client_active())
+    {
+        *connected = *initial_sync_done = false;
+        return true;
+    }
     SemaphoreHandle_t mutex = s_client.mutex;
     if (mutex && xSemaphoreTake(mutex, 0) != pdTRUE)
         return false;
@@ -6879,7 +6936,8 @@ void ha_client_get_diagnostics(ha_client_diagnostics_t *out) {
         return;
     }
     memset(out, 0, sizeof(*out));
-    if (s_client.mutex == NULL) {
+    if (!ha_client_active())
+    {
         return;
     }
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
@@ -6901,20 +6959,23 @@ bool ha_client_get_http_context(ha_client_http_ctx_t *out) {
         return false;
     memset(out, 0, sizeof(*out));
 
-    char ws_url[APP_HA_WS_URL_MAX_LEN] = {0};
-    xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    safe_copy_cstr(ws_url, sizeof(ws_url), s_client.ws_url);
-    safe_copy_cstr(out->bearer_token, sizeof(out->bearer_token), s_client.access_token);
-    xSemaphoreGive(s_client.mutex);
-
-    if (ws_url[0] == '\0' || ha_auth_state_blocked())
-        return false; /* auxiliary fetches carry the token too */
-
-    if (!ha_client_build_http_request_context(ws_url, out->base_url, sizeof(out->base_url), out->host_header, sizeof(out->host_header),
-                                              out->cert_common_name, sizeof(out->cert_common_name))) {
+    const uint32_t epoch = ha_client_epoch();
+    if (!ha_lifecycle_current(&s_lifecycle, epoch) || !s_client.mutex || ha_auth_state_blocked())
+    {
         return false;
     }
-    return out->base_url[0] != '\0';
+
+    /* Endpoint and credentials are immutable after start. DNS may block, so
+     * validate the epoch again before releasing credentials to the caller. */
+    if (!ha_client_build_http_request_context(s_client.ws_url, out->base_url, sizeof(out->base_url), out->host_header,
+                                              sizeof(out->host_header), out->cert_common_name, sizeof(out->cert_common_name)) ||
+        !ha_lifecycle_current(&s_lifecycle, epoch) || ha_auth_state_blocked())
+    {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    safe_copy_cstr(out->bearer_token, sizeof(out->bearer_token), s_client.access_token);
+    return true;
 }
 
 void ha_client_set_aux_http_pressure(bool active, int64_t hold_ms) {
@@ -6939,6 +7000,10 @@ void ha_client_set_aux_http_pressure(bool active, int64_t hold_ms) {
 }
 
 bool ha_client_heavy_gate_is_busy(void) {
+    if (!ha_client_active() || !s_client.mutex)
+    {
+        return false; /* Independent HTTP cameras can run before HA is started. */
+    }
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     int64_t now_ms = esp_timer_get_time() / 1000;
     bool busy = ha_client_heavy_in_flight_locked() || (now_ms < s_client.heavy_ws_gate_next_allowed_unix_ms);
@@ -6973,6 +7038,10 @@ esp_err_t ha_client_get_room_areas_json(bool refresh, char **out_json) {
         return ESP_ERR_INVALID_ARG;
     }
     *out_json = NULL;
+    if (!ha_client_active())
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     const bool connected = ha_client_is_connected();
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
@@ -7018,8 +7087,9 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
         return ESP_ERR_NO_MEM;
     }
 
-    if (s_client.mutex == NULL) {
-        cJSON_AddStringToObject(root, "status", "disconnected");
+    if (!ha_client_active())
+    {
+        cJSON_AddStringToObject(root, "status", ha_client_enabled() ? "disconnected" : "disabled");
         cJSON_AddBoolToObject(root, "connected", false);
         cJSON_AddBoolToObject(root, "pending", false);
         cJSON_AddStringToObject(root, "domain", checked_domain);
@@ -7176,6 +7246,7 @@ esp_err_t ha_client_get_domain_entities_json(const char *domain, const char *sea
 }
 
 esp_err_t ha_client_call_service(const char *domain, const char *service, const char *json_service_data) {
+    const uint32_t epoch = ha_client_epoch();
     if (domain == NULL || service == NULL || domain[0] == '\0' || service[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
@@ -7239,13 +7310,14 @@ esp_err_t ha_client_call_service(const char *domain, const char *service, const 
     ha_client_trace_service_queued(req_id, domain, service, trace_entity_id, expected_state);
     /* A transport failure can be ambiguous. Never duplicate button, scene or
      * script effects by automatically resending a service request. */
-    esp_err_t err = ha_client_send_json_impl(root, false);
+    esp_err_t err = ha_client_send_json_impl(root, false, epoch);
     ha_client_trace_service_sent(req_id, err);
     cJSON_Delete(root);
     return err;
 }
 
-esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_response_cb_t cb, void *user) {
+esp_err_t ha_client_send_command_for_epoch(cJSON *command, ha_client_response_cb_t cb, void *user, uint32_t epoch)
+{
     if (command == NULL || cb == NULL || !ha_client_is_connected()) {
         esp_err_t why = (command == NULL || cb == NULL) ? ESP_ERR_INVALID_ARG : ESP_ERR_INVALID_STATE;
         cJSON_Delete(command); /* NULL-safe: the function owns the tree on every path */
@@ -7264,6 +7336,12 @@ esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_respons
     uint32_t req_id = ha_client_next_message_id();
     cJSON_AddNumberToObject(command, "id", (double) req_id);
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
+    if (!ha_lifecycle_current(&s_lifecycle, epoch))
+    {
+        xSemaphoreGive(s_client.mutex);
+        cJSON_Delete(command);
+        return ESP_ERR_INVALID_STATE;
+    }
     bool registered = ha_client_pending_response_register_locked(req_id, cb, user, ha_client_now_ms());
     if (registered) {
         s_client.call_response_req_inflight = true;
@@ -7277,7 +7355,7 @@ esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_respons
     }
 
     const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "type"));
-    esp_err_t err = ha_client_send_json_impl(command, !(kind && !strcmp(kind, "call_service")));
+    esp_err_t err = ha_client_send_json_impl(command, !(kind && !strcmp(kind, "call_service")), epoch);
     cJSON_Delete(command);
     if (err != ESP_OK) { /* free the slot so the caller's cb is not leaked */
         ha_client_response_cb_t evicted_cb = NULL;
@@ -7296,12 +7374,18 @@ esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_respons
     return err;
 }
 
+esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_response_cb_t cb, void *user)
+{
+    return ha_client_send_command_for_epoch(command, cb, user, ha_client_epoch());
+}
+
 esp_err_t ha_client_call_service_with_response(const char *domain,
                                                const char *service,
                                                const char *target_entity_id,
                                                const char *json_service_data,
                                                ha_client_response_cb_t cb,
                                                void *user) {
+    const uint32_t epoch = ha_client_epoch();
     if (domain == NULL || service == NULL || domain[0] == '\0' || service[0] == '\0' || cb == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -7330,7 +7414,7 @@ esp_err_t ha_client_call_service_with_response(const char *domain,
             cJSON_Delete(sd); /* NULL-safe */
         }
     }
-    return ha_client_send_command_with_response(root, cb, user);
+    return ha_client_send_command_for_epoch(root, cb, user, epoch);
 }
 
 void ha_client_cancel_pending_responses_for_user(void *user) {

@@ -139,15 +139,29 @@ static bool s_online;
 
 void sim_host_set_online(bool online) { s_online = online; }
 
-bool ha_client_is_connected(void)
+static bool s_enabled = true, s_configured = true;
+static uint32_t s_epoch = 1;
+
+void sim_ha_set(bool enabled, bool configured)
 {
-    return s_online;
+    if (enabled != s_enabled || configured != s_configured) ++s_epoch;
+    s_enabled = enabled;
+    s_configured = configured;
 }
 
-bool ha_client_is_initial_sync_done(void) { return s_online; }
+bool ha_client_enabled(void) { return s_enabled; }
+bool ha_client_active(void) { return s_enabled && s_configured; }
+uint32_t ha_client_epoch(void) { return s_epoch; }
+
+bool ha_client_is_connected(void)
+{
+    return ha_client_active() && s_online;
+}
+
+bool ha_client_is_initial_sync_done(void) { return ha_client_is_connected(); }
 bool ha_client_reconnect_available(void)
 {
-    return (!s_online || ha_auth_state_blocked()) && ha_auth_state_retry_available(esp_timer_get_time() / 1000);
+    return ha_client_active() && (!s_online || ha_auth_state_blocked()) && ha_auth_state_retry_available(esp_timer_get_time() / 1000);
 }
 bool ha_client_request_reconnect(void)
 {

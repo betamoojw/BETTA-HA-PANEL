@@ -488,6 +488,9 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("scanWifiBtn", "common.scan_wifi");
 
   setTextById("settingsHaHeading", "settings.ha.heading");
+  setTextById("settingsHaEnableLabel", "settings.ha.enable");
+  setTextById("addTileLocalOption", "layout.widgets.add_empty_tile");
+  renderHaSwitch();
   setTextById("settingsHaUrlLabel", "settings.ha.ws_url");
   setTextById("settingsHaTokenLabel", "settings.ha.token");
   setPlaceholderById("settingsHaToken", "settings.ha.token_placeholder");

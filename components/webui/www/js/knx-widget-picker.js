@@ -271,9 +271,12 @@ function cancelKnxWidgetPicker() {
 function showWidgetSource(source) {
   const select = knxField("addTileSource");
   if (!select) return;
+  const ha = knxField("addTileHaOption"), local = knxField("addTileLocalOption");
+  if (ha) ha.disabled = !haEnabled();
+  if (local) local.hidden = haEnabled();
   select.value = source;
   select.disabled = !!knxPickerTarget?.widget;
-  knxField("addTileHaPane")?.classList.toggle("hidden", source !== "ha");
+  knxField("addTileHaPane")?.classList.toggle("hidden", source === "knx");
   knxField("addTileKnxPane")?.classList.toggle("hidden", source !== "knx");
 }
 
@@ -544,7 +547,12 @@ function useKnxWidgetObject() {
 function renderKnxInspector(widget) {
   knxField("knxInspectorBinding")?.classList.toggle("hidden", !knxWidgetTypes.includes(widget?.type));
   const binding = widget?.binding, current = knxField("knxInspectorCurrent");
-  knxField("knxInspectorHa")?.classList.toggle("hidden", binding?.source !== "knx");
+  const ha = knxField("knxInspectorHa");
+  if (ha) {
+    ha.classList.toggle("hidden", binding?.source !== "knx");
+    ha.disabled = !haEnabled();
+    ha.title = ha.disabled ? t("settings.ha.disabled") : "";
+  }
   if (current) current.textContent = binding?.source === "knx" ? binding.object_id || Object.entries(binding.roles || {}).filter(([, id]) => id)
     .map(([role, id]) => t(`knx.role_${role}`) + " · " + id).join(" / ") : "";
   for (const input of [el.fHistoryPopup, el.fGraphHaHistory, el.fSliderEntityDomain, el.fButtonMode, el.fSensorView])
@@ -554,7 +562,7 @@ function renderKnxInspector(widget) {
 function bindKnxWidgetPicker() {
   const source = knxField("addTileSource");
   if (!source) return;
-  source.onchange = () => source.value === "knx" ? startKnxWidgetPicker() : openAddTileDialog();
+  source.onchange = () => source.value === "knx" ? startKnxWidgetPicker() : openAddTileDialog(false);
   knxField("knxInspectorChoose").onclick = () => startKnxWidgetPicker(selectedWidget());
   knxField("knxInspectorHa").onclick = () => openInspectorEntityPicker("primary");
   knxField("knxTileType").onchange = () => {

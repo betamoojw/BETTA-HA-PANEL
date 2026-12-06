@@ -135,6 +135,7 @@ async function evccDetectLoadpoints() {
   evccStatus(t("evcc.finding"));
   try {
     for (let poll = 0; poll < 60; poll++) {
+      if (generation !== evccLookupGeneration) return;
       const data = await apiGet("/api/ha/evcc" + (poll === 0 ? "?refresh=1" : ""));
       if (generation !== evccLookupGeneration || selectedWidget() !== widget) return;
       if (["error", "disconnected"].includes(data.status)) throw new Error(t("evcc.failed"));

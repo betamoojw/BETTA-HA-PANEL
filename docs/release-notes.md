@@ -9,6 +9,9 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- [Enable Home Assistant](home-assistant.md#turn-home-assistant-on-or-off) in the editor
+  switches the HA connection, widget source and LCD icon together without a restart.
+  Switching off retains credentials, bindings and local graph history. MQTT and KNX stay independent.
 - [Screenshots](development/screenshot-resources.md) can use lossless band
   compression when a large PNG or JPEG capture would exhaust PSRAM.
   On allocation failure, JPEG can retry once with smaller packed bands

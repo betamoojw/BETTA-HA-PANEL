@@ -6,8 +6,10 @@
  * @brief Fetch and decode still images for LVGL within shared transport and memory limits.
  */
 #include "ha/ha_cover_fetcher.h"
-#include "ha/cover_jpeg.h"
 #include "camera/camera_source_fetch.h"
+#include "camera/camera_store.h"
+#include "ha/cover_jpeg.h"
+#include "ha/ha_request_epoch.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -211,7 +213,7 @@ static bool cover_request_cancelled(cover_request_lifetime_t *lifetime)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool cancelled = lifetime->cancelled;
     xSemaphoreGive(s_lock);
-    return cancelled;
+    return cancelled || (lifetime->ha_epoch && !ha_request_current(lifetime->ha_epoch));
 }
 
 static void cover_request_finish(cover_request_lifetime_t *lifetime)
@@ -1497,7 +1499,7 @@ static const char *cover_header_or_dash(esp_http_client_handle_t cli, const char
     return "-";
 }
 
-static esp_err_t cover_download(const char *url, http_sink_t *sink)
+static esp_err_t cover_download(const char *url, http_sink_t *sink, uint32_t epoch)
 {
     if (!strncmp(url, "betta-camera:", 13))
         return camera_source_fetch(url + 13, &sink->buf, &sink->len);
@@ -1578,6 +1580,10 @@ static esp_err_t cover_download(const char *url, http_sink_t *sink)
         esp_http_client_set_header(cli, "Authorization", work->auth);
     }
 
+    if (!ha_request_current(epoch))
+    {
+        goto client_cleanup;
+    }
     esp_err_t err = esp_http_client_open(cli, 0);
     if (err != ESP_OK)
     {
@@ -1639,6 +1645,11 @@ static esp_err_t cover_download(const char *url, http_sink_t *sink)
     const bool known_length = (content_length > 0);
     while (true)
     {
+        if (!ha_request_current(epoch))
+        {
+            ret = ESP_ERR_INVALID_STATE;
+            break;
+        }
         int read_len = esp_http_client_read(cli, (char *) read_buf, COVER_HTTP_READ_CHUNK);
         if (read_len < 0)
         {
@@ -2443,7 +2454,7 @@ static void cover_task(void *arg)
                 break;
             }
 
-            download_err = cover_download(req.url, &sink);
+            download_err = cover_download(req.url, &sink, req.lifetime->ha_epoch);
             ha_client_set_aux_http_pressure(false, 0);
             if (download_err == ESP_OK)
             {
@@ -2647,8 +2658,13 @@ esp_err_t ha_cover_fetcher_request(const char *entity_picture, int target_w, int
     {
         return ESP_ERR_INVALID_ARG;
     }
-    if (ha_auth_state_blocked() || (cover_url_is_camera_proxy(entity_picture) && !ha_client_is_connected()))
+    bool ha = strncmp(entity_picture, "betta-camera:", 13) || camera_store_uses_ha(entity_picture + 13);
+    uint32_t epoch = ha ? ha_client_epoch() : 0;
+    if (ha &&
+        (!ha_request_current(epoch) || ha_auth_state_blocked() || (cover_url_is_camera_proxy(entity_picture) && !ha_client_is_connected())))
+    {
         return ESP_ERR_INVALID_STATE;
+    }
     if (target_w < COVER_MIN_W)
         target_w = COVER_MIN_W;
     if (target_h < COVER_MIN_H)
@@ -2668,6 +2684,7 @@ esp_err_t ha_cover_fetcher_request(const char *entity_picture, int target_w, int
     cover_request_lifetime_cancel(s_requests, user); /* only the newest request may answer this consumer */
     cover_request_lifetime_add(&s_requests, req.lifetime, user);
     req.lifetime->camera = cover_url_is_camera_proxy(entity_picture);
+    req.lifetime->ha_epoch = epoch;
     xSemaphoreGive(s_lock);
 
     if (xQueueSend(s_queue, &req, 0) != pdTRUE)

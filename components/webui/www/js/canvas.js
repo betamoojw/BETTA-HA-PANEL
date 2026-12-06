@@ -115,7 +115,7 @@ function renderEntityOptions() {
 
   document.querySelectorAll("[data-inspector-entity-target]").forEach((button) => {
     const target = inspectorEntityPickerTarget(button.dataset.inspectorEntityTarget || "");
-    button.disabled = !target;
+    button.disabled = !haEnabled() || !target;
   });
 }
 
@@ -850,7 +850,9 @@ function renderCanvas() {
     const previewState = isEmptyTile ? "design" : (previewSourceState(previewId) || "unavailable");
     box.classList.toggle("matte-on", ["on", "open", "playing", "home"].includes(String(previewState).toLowerCase()));
     let extraHint = "";
-    if (widget.type === "solar_forecast") {
+    if (haPreviewUnavailable(widget)) {
+      box.innerHTML = tilePreviewMarkup(widget);
+    } else if (widget.type === "solar_forecast") {
       box.innerHTML = solarPreviewMarkup(widget);
     } else if (widget.type === "car_widget") {
       box.innerHTML = carPreviewMarkup(widget);
@@ -1509,7 +1511,9 @@ async function fetchAllRoomItems({ search = "", maxAgeMs = ROOM_ITEMS_MAX_AGE_MS
   const url = "/api/ha/light_entities?" + new URLSearchParams(search ? { domain: "room", search } : { domain: "room" });
   let refresh = false;
   let refreshed = false;
+  const revision = haAccess.revision;
   for (let poll = 0; poll < 120; poll++) {
+    if (revision !== haAccess.revision) throw new Error(t("common.request_failed"));
     const data = await apiGet(url + (refresh ? "&refresh=1" : ""));
     if (refresh) {
       refresh = false;

@@ -168,6 +168,7 @@ typedef enum
 
 static lv_timer_t *s_conn_popup_timer = NULL;
 static conn_popup_kind_t s_conn_popup_kind;
+static uint32_t s_popup_ha_epoch;
 static lv_obj_t *s_conn_popup_row_labels[CONN_POPUP_MAX_ROWS];
 static int s_conn_popup_row_count = 0;
 static lv_obj_t *s_conn_retry_button, *s_conn_retry_label, *s_conn_retry_hint;
@@ -202,7 +203,7 @@ static void conn_popup_retry_update(void)
 
 static void conn_popup_retry_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED || !ha_client_request_reconnect())
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED || s_popup_ha_epoch != ha_client_epoch() || !ha_client_request_reconnect())
     {
         return;
     }
@@ -358,7 +359,11 @@ static void conn_popup_build_rows(conn_popup_kind_t kind, conn_popup_row_t *rows
     {
         /* ---- Home Assistant (the card's title names it) ---- */
         row = conn_popup_push(rows, row_count, txt_status, false);
-        if (ha_auth_state_blocked())
+        if (have_settings && (!settings->ha_ws_url[0] || !settings->ha_access_token[0]))
+        {
+            snprintf(row->value, sizeof(row->value), "%s", ui_i18n_get("boot.set_ha_url_token", "Enter Home Assistant URL and token"));
+        }
+        else if (ha_auth_state_blocked())
         {
             snprintf(row->value, sizeof(row->value), "%s", txt_disconnected);
         }
@@ -685,7 +690,20 @@ void ui_conn_popup_show_network(void)
 
 void ui_conn_popup_show_ha(void)
 {
-    ui_pages_show_connectivity_popup(CONN_POPUP_HA);
+    const uint32_t epoch = ha_client_epoch();
+    if (ha_client_enabled())
+    {
+        s_popup_ha_epoch = epoch;
+        ui_pages_show_connectivity_popup(CONN_POPUP_HA);
+    }
+}
+
+void ui_conn_popup_dismiss_stale_ha(void)
+{
+    if (s_conn_popup_overlay && s_conn_popup_kind == CONN_POPUP_HA && s_popup_ha_epoch != ha_client_epoch())
+    {
+        lv_obj_delete(s_conn_popup_overlay);
+    }
 }
 
 void ui_conn_popup_show_mqtt(void)

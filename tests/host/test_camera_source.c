@@ -49,6 +49,10 @@ int64_t esp_timer_get_time(void)
 size_t heap_caps_get_free_size(unsigned caps){(void)caps;return 64000;}
 size_t heap_caps_get_largest_free_block(unsigned caps){(void)caps;return 32000;}
 bool ha_client_is_connected(void){return ha_ready;}
+static uint32_t ha_epoch;
+static bool toggle_in_read;
+bool ha_client_active(void){return ha_epoch != 0;}
+uint32_t ha_client_epoch(void){return ha_epoch;}
 bool ha_client_heavy_gate_is_busy(void){return heavy;}
 uint32_t camera_store_generation(void)
 {
@@ -116,6 +120,8 @@ int esp_http_client_read(esp_http_client_handle_t h, char *out, int length)
     clock_us += 1000;
     if (alter_generation)
         generation++;
+    if (toggle_in_read)
+        ha_epoch += 2;
     if (stall)
         return 0;
     size_t n = 8 - position;
@@ -199,6 +205,11 @@ int main(void)
     CHECK(fetch("missing") != ESP_OK && opens == before);
     strcpy(source.source, "ha");
     strcpy(source.entity_id, "camera.entry");
+    CHECK(fetch("door") != ESP_OK && opens == before); /* Independent HTTP worked with HA off. */
+    ha_epoch = 1;
+    toggle_in_read = true;
+    CHECK(fetch("door") != ESP_OK);
+    toggle_in_read = false;
     CHECK(fetch("door") == ESP_OK);
     CHECK(!strcmp(target, "http://ha.test:8123/api/camera_proxy/camera.entry"));
     CHECK(!strcmp(auth, "Bearer synthetic-ha-secret") && !username[0] && !password[0]);

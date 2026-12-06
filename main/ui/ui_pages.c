@@ -29,6 +29,7 @@
 #include "esp_timer.h"
 
 #include "app_config.h"
+#include "ha/ha_client.h"
 #include "knx/knx_widget.h"
 #include "net/mqtt_mgr.h"
 #include "net/update_check.h"
@@ -873,8 +874,12 @@ static void ui_pages_layout_topbar_right(void)
         lv_obj_align(s_knx_chip, LV_ALIGN_RIGHT_MID, x, 0);
         x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
     }
-    lv_obj_align(s_api_chip, LV_ALIGN_RIGHT_MID, x, 0);
-    lv_coord_t right_start = APP_VIEW_WIDTH + x - TOPBAR_STATUS_CHIP_W;
+    if (!lv_obj_is_hidden(s_api_chip))
+    {
+        lv_obj_align(s_api_chip, LV_ALIGN_RIGHT_MID, x, 0);
+        x -= TOPBAR_STATUS_CHIP_W + TOPBAR_CHIP_GAP;
+    }
+    lv_coord_t right_start = APP_VIEW_WIDTH + x + TOPBAR_CHIP_GAP;
     if (s_auxiliary_chip != NULL && !lv_obj_is_hidden(s_auxiliary_chip))
     {
         lv_obj_update_layout(s_auxiliary_chip);
@@ -947,6 +952,13 @@ static void draw_knx_icon(lv_event_t *event)
 static void ui_pages_refresh_integrations(void)
 {
     bool changed = false;
+    ui_conn_popup_dismiss_stale_ha();
+    const bool ha_enabled = ha_client_enabled();
+    if (s_api_chip && lv_obj_is_hidden(s_api_chip) == ha_enabled)
+    {
+        lv_obj_set_hidden(s_api_chip, !ha_enabled);
+        changed = true;
+    }
     const bool enabled = knx_service_enabled();
     if (s_knx_chip && lv_obj_is_hidden(s_knx_chip) == enabled)
     {

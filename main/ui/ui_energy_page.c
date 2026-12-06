@@ -1720,6 +1720,12 @@ static void energy_recompute(energy_page_ctx_t *ctx)
         return;
     }
 
+    if (!ha_client_active())
+    {
+        energy_recompute_ha_energy_placeholder(ctx);
+        lv_label_set_text(ctx->stat_today_label, ui_i18n_get("common.unavailable", "unavailable"));
+        return;
+    }
     if (strcmp(ctx->config.source, ENERGY_SOURCE_MANUAL) != 0)
     {
         energy_recompute_ha_energy(ctx);
@@ -2375,6 +2381,12 @@ static void ui_energy_page_apply_all_states_inner(ui_energy_page_instance_t *ins
     }
 
     energy_page_ctx_t *ctx = (energy_page_ctx_t *) instance->ctx;
+    if (!ha_client_active())
+    {
+        memset(ctx->slots, 0, sizeof(ctx->slots));
+        energy_recompute(ctx);
+        return;
+    }
     if (strcmp(ctx->config.source, ENERGY_SOURCE_MANUAL) != 0)
     {
         const char *soc_entity = ctx->config.battery_soc_entity_id;

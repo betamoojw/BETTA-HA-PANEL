@@ -99,6 +99,29 @@ bool camera_store_local(camera_config_t *out)
     return true;
 }
 
+bool camera_store_uses_ha(const char *id)
+{
+    if (id && !strcmp(id, "local"))
+    {
+        return false;
+    }
+    if (!id || !s_mutex || xSemaphoreTake(s_mutex, 0) != pdTRUE)
+    {
+        return true;
+    }
+    bool ha = true;
+    for (int i = 0; i < s_settings.source_count; ++i)
+    {
+        if (!strcmp(id, s_settings.sources[i].id))
+        {
+            ha = !strcmp(s_settings.sources[i].source, "ha");
+            break;
+        }
+    }
+    xSemaphoreGive(s_mutex);
+    return ha;
+}
+
 bool camera_store_source(const char *id, camera_source_t *out)
 {
     if (!id || !out || !s_mutex || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(100)) != pdTRUE)

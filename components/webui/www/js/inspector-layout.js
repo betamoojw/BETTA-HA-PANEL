@@ -214,7 +214,8 @@ function refreshInspectorEntityRows() {
     row.button.classList.toggle("is-empty", !id);
     row.button.classList.toggle("is-missing", !known);
     row.button.title = !id ? "" : known ? id : `${id} \u00B7 ${t("layout.inspector.entity_missing")}`;
-    row.button.disabled = row.input.disabled || row.input.readOnly;
+    row.button.disabled = !haEnabled() || row.input.disabled || row.input.readOnly;
+    if (!haEnabled()) row.button.title = t("settings.ha.disabled");
     const caption = row.caption.textContent.trim() || t("layout.inspector.entity");
     row.role.textContent = caption.replace(/\s*\(.*$/, "");
     row.role.title = row.role.textContent === caption ? "" : caption;

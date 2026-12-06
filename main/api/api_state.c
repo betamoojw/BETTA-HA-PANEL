@@ -10,7 +10,9 @@
 
 #include "cJSON.h"
 
+#include "api/api_time_status.h"
 #include "app_config.h"
+#include "ha/ha_client.h"
 #include "ha/ha_model.h"
 
 static void set_json_headers(httpd_req_t *req)
@@ -73,7 +75,9 @@ esp_err_t api_state_get_handler(httpd_req_t *req)
     size_t count = 0;
     size_t total = 0;
     const size_t offset = parse_offset(offset_raw);
-    if (entity_id[0] != '\0')
+    api_ha_status_add(root);
+    const bool active = ha_client_active();
+    if (active && entity_id[0] != '\0')
     {
         ha_state_t state = {0};
         if (ha_model_get_state(entity_id, &state))
@@ -83,7 +87,7 @@ esp_err_t api_state_get_handler(httpd_req_t *req)
             total = 1;
         }
     }
-    else
+    else if (active)
     {
         const size_t max_items = 128;
         ha_state_t *states = calloc(max_items, sizeof(ha_state_t));

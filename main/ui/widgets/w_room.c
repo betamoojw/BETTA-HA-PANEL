@@ -143,6 +143,11 @@ static void room_evaluate(w_room_ctx_t *ctx)
     ctx->presence_total = ctx->presence_on = 0;
     ctx->batteries_low = 0;
     ctx->temp_unit[0] = '\0';
+    if (!ha_client_active())
+    {
+        ctx->extra_usable = false;
+        return;
+    }
 
     ha_state_t *st = ui_calloc_prefer_psram(1, sizeof(*st));
     if (st == NULL)

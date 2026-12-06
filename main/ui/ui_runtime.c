@@ -550,8 +550,8 @@ static void ui_runtime_refresh_topbar_stocks(void)
             continue;
         }
         memset(&state, 0, sizeof(state));
-        if (!ha_model_get_state(entity_id, &state) || state.state[0] == '\0' || strcmp(state.state, "unknown") == 0 ||
-            strcmp(state.state, "unavailable") == 0)
+        if (!ha_client_active() || !ha_model_get_state(entity_id, &state) || state.state[0] == '\0' ||
+            strcmp(state.state, "unknown") == 0 || strcmp(state.state, "unavailable") == 0)
         {
             continue;
         }
@@ -748,8 +748,8 @@ static void ui_runtime_refresh_topbar(void)
     bool upstream_ready = link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA;
     uint64_t now_ms = esp_timer_get_time() / 1000;
     unsigned connection_alerts =
-        alert_policy_connections(now_ms, s_alert_wifi_expected, upstream_ready, s_alert_ha_expected, ha_status_available, ha_connected,
-                                 s_alert_mqtt_expected, mqtt_mgr_is_connected());
+        alert_policy_connections(now_ms, s_alert_wifi_expected, upstream_ready, s_alert_ha_expected && ha_client_enabled(),
+                                 ha_status_available, ha_connected, s_alert_mqtt_expected, mqtt_mgr_is_connected());
     if (connection_alerts & ALERT_CONNECTION_WIFI_DOWN)
     {
         ui_alert_center_set(
@@ -950,7 +950,7 @@ static void ui_runtime_apply_entity_state_ex(const char *entity_id, bool mark_un
 
     memset(&s_state_scratch, 0, sizeof(s_state_scratch));
     ha_state_version_t version;
-    bool found = ha_model_get_state_versioned(entity_id, &s_state_scratch, &version);
+    bool found = ha_client_active() && ha_model_get_state_versioned(entity_id, &s_state_scratch, &version);
     for (size_t i = 0; i < s_widget_count; i++)
     {
         const bool is_primary = (strncmp(entity_id, s_widgets[i].entity_id, APP_MAX_ENTITY_ID_LEN) == 0);
@@ -1013,8 +1013,14 @@ static void ui_runtime_apply_widget_current_state(ui_widget_instance_t *widget, 
     if (knx_binding_id(widget->entity_id))
     {
         ui_knx_apply(widget, &s_state_scratch);
+        return;
     }
-    else if (widget->entity_id[0] != '\0')
+    if (!ha_client_active())
+    {
+        ui_widget_factory_invalidate_ha(widget);
+        return;
+    }
+    if (widget->entity_id[0] != '\0')
     {
         memset(&s_state_scratch, 0, sizeof(s_state_scratch));
         bool found = ha_model_get_state(widget->entity_id, &s_state_scratch);
@@ -1963,6 +1969,10 @@ static void ui_runtime_load_alerts(cJSON *root)
 /* Called with the display lock held for every changed entity (and once to prime after a layout load). */
 static void ui_runtime_check_alerts(const char *entity_id)
 {
+    if (!ha_client_active())
+    {
+        return;
+    }
     for (size_t i = 0; i < s_alert_count; i++)
     {
         ui_alert_t *alert = &s_alerts[i];
@@ -2235,6 +2245,53 @@ static void ui_runtime_handle_event(const app_event_t *event)
     }
 }
 
+/* Reconcile switches even when events were lost or a quick off/on ends at
+ * the same connection status. Keep graph instances and their history intact. */
+static void ui_runtime_refresh_ha_session(void)
+{
+    static uint32_t shown_epoch;
+    static size_t next_widget = SIZE_MAX;
+    const uint32_t epoch = ha_client_epoch();
+    if ((epoch == shown_epoch && next_widget == SIZE_MAX) || !display_lock(20))
+    {
+        return;
+    }
+    if (epoch != shown_epoch)
+    {
+        shown_epoch = epoch;
+        next_widget = 0;
+        s_model_change_count = s_model_change_index = 0;
+        s_last_model_revision = 0;
+        memset(s_applied_states, 0, APP_HA_MAX_STATES * sizeof(*s_applied_states));
+        for (size_t i = 0; i < s_alert_count; i++)
+        {
+            s_alerts[i].primed = s_alerts[i].active = false;
+            ui_alert_center_clear(UI_ALERT_ENTITY_0 + i);
+        }
+        s_topbar_cache = (ui_topbar_cache_t) {0};
+        ui_runtime_refresh_topbar();
+        ui_pages_set_topbar_weather(false, 0.0f, NULL, 0U);
+        ui_runtime_refresh_topbar_stocks();
+        for (size_t i = 0; i < s_energy_page_count; i++)
+        {
+            ui_energy_page_apply_all_states(&s_energy_pages[i]);
+        }
+    }
+    for (unsigned n = 0; n < 4 && next_widget < s_widget_count; ++n)
+    {
+        ui_widget_instance_t *widget = &s_widgets[next_widget++];
+        if (ui_widget_factory_invalidate_ha(widget) && ha_client_active())
+        {
+            ui_runtime_apply_widget_current_state(widget, false);
+        }
+    }
+    if (next_widget >= s_widget_count)
+    {
+        next_widget = SIZE_MAX;
+    }
+    display_unlock();
+}
+
 static void ui_runtime_task(void *arg)
 {
     (void) arg;
@@ -2245,6 +2302,7 @@ static void ui_runtime_task(void *arg)
         screen_settings_process(); /* Flash writes must run outside the LVGL lock. */
         ui_conn_popup_process_network();
         ui_pages_process_wifi_signal();
+        ui_runtime_refresh_ha_session();
         app_event_t event = {0};
         while (app_events_receive(&event, 0))
         {
@@ -2302,7 +2360,10 @@ static void ui_runtime_task(void *arg)
             display_unlock();
         }
 
-        ui_runtime_reconcile_step(now_ms);
+        if (ha_client_active())
+        {
+            ui_runtime_reconcile_step(now_ms);
+        }
         if (ui_knx_refresh_pending() && display_lock(20))
         {
             ui_knx_drain(s_widgets, s_widget_count, &s_state_scratch);

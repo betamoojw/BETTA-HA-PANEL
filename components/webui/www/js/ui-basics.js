@@ -219,7 +219,7 @@ const HA_AUTH_REASONS = ["token_rejected", "forbidden", "not_admin"];
 function renderHaAuthBanner(reason) {
   const banner = document.getElementById("haAuthBanner");
   if (!banner) return;
-  const known = HA_AUTH_REASONS.includes(reason);
+  const known = haEnabled() && HA_AUTH_REASONS.includes(reason);
   banner.hidden = !known;
   if (!known) return;
   document.getElementById("haAuthTitle").textContent = t(`ha_auth.${reason}.title`);
@@ -389,6 +389,7 @@ function bindCrashBanner() {
 }
 
 async function loadAppVersion() {
+  const revision = haAccess.revision;
   try {
     const payload = await apiGet("/api/version");
     const supportsRemote = (payload?.remote_display_supported ?? payload?.remote_display) === true;
@@ -407,7 +408,7 @@ async function loadAppVersion() {
     editor.appSafeMode = payload?.safe_mode === true;
     const safeBanner = document.getElementById("safeModeBanner");
     if (safeBanner) safeBanner.hidden = !editor.appSafeMode;
-    renderHaAuthBanner(payload?.ha_auth);
+    if (revision === haAccess.revision) renderHaAuthBanner(payload?.ha_auth);
     renderCrashBanner(payload?.coredump);
     if (payload?.coredump?.present) loadCrashTime();
     editor.appComponents = payload?.components && typeof payload.components === "object" ? payload.components : null;
@@ -445,6 +446,7 @@ async function loadAppVersion() {
 }
 
 async function loadHaDiagnostics() {
+  if (!haEnabled()) return;
   try {
     const payload = await apiGet("/api/ha/diagnostics");
     if (!payload || typeof payload !== "object") return;

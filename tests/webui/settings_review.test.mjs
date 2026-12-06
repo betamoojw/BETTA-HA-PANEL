@@ -26,6 +26,7 @@ test("setup URL suggestion inserts an editable value which reaches saved setting
   run("el.provHaUrl.value = el.provHaUrl.value.replace('homeassistant.local', '192.0.2.10'); el.provHaToken.value = 'synthetic-token'");
   await run("el.provHaSaveBtn.onclick()");
   assert.equal(run("puts[0].ha.ws_url"), "ws://192.0.2.10:8123/api/websocket");
+  assert.equal(run("puts[0].ha.enabled"), true);
   assert.equal(run("puts[0].reboot"), true);
 });
 
@@ -49,6 +50,7 @@ test("skipping HA saves only the device choice, opens the editor, and survives a
   assert.equal(run("started"), 0);
   run("finishSkip({ok:true,rebooting:false})");
   await skip;
+  assert.equal(run("editor.settings.ha.enabled"), false);
   assert.equal(run("started"), 1);
   assert.equal(run("el.provHaToken.value"), "");
   assert.equal(run("el.provHaToken.type"), "password");

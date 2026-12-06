@@ -141,6 +141,23 @@ int sim_camera_regression(void)
         lv_obj_delete(widget.obj);advance();
     }
     sim_camera_output_enabled(true);
+    /* An explicit local/IP source overrides even a stale camera.* binding. */
+    sim_ha_set(false, true);
+    CHECK(w_camera_create(&def, lv_screen_active(), &widget) == ESP_OK);
+    advance(); advance();
+    w_camera_mark_unavailable(&widget);
+    CHECK(sim_camera_active() == 1 && visible_images(widget.obj));
+    lv_obj_delete(widget.obj);
+    strcpy(def.camera_source, "proxy");
+    CHECK(w_camera_create(&def, lv_screen_active(), &widget) == ESP_OK); advance();
+    CHECK(!sim_camera_active() && visible_text(widget.obj, unavailable));
+    sim_ha_set(true, true); advance(); advance();
+    CHECK(sim_camera_active() == 1 && visible_images(widget.obj));
+    sim_ha_set(false, true); advance();
+    CHECK(!sim_camera_active() && !visible_images(widget.obj) && visible_text(widget.obj, unavailable));
+    sim_ha_set(true, true); advance(); advance();
+    CHECK(sim_camera_active() == 1 && visible_images(widget.obj));
+    lv_obj_delete(widget.obj);
     printf("camera lifecycle: %u checks passed\n", checks);
     return 0;
 }

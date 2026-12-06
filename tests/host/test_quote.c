@@ -88,9 +88,18 @@ static void test_registry_platform(void)
     }
     /* A multi-page stock layout can exceed the old 256-entry registry cache in one lookup. */
     static char many[1056][APP_MAX_ENTITY_ID_LEN];
-    for (size_t i = 0; i < 1056; i++) snprintf(many[i], sizeof(many[i]), "sensor.stock_%zu", i);
-    Q_CHECK(ha_display_precision_set_wanted((const char *)many, 1056));
+    const size_t count = sizeof(many) / sizeof(many[0]);
+    const size_t expected = count < HA_LAYOUT_ENTITY_CAPACITY ? count : HA_LAYOUT_ENTITY_CAPACITY;
+    for (size_t i = 0; i < count; i++) snprintf(many[i], sizeof(many[i]), "sensor.stock_%zu", i);
+    Q_CHECK(ha_display_precision_set_wanted((const char *)many, count));
     uint32_t message = 10000;
+    /* Suspending HA must rewind the in-flight batch and reject its late reply. */
+    const uint32_t cancelled = message++;
+    req = ha_display_precision_next_request(cancelled, 0);
+    Q_CHECK(req != NULL);
+    cJSON_Delete(req);
+    ha_display_precision_cancel();
+    Q_CHECK(ha_display_precision_is_due(0));
     size_t loaded = 0;
     while (ha_display_precision_is_due(0)) {
         cJSON *request = ha_display_precision_next_request(message, 0);
@@ -99,19 +108,26 @@ static void test_registry_platform(void)
         cJSON *result = cJSON_CreateObject();
         const cJSON *requested;
         cJSON_ArrayForEach(requested, cJSON_GetObjectItemCaseSensitive(request, "entity_ids")) {
+            Q_CHECK(loaded < expected && strcmp(requested->valuestring, many[loaded]) == 0);
             cJSON *entry = cJSON_AddObjectToObject(result, requested->valuestring);
             cJSON_AddStringToObject(entry, "platform", "easy_stock");
             loaded++;
+        }
+        if (message == cancelled + 1) {
+            Q_CHECK(!ha_display_precision_handle_result(cancelled, true, result, test_platform_changed));
+            Q_CHECK(ha_display_precision_platform(many[0]) == NULL);
         }
         Q_CHECK(ha_display_precision_handle_result(message++, true, result, test_platform_changed));
         cJSON_Delete(result);
         cJSON_Delete(request);
     }
-    Q_CHECK(loaded == 1056);
-    Q_CHECK(strcmp(ha_display_precision_platform(many[1055]), "easy_stock") == 0);
+    Q_CHECK(loaded == expected);
+    const char *last = ha_display_precision_platform(many[expected - 1]);
+    Q_CHECK(last && strcmp(last, "easy_stock") == 0);
+    if (expected < count) Q_CHECK(ha_display_precision_platform(many[expected]) == NULL);
     Q_CHECK(ha_display_precision_set_wanted(NULL, 0));
     Q_CHECK(!ha_display_precision_is_due(0));
-    Q_CHECK(ha_display_precision_platform(many[1055]) == NULL);
+    Q_CHECK(ha_display_precision_platform(many[expected - 1]) == NULL);
 }
 
 bool test_quote(void)

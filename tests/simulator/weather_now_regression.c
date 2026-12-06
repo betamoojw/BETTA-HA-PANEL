@@ -123,7 +123,15 @@ void sim_weather_now_regression(void (*delay)(uint32_t))
     lv_obj_send_event(ctx->chip[0], LV_EVENT_CLICKED, NULL); advance();
     CHECK(!ctx->show_forecast && !lv_obj_is_hidden(ctx->hourly_strip));
     lv_obj_send_event(widget.obj, LV_EVENT_CLICKED, NULL); advance();
-    CHECK(ctx->popup != NULL); close_popup(ctx);
+    CHECK(ctx->popup != NULL && ctx->hourly.count > 0);
+    const uint32_t stale_token = ctx->hourly_token;
+    sim_ha_set(false, true);
+    CHECK(ui_widget_factory_invalidate_ha(&widget));
+    CHECK(!ctx->popup && !ctx->available && !ctx->hourly.count);
+    sim_ha_set(true, true);
+    reply = hourly_result(); weather_hourly_simulator_reply(stale_token, reply); cJSON_Delete(reply);
+    ui_widget_factory_apply_state(&widget, &state); advance();
+    CHECK(ctx->available && !ctx->hourly.count);
     lv_obj_delete(widget.obj); advance();
     /* A tile too short for a full column shows the current weather alone, with the switch still there. */
     def.h = 150; def.w = 300; /* below the minimum on purpose: no board has room for a column under the header */

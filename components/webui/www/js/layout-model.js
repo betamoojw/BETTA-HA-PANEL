@@ -418,6 +418,11 @@ function entitySourceMetadataKnown(entity, type, slot) {
 function refreshEntitySourceWarning(widget = selectedWidget()) {
   const warning = el.entitySourceWarning;
   if (!warning) return;
+  if (haWidgetDisabled(widget)) {
+    warning.textContent = t("settings.ha.disabled");
+    warning.classList.remove("hidden");
+    return;
+  }
   const invalid = [], pending = [];
   if (["air_quality_tile", "energy_timeline", "energy_price_forecast", "parqet_portfolio"].includes(widget?.type)) {
     const fields = [["entity_id", "primary", "layout.inspector.entity_" + widget.type]];
@@ -550,9 +555,19 @@ function createWidgetIdForPage(page, type) {
 }
 
 async function apiGet(path, signal) {
+  const ha = /^\/api\/(ha\/|(?:state|entities)(?:\?|$))/.test(path);
+  const revision = haAccess.revision;
+  if (ha && !haEnabled()) throw new Error(t("settings.ha.disabled"));
+  const request = ha ? ++haAccess.request : 0;
   const response = await fetch(path, { cache: "no-store", signal });
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  return response.json();
+  const data = await response.json();
+  if (ha && revision !== haAccess.revision) throw new Error(t("common.request_failed"));
+  if (ha && data.status === "disabled") {
+    if (!haAccess.saving) receiveHaStatus({ha_enabled: false}, request);
+    throw new Error(t("settings.ha.disabled"));
+  }
+  return data;
 }
 
 function setEntityOptionsList(target, entities) {
@@ -829,6 +844,7 @@ function inspectorEntityPickerTarget(targetKey) {
 }
 
 async function openInspectorEntityPicker(targetKey, options = {}) {
+  if (!haEnabled()) return setStatus(t("settings.ha.disabled"), true);
   const target = inspectorEntityPickerTarget(targetKey);
   if (!target) return;
   if (options.stockMulti && inspectorWidgetType() === "stock_quotes") {
@@ -954,6 +970,7 @@ function openPageSensorPicker(input) {
 }
 
 function scheduleEntityAutocomplete(kind, immediate = false) {
+  if (!haEnabled()) return;
   const isSecondary = kind === "secondary";
   const isTertiary = kind === "tertiary";
   const state = isTertiary ? entityAutocomplete.tertiary : (isSecondary ? entityAutocomplete.secondary : entityAutocomplete.primary);
@@ -1178,11 +1195,20 @@ async function loadLayout() {
 }
 
 // The panel answers /api/entities and /api/state in pages of 128; a layout can use more entities than that.
-async function apiGetAllItems(path) {
+async function apiGetAllItems(path, signal) {
   const items = [];
+  const request = ++haAccess.request;
+  let revision = haAccess.revision;
   for (let page = 0; page < 64; page += 1) {
     const separator = path.includes("?") ? "&" : "?";
-    const data = await apiGet(page === 0 ? path : `${path}${separator}offset=${items.length}`);
+    const data = await apiGet(page === 0 ? path : `${path}${separator}offset=${items.length}`, signal);
+    if (revision !== haAccess.revision) throw new Error(t("common.request_failed"));
+    if (path === "/api/state") {
+      if (haAccess.saving || request < haAccess.applied) throw new Error(t("common.request_failed"));
+      receiveHaStatus(data, request);
+      if (!haEnabled() || (page && revision !== haAccess.revision)) throw new Error(t("common.request_failed"));
+      revision = haAccess.revision;
+    }
     const pageItems = Array.isArray(data.items) ? data.items : [];
     items.push(...pageItems);
     if (pageItems.length === 0 || !Number.isFinite(data.total) || items.length >= data.total) break;
@@ -1191,18 +1217,24 @@ async function apiGetAllItems(path) {
 }
 
 async function loadEntities() {
+  if (!haEnabled()) return;
+  const revision = haAccess.revision;
   try {
-    editor.entities = await apiGetAllItems("/api/entities");
+    const items = await apiGetAllItems("/api/entities");
+    if (revision !== haAccess.revision) return;
+    editor.entities = items;
     renderEntityOptions();
     renderCanvas(); // the sensor and gauge previews show each entity's unit
   } catch (err) {
-    setStatus(t("layout.status.entity_fetch_failed", { error: err.message }), true);
+    if (revision === haAccess.revision) setStatus(t("layout.status.entity_fetch_failed", { error: err.message }), true);
   }
 }
 
-async function refreshStates() {
+async function refreshStates(signal) {
+  if (!haEnabled()) return;
   try {
-    const items = await apiGetAllItems("/api/state");
+    const items = await apiGetAllItems("/api/state", signal);
+    if (!haEnabled()) return;
     editor.states = new Map();
     editor.stateMeta = new Map();
     for (const item of items) {
@@ -1246,6 +1278,8 @@ async function refreshStates() {
 }
 
 async function loadEnergyPreview() {
+  if (!haEnabled()) return;
+  const revision = haAccess.revision;
   if (!layoutHasHaEnergyPage()) {
     if (editor.energySnapshot !== null) {
       editor.energySnapshot = null;
@@ -1254,9 +1288,12 @@ async function loadEnergyPreview() {
     return;
   }
   try {
-    editor.energySnapshot = await apiGet("/api/ha/energy");
+    const snapshot = await apiGet("/api/ha/energy");
+    if (revision !== haAccess.revision) return;
+    editor.energySnapshot = snapshot;
     renderCanvas();
   } catch (_) {
+    if (revision !== haAccess.revision) return;
     if (editor.energySnapshot !== null) {
       editor.energySnapshot = null;
       renderCanvas();

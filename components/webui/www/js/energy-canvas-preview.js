@@ -131,6 +131,10 @@ function energyPreviewFlowMarkup(id, visible, path, dot) {
 }
 
 function renderEnergyCanvasPreview(page) {
+  if (!haEnabled()) {
+    el.canvas.textContent = t("settings.ha.disabled");
+    return;
+  }
   const energy = page.energy || {};
   const source = energy.source === ENERGY_SOURCE_MANUAL ? ENERGY_SOURCE_MANUAL : ENERGY_SOURCE_HA;
   const isManual = source === ENERGY_SOURCE_MANUAL;

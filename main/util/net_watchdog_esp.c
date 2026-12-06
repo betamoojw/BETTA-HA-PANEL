@@ -166,7 +166,7 @@ static void net_watchdog_task(void *arg)
         const net_wd_input_t input = {
             .wifi_expected = s_wifi_expected && (!wifi_mgr_is_setup_ap_active() || net_mgr_uses_ethernet()),
             .link_up = link_up,
-            .ha_connected = s_ha_expected && ha_client_is_connected(),
+            .ha_connected = s_ha_expected && ha_client_enabled() && ha_client_is_connected(),
             .ping = link_up ? s_ping_result : -1,
             .ping_ever_ok = s_ping_ever_ok,
             .http = s_http_result,

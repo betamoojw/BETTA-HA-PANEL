@@ -2233,6 +2233,8 @@ static void test_settings_restart(void)
     CHECK(!settings_need_restart(&before, &after));
 
     /* Applied at once by the settings API. */
+    after.ha_enabled = !before.ha_enabled;
+    CHECK(!settings_need_restart(&before, &after));
     snprintf(after.ui_style, sizeof(after.ui_style), "glow");
     snprintf(after.ui_language, sizeof(after.ui_language), "de");
     snprintf(after.time_tz, sizeof(after.time_tz), "CET-1CEST");

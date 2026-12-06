@@ -104,6 +104,7 @@ const cameraEditor = (() => {
     });
   }
   function addTile(id,name) {
+    if(!haEnabled()&&usesHa(id)){message(t("settings.ha.disabled"));return;}
     if(dirty){message(tr("save_first"));return;}
     const widget=addWidget("camera_tile",{entityId:"",title:name,cameraSource:id});
     if(widget){setActivePane("layout");message(tr("layout_save"));}
@@ -200,6 +201,7 @@ const cameraEditor = (() => {
     if(previewUntil&&session===previewSession)previewTimer=setTimeout(previewTick,500);
   }
   function startPreview(id="local") {
+    if(!haEnabled()&&usesHa(id)){message(t("settings.ha.disabled"));return;}
     if(busy||dirty){message(tr("save_first"));return;}
     stopPreview();previewId=id;previewUntil=Date.now()+30000;node("camPreviewStop").disabled=false;
     previewDeadline=setTimeout(stopPreview,30000);previewTick();
@@ -253,5 +255,7 @@ const cameraEditor = (() => {
     setInterval(poll,1500);
   }
   bind();
-  return {poll,stopPreview,request};
+  function usesHa(id) { return id!=="local" && !!saved?.sources?.some(s=>s.id===id&&s.source==="ha"); }
+  function stopHaPreview() { if(previewUntil&&usesHa(previewId))stopPreview(); }
+  return {poll,stopPreview,request,usesHa,stopHaPreview};
 })();

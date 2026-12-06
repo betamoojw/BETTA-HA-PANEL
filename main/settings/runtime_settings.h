@@ -29,6 +29,7 @@ typedef struct
     char ha_ws_url[APP_HA_WS_URL_MAX_LEN];
     char ha_access_token[APP_HA_ACCESS_TOKEN_MAX_LEN];
     bool ha_rest_enabled;
+    bool ha_enabled;        /**< Saved user choice, independent of credentials and connection. */
     bool ha_setup_complete; /**< The setup step was completed or skipped; not a connectivity flag. */
     bool mqtt_enabled;
     char mqtt_broker_host[APP_MQTT_BROKER_HOST_MAX_LEN];

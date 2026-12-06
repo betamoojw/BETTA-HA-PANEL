@@ -29,6 +29,7 @@ void graph_history_feed_unregister(void *handle)
 #  include "esp_timer.h"
 
 #  include "app_config.h"
+#  include "ha/ha_client.h"
 #  include "ha/ha_history.h"
 #  include "util/history_feed_policy.h"
 
@@ -101,6 +102,10 @@ static void feed_result(uint32_t generation, ha_history_snapshot_t *snapshot, es
 static void feed_tick(lv_timer_t *timer)
 {
     (void) timer;
+    if (!ha_client_active())
+    {
+        return;
+    }
     for (int i = 0; i < HISTORY_FEED_MAX; i++)
     {
         s_slots[i].visible = s_slots[i].used && s_entries[i].obj != NULL && lv_obj_is_visible(s_entries[i].obj);

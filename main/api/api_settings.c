@@ -351,6 +351,8 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(ha, "access_token_set", settings->ha_access_token[0] != '\0');
     cJSON_AddBoolToObject(ha, "rest_enabled", settings->ha_rest_enabled);
     cJSON_AddBoolToObject(ha, "configured", runtime_settings_has_ha(settings));
+    cJSON_AddBoolToObject(ha, "enabled", settings->ha_enabled);
+    cJSON_AddNumberToObject(ha, "epoch", ha_client_epoch());
     cJSON_AddBoolToObject(ha, "setup_complete", settings->ha_setup_complete);
     cJSON_AddBoolToObject(ha, "connected", ha_client_is_connected());
     /* "ok", or why the panel stopped talking to Home Assistant (ha_auth_state.h). */
@@ -648,7 +650,7 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     const cJSON *skip = cJSON_GetObjectItemCaseSensitive(root, "skip_ha_setup");
     if (skip != NULL)
     {
-        /* This action only changes the setup choice and never applies or restarts device settings. */
+        /* Skip is a standalone choice. Keep stored credentials and all unrelated settings. */
         bool valid = cJSON_IsTrue(skip) && cJSON_GetArraySize(root) == 1;
         cJSON_Delete(root);
         if (!valid)
@@ -657,6 +659,7 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         {
             return send_json_error(req, "500 Internal Server Error", "Could not save the setup choice");
         }
+        ha_client_set_enabled(false);
         set_json_headers(req);
         return httpd_resp_sendstr(req, "{\"ok\":true,\"rebooting\":false}");
     }
@@ -790,6 +793,10 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     }
     if (cJSON_IsObject(ha))
     {
+        if (update_bool_setting(ha, "enabled", &settings->ha_enabled, &invalid_type))
+        {
+            settings->ha_setup_complete = true;
+        }
         (void) update_string_setting(ha, "ws_url", settings->ha_ws_url, sizeof(settings->ha_ws_url), &invalid_type, &too_long);
         (void) update_string_setting(ha, "access_token", settings->ha_access_token, sizeof(settings->ha_access_token), &invalid_type,
                                      &too_long);
@@ -982,7 +989,9 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     }
 
     /* true, false, or "auto": restart only when a setting changed that takes effect at boot. */
-    bool reboot = true;
+    const bool toggle_only = ha && cJSON_HasObjectItem(ha, "enabled") && cJSON_GetArraySize(ha) == 1 &&
+                             cJSON_GetArraySize(root) == (cJSON_HasObjectItem(root, "reboot") ? 2 : 1);
+    bool reboot = !toggle_only;
     bool reboot_auto = false;
     cJSON *reboot_item = cJSON_GetObjectItemCaseSensitive(root, "reboot");
     if (reboot_item != NULL)
@@ -1157,7 +1166,24 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
             reboot = true;
         }
     }
+    /* Prepare the worker while still disabled. A failed allocation or storage
+     * write must not start traffic or change the user's saved choice. */
+    if (!reboot && settings->ha_enabled && !ha_client_enabled() && runtime_settings_has_ha(settings))
+    {
+        const ha_client_config_t cfg = {.ws_url = settings->ha_ws_url,
+                                        .access_token = settings->ha_access_token,
+                                        .rest_enabled = settings->ha_rest_enabled};
+        if (ha_client_start(&cfg) != ESP_OK)
+        {
+            free(settings);
+            return send_json_error(req, "503 Service Unavailable", "Could not start Home Assistant");
+        }
+    }
     esp_err_t save_err = runtime_settings_save(settings);
+    if (save_err == ESP_OK && (!reboot || !settings->ha_enabled))
+    {
+        ha_client_set_enabled(settings->ha_enabled);
+    }
     /* Commit the password only after every field has passed validation and the
      * settings save succeeded. A rejected PUT must never change authentication. */
     if (save_err == ESP_OK && change_admin_password)
@@ -1165,7 +1191,7 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         save_err = admin_auth_set_password(admin_password);
         user_auth_revoke_all();
     }
-    if (save_err == ESP_OK && !reboot)
+    if (save_err == ESP_OK && !reboot && !toggle_only)
     {
         apply_hardware_settings_live(settings);
         update_check_configure(settings->ota_update_check, settings->ota_include_prereleases);
@@ -1211,6 +1237,10 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     }
     cJSON_AddBoolToObject(resp, "ok", true);
     cJSON_AddBoolToObject(resp, "rebooting", reboot);
+    if (!reboot)
+    {
+        api_ha_status_add(resp);
+    }
     if (timezone_requested && !reboot)
         api_time_status_add(resp);
     char *payload = cJSON_PrintUnformatted(resp);

@@ -31,7 +31,18 @@ typedef struct
     bool rest_enabled;
 } ha_client_config_t;
 
+/** @brief Publish saved user intent without waiting for network I/O or the UI lock.
+ * On first enable with credentials, the caller also calls ha_client_start().
+ * The HA task owns connection teardown and subsequent resumptions.
+ */
+void ha_client_set_enabled(bool enabled);
+bool ha_client_enabled(void);
+/** @return True after the HA task has drained the previous session and adopted the current enabled choice. */
+bool ha_client_active(void);
+/** @return Switch revision. Auxiliary workers must discard results across a change. */
+uint32_t ha_client_epoch(void);
 esp_err_t ha_client_start(const ha_client_config_t *cfg);
+/** @brief Request cooperative suspension. Does not block or delete a running task. */
 void ha_client_stop(void);
 bool ha_client_is_connected(void);
 /** @brief Queue a deliberate reconnect on the HA task; safe for the UI and rate-limited. */
@@ -69,6 +80,8 @@ esp_err_t ha_client_call_service_with_response(const char *domain,
  *         is unavailable, or an argument, capacity, or transport error.
  */
 esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_response_cb_t cb, void *user);
+/** @brief As ha_client_send_command_with_response(), using the epoch captured when work was queued. */
+esp_err_t ha_client_send_command_for_epoch(cJSON *command, ha_client_response_cb_t cb, void *user, uint32_t epoch);
 /** @brief Remove pending response registrations matching user without invoking them.
  *
  * Cancel before destroying the callback context. This does not wait for a

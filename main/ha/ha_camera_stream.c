@@ -5,11 +5,9 @@
  * @brief Publish the latest decoded camera frame without retaining UI objects on the worker.
  */
 #include "ha/ha_camera_stream.h"
-#include "camera/camera_source_fetch.h"
 #include "camera/camera_config.h"
-#include "ha/ha_client.h"
-#include "ha/ha_auth_state.h"
-#include "ha/mjpeg_parser.h"
+#include "camera/camera_source_fetch.h"
+#include "camera/camera_store.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -17,16 +15,21 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "ha/ha_auth_state.h"
+#include "ha/ha_client.h"
+#include "ha/ha_request_epoch.h"
+#include "ha/mjpeg_parser.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
-#include <stdatomic.h>
 
 struct ha_camera_stream
 {
     SemaphoreHandle_t lock;
     _Atomic unsigned references;
     _Atomic bool cancelled;
+    uint32_t ha_epoch;
     int width, height;
     _Atomic ha_camera_stream_status_t status;
     ha_cover_result_t latest;
@@ -49,7 +52,7 @@ static int64_t now_ms(void)
 
 static bool cancelled(ha_camera_stream_t *s)
 {
-    return atomic_load(&s->cancelled);
+    return atomic_load(&s->cancelled) || (s->ha_epoch && !ha_request_current(s->ha_epoch));
 }
 
 static void status_set(ha_camera_stream_t *s, ha_camera_stream_status_t status)
@@ -184,7 +187,7 @@ static void stream_task(void *user)
             esp_http_client_set_header(http, "Accept", "multipart/x-mixed-replace");
             if (s->http.host_header[0])
                 esp_http_client_set_header(http, "Host", s->http.host_header);
-            if (esp_http_client_open(http, 0) == ESP_OK)
+            if (!cancelled(s) && esp_http_client_open(http, 0) == ESP_OK)
             {
                 (void) esp_http_client_fetch_headers(http);
                 int code = esp_http_client_get_status_code(http);
@@ -274,6 +277,12 @@ ha_camera_stream_t *ha_camera_stream_start(const char *entity_id, int width, int
         return NULL;
     if (width < 16 || height < 16)
         return NULL;
+    bool ha = !custom || camera_store_uses_ha(entity_id + 13);
+    uint32_t epoch = ha ? ha_client_epoch() : 0;
+    if (ha && !ha_request_current(epoch))
+    {
+        return NULL;
+    }
     taskENTER_CRITICAL(&s_count_lock);
     bool available = s_workers < 2;
     if (available)
@@ -287,6 +296,7 @@ ha_camera_stream_t *ha_camera_stream_start(const char *entity_id, int width, int
     if (s && s->lock)
     {
         s->references = 2;
+        s->ha_epoch = epoch;
         s->width = width > 960 ? 960 : width;
         s->height = height > 640 ? 640 : height;
         s->status = HA_CAMERA_CONNECTING;
@@ -313,6 +323,11 @@ bool ha_camera_stream_take(ha_camera_stream_t *s, ha_cover_result_t *out, ha_cam
 {
     if (!s || !out || !status)
         return false;
+    if (cancelled(s))
+    {
+        *status = HA_CAMERA_FAILED;
+        return false;
+    }
     *status = s->status;
     if (xSemaphoreTake(s->lock, 0) != pdTRUE)
         return false;

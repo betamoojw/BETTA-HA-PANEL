@@ -4,11 +4,10 @@
 
 Related guides: [Use the web editor](editor.md) and [Entity search rules](development/entity-search.md).
 
-Plain HTML, CSS and JavaScript in `components/webui/www/`, no framework. For development serve that directory:
-`index.html` loads the modules in order. The firmware build generates an `index.html` that loads one ordered bundle
-(`app.<hash>.js`) and one fingerprinted stylesheet (`styles.<hash>.css`, the `WEBUI_CSS_SOURCES` concatenated in
-`index.html` order, so the cascade is the same) and embeds those three files gzipped. They live only under
-`build/<variant>/`. The HTML is never cached; the fingerprinted files are cached until the next firmware build.
+For development, serve the plain HTML, CSS and JavaScript in `components/webui/www/`.
+The firmware build preserves the script and `WEBUI_CSS_SOURCES` order of `index.html` and embeds three gzipped
+files from `build/<variant>/`. The browser always reloads `index.html` and caches the fingerprinted
+`app.<hash>.js` and `styles.<hash>.css` until the next build.
 `www/img/doorbell-example.png` (the Alerts example, offline) is a copy of `docs/img/gallery/gallery_doorbell_glow.png`:
 refresh it when that image changes (asset declaration and copy are in the WebUI CMake file).
 
@@ -41,6 +40,7 @@ www/js/inspector-hints.js Inspector info icons and help popups; settings sentenc
 www/js/translations.js loading and applying translations, language files
 www/js/timezones.js   searchable location picker and bounded device-clock polling
 www/js/settings.js    settings pages: Wi-Fi, OTA, device status, alerts, backup, security, saving
+www/js/ha-switch.js   Home Assistant switch, confirmed state, widget availability and session changes
 www/js/brightness-test.js  temporary brightness tests: shared controls, serialized requests and device countdown
 www/js/update-check.js the panel's daily firmware update check: banner, OTA URL, its two settings
 www/js/entity-search-rules.js search eligibility by field and the rules shown in each picker

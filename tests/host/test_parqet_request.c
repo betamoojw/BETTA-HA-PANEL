@@ -30,7 +30,11 @@ lv_timer_t *lv_timer_create(lv_timer_cb_t cb, uint32_t period, void *user) {
 }
 void lv_timer_delete(lv_timer_t *t) { assert(t); timers--; free(t); }
 void lv_timer_set_repeat_count(lv_timer_t *t, int count) { assert(t && count == 1); }
-esp_err_t ha_client_send_command_with_response(cJSON *cmd, ha_client_response_cb_t cb, void *user) {
+static uint32_t epoch = 1;
+bool ha_client_active(void) { return (epoch & 1U) != 0; }
+uint32_t ha_client_epoch(void) { return epoch; }
+esp_err_t ha_client_send_command_for_epoch(cJSON *cmd, ha_client_response_cb_t cb, void *user, uint32_t original) {
+    assert(ha_request_current(original));
     cJSON_Delete(cmd); sends++;
     if (send_status == ESP_OK) { pending_cb = cb; pending_user = user; }
     return send_status;
@@ -81,6 +85,22 @@ int main(void) {
     request(&first, "cancel"); request(&second, "cancel");
     parqet_request_cancel(&first); reply();
     assert(delivered == 8 && !s_inflight && timers == 0 && s_wait_count == 0);
-    puts("Parqet requests: 8 fault-path scenarios passed");
+    request(&first, "in-flight"); request(&second, "queued");
+    before = sends;
+    epoch++; /* A stored result and an already received callback are both stale. */
+    reply();
+    assert(parqet_request_perf("entry", "shared", "1m", &first, received) == ESP_ERR_INVALID_STATE);
+    assert(!s_inflight && timers == 0 && !s_wait_count && sends == before && delivered == 8);
+    epoch++;
+    request(&first, "shared");
+    assert(sends == before + 1 && delivered == 8);
+    reply();
+    assert(delivered == 9 && delivered_status == ESP_OK);
+    send_status = ESP_ERR_INVALID_STATE;
+    request(&first, "retry"); before = sends;
+    epoch += 2; /* The original retry cannot transfer to the new session. */
+    fire_timer();
+    assert(!s_inflight && !timers && sends == before && delivered == 9);
+    puts("Parqet requests: 11 fault-path scenarios passed");
     return 0;
 }

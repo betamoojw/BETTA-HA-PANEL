@@ -9,6 +9,7 @@
 #include "ha/ha_display_precision.h"
 #include "ha/ha_quote.h"
 #include "ui/ui_widget_factory.h"
+#include "ui/ui_i18n.h"
 #include "ui/ui_history_popup.h"
 #include "ui/text_font.h"
 #include "ui/theme/ui_style.h"
@@ -156,7 +157,7 @@ static void stock_cases(void)
     lv_obj_delete(widget.obj);
     advance();
 }
-static void graph_cases(void)
+void sim_chart_graph_cases(void)
 {
     const time_t saved = time(NULL);
     ui_widget_def_t def = {.w = 650, .h = 400, .graph_point_count = 60, .graph_time_window_min = 60};
@@ -189,6 +190,23 @@ static void graph_cases(void)
     int32_t *values = lv_chart_get_y_array(chart, series);
     for (uint32_t i = 0; i < lv_chart_get_point_count(chart); i++) if (values[i] != LV_CHART_POINT_NONE) points++;
     CHECK(points >= 2);
+    const size_t bytes = lv_chart_get_point_count(chart) * sizeof(*values);
+    int32_t *before = malloc(bytes);
+    CHECK(before);
+    memcpy(before, values, bytes);
+    sim_ha_set(false, true);
+    CHECK(ui_widget_factory_invalidate_ha(&widget));
+    sim_clock_set(saved + 300); /* Inject a stale update into a different bucket. */
+    ui_widget_factory_apply_state(&widget, &state);
+    CHECK(find_text(widget.obj, ui_i18n_get("common.unavailable", "unavailable")));
+    sim_clock_set(saved + 600);
+    sim_ha_set(true, true);
+    CHECK(ui_widget_factory_invalidate_ha(&widget));
+    CHECK(find_text(widget.obj, ui_i18n_get("common.unavailable", "unavailable")));
+    apply(&widget, &state); /* Fresh feedback in the same bucket must retain the older point. */
+    CHECK(lv_chart_get_point_count(chart) * sizeof(*values) == bytes);
+    CHECK(!memcmp(before, lv_chart_get_y_array(chart, lv_chart_get_series_next(chart, NULL)), bytes));
+    free(before);
     advance();
     draws = 0;
     strcpy(state.attributes_json, "{\"unit_of_measurement\":\"kW\"}");
@@ -313,7 +331,7 @@ void sim_chart_refresh_regression(void)
     for (size_t i = 0; i < sizeof(styles) / sizeof(styles[0]); i++) {
         ui_style_set(styles[i]);
         stock_cases();
-        graph_cases();
+        sim_chart_graph_cases();
         solar_cases(false);
         solar_cases(true);
         sim_car_refresh_regression();

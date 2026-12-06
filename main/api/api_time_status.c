@@ -5,6 +5,7 @@
  */
 #include "api/api_time_status.h"
 #include "app_config.h"
+#include "ha/ha_client.h"
 #include "net/time_sync.h"
 #include "net/timezone_catalog.h"
 #include <time.h>
@@ -29,12 +30,20 @@ void api_time_status_add(cJSON *obj)
     cJSON_AddStringToObject(obj, "local_time", text);
 }
 
+void api_ha_status_add(cJSON *obj)
+{
+    cJSON_AddBoolToObject(obj, "ha_enabled", ha_client_enabled());
+    cJSON_AddNumberToObject(obj, "ha_epoch", ha_client_epoch());
+    cJSON_AddBoolToObject(obj, "ha_connected", ha_client_is_connected());
+}
+
 esp_err_t api_time_status_get(httpd_req_t *req)
 {
     cJSON *clock = cJSON_CreateObject();
     if (!clock)
         return httpd_resp_send_500(req);
     api_time_status_add(clock);
+    api_ha_status_add(clock);
     char *text = cJSON_PrintUnformatted(clock);
     cJSON_Delete(clock);
     if (!text)

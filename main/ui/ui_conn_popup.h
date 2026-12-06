@@ -15,6 +15,7 @@
 void ui_conn_popup_process_network(void);
 void ui_conn_popup_show_network(void);
 void ui_conn_popup_show_ha(void);
+void ui_conn_popup_dismiss_stale_ha(void);
 void ui_conn_popup_show_mqtt(void);
 /* Home Assistant state shown in the services card; ui_pages_set_topbar_status() passes it on. */
 void ui_conn_popup_set_api_status(bool connected, bool initial_sync_done);

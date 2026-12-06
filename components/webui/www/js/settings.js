@@ -716,13 +716,7 @@ function renderSettings() {
     `${t("settings.info.channel")}: ${connectedChannel}`,
   ].join(" | ");
 
-  el.settingsHaInfo.textContent = [
-    `${t("settings.info.configured")}: ${ha.configured ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.connected")}: ${ha.connected ? t("common.yes") : t("common.no")}`,
-    ...(HA_AUTH_REASONS.includes(ha.auth) ? [t(`ha_auth.${ha.auth}.title`)] : []),
-    `${t("settings.info.token_stored")}: ${ha.access_token_set ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.rest_fallback")}: ${ha.rest_enabled ? t("common.yes") : t("common.no")}`,
-  ].join(" | ");
+  renderHaSwitch();
 
   if (el.settingsMqttInfo) {
     el.settingsMqttInfo.textContent = [
@@ -917,12 +911,20 @@ async function loadSettings(silent = false) {
   }
   try {
     const clockRequest = ++timezonePicker.requestId;
+    const haRequest = ++haAccess.request;
     const settings = await apiGet("/api/settings");
     if (!settings.time && !userIsAdmin()) {
       // Limited accounts receive clock status through the existing read-only endpoint.
       settings.time = await apiGet("/api/settings?time_only=1").catch(() => ({}));
     }
+    if (haRequest < haAccess.applied || haAccess.saving) return editor.settings;
+    if (typeof settings.ha?.enabled !== "boolean" && typeof settings.time?.ha_enabled === "boolean") {
+      settings.ha = { ...settings.ha, enabled: settings.time.ha_enabled, epoch: settings.time.ha_epoch };
+    }
+    const previous = editor.settings?.ha;
     editor.settings = settings;
+    haAccess.applied = haRequest;
+    haStateChanged(previous);
     receiveTimezoneClock(settings.time, clockRequest);
     await loadI18nLanguage(editor.settings?.ui?.language || DEFAULT_UI_LANGUAGE, true);
     renderSettings();
@@ -1628,7 +1630,8 @@ async function backupGet(path) {
 function settingsForBackup(s) {
   return {
     wifi: { ssid: s.wifi?.ssid || "", country_code: s.wifi?.country_code || "DE", bssid: s.wifi?.bssid || null },
-    ha: { ws_url: s.ha?.ws_url || "", rest_enabled: !!s.ha?.rest_enabled },
+    ha: { ws_url: s.ha?.ws_url || "", rest_enabled: !!s.ha?.rest_enabled,
+      ...(typeof s.ha?.enabled === "boolean" ? { enabled: s.ha.enabled } : {}) },
     mqtt: {
       enabled: !!s.mqtt?.enabled,
       broker_host: s.mqtt?.broker_host || "",
@@ -1718,7 +1721,10 @@ async function restoreBackup() {
       return;
     }
     const backup = JSON.parse(await input.files[0].text());
-    if (!backup || backup.format !== "betta-panel-backup" || !backup.layout || !backup.settings) {
+    const ha = backup?.settings?.ha;
+    if (!backup || backup.format !== "betta-panel-backup" || !backup.layout || !backup.settings ||
+        (ha !== undefined && (!ha || Array.isArray(ha) || typeof ha !== "object" ||
+          ("enabled" in ha && typeof ha.enabled !== "boolean")))) {
       if (msg) msg.textContent = t("settings.backup.invalid");
       return;
     }
@@ -1856,8 +1862,9 @@ function bindStatusControls() {
   }
 }
 
-async function putSettings(payload) {
+async function putSettings(payload, signal) {
   const response = await fetch("/api/settings", {
+    signal,
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -2370,6 +2377,7 @@ async function saveHaProvisioning() {
 
   const payload = {
     ha: {
+      enabled: true,
       ws_url: wsUrl,
       access_token: accessToken,
     },
@@ -2386,7 +2394,8 @@ async function skipHaProvisioning() {
   const result = await putSettings({ skip_ha_setup: true });
   if (result?.ok !== true || result.rebooting !== false) throw new Error(t("common.request_failed"));
   if (!userAccess.authenticated || !userIsAdmin()) return true;
-  editor.settings.ha = { ...editor.settings.ha, setup_complete: true };
+  editor.settings.ha = { ...editor.settings.ha, setup_complete: true, enabled: false };
+  renderHaSwitch();
   el.provHaUrl.value = "";
   el.provHaToken.value = "";
   el.provHaToken.type = "password";

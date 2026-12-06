@@ -566,6 +566,7 @@
         <section>
           <h2 id="settingsHaHeading">Home Assistant</h2>
           <div class="form">
+            <label class="row"><input type="checkbox" id="settingsHaEnabled" disabled /> <span id="settingsHaEnableLabel" data-i18n-key="settings.ha.enable">Enable Home Assistant</span></label>
             <label><span id="settingsHaUrlLabel">WebSocket URL (ws:// or wss://)</span>
               <input id="settingsHaUrl" type="text" placeholder="wss://homeassistant.local:8123/api/websocket" maxlength="255" />
             </label>
@@ -2288,7 +2289,7 @@
         <button id="addTileCloseBtn" class="btn small" type="button">X</button>
       </div>
       <label><span id="knxSourceLabel">Data source</span>
-        <select id="addTileSource"><option value="ha">Home Assistant</option><option value="knx">KNX</option></select>
+        <select id="addTileSource"><option id="addTileHaOption" value="ha">Home Assistant</option><option value="knx">KNX</option><option id="addTileLocalOption" value="local" hidden data-i18n-key="layout.widgets.add_empty_tile">+ Placeholder</option></select>
       </label>
       <div id="addTileKnxPane" class="knx-widget-fields hidden">
         <label><span id="knxTileTypeLabel">Widget</span><select id="knxTileType"></select></label>
@@ -2422,6 +2423,7 @@
   <script src="/js/translations.js"></script>
   <script src="/js/timezones.js"></script>
   <script src="/js/settings-clock.js"></script>
+  <script src="/js/ha-switch.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/brightness-test.js"></script>
   <script src="/js/update-check.js"></script>

@@ -2,10 +2,27 @@
 
 # Home Assistant setup
 
-Connect during setup or select **Skip for now** and continue to the editor.
-To connect later, open **Settings → Home Assistant & MQTT**, enter the WebSocket URL and
-long-lived access token, then save. Changed credentials take effect after the panel restarts.
+Connect during setup or select **Skip for now** to leave Home Assistant off.
+To connect later, open **Settings → Home Assistant & MQTT**, select **Enable Home Assistant**,
+enter the WebSocket URL and long-lived access token, then save.
+Changed credentials take effect after the panel restarts.
 See the token, administrator permissions and address examples in [Install and set up](getting-started.md#4-connect-home-assistant).
+
+## Turn Home Assistant on or off
+
+Changing **Enable Home Assistant** alone saves immediately without restarting the panel.
+With accounts enabled, sign in as an administrator. The panel remembers the choice across restarts.
+On upgrade, panels with an existing URL and token stay enabled.
+
+- **Off** hides the HA icon, stops HA connections and disables HA as a widget source.
+  Existing HA widgets stay in the layout but cannot control devices or show live readings.
+  The panel keeps the URL, token, REST preference, bindings and local graph history.
+- **On** shows the HA icon even when setup is incomplete or the connection is down.
+  Tap it for connection details. Widgets resume live updates when fresh data arrives.
+  Turning HA off and on does not clear a rejected login.
+
+MQTT, KNX, local cameras and cameras with their own HTTP address work independently.
+The voice assistant can still answer questions, but cannot use HA while it is off.
 
 For a dashboard using both systems, choose the data source separately for each widget.
 [KNX widgets](knx.md#dashboard-widgets) use the panel's KNX routing connection directly.

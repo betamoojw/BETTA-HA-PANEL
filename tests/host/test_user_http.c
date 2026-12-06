@@ -48,7 +48,9 @@ static unsigned called;
 static esp_err_t protected_handler(httpd_req_t *r) {
     ++called;
     if (!strcmp(r->uri, "/api/settings")) {
-        cJSON *settings = cJSON_Parse("{\"ok\":true,\"ui\":{\"language\":\"de\"},\"hardware\":{},\"topbar\":{},\"wifi\":{\"ssid\":\"private\"},\"ha\":{\"ws_url\":\"private\"},\"mqtt\":{},\"network\":{},\"new_secret_field\":\"private\"}");
+        cJSON *settings = cJSON_Parse("{\"ok\":true,\"ui\":{\"language\":\"de\"},\"hardware\":{},\"topbar\":{},\"wifi\":{\"ssid\":\"private\"},"
+                                      "\"ha\":{\"enabled\":false,\"configured\":true,\"ws_url\":\"private\",\"access_token_set\":true},"
+                                      "\"mqtt\":{},\"network\":{},\"new_secret_field\":\"private\"}");
         http_user_auth_filter_settings(settings);
         return send_object(r, settings);
     }
@@ -134,7 +136,23 @@ int main(void) {
     expect(request(HTTP_POST,"/api/navigate","{}",reader,"http://panel.local","1"),403);
     expect(request(HTTP_POST,"/api/navigate","{}",op,"http://panel.local","1"),200);
     expect(request(HTTP_PUT,"/api/layout","{}",installer,"http://panel.local","1"),200);
-    expect(request(HTTP_PUT,"/api/settings","{}",installer,"http://panel.local","1"),403);
+    /* A toggle-only PUT still requires an administrator and a same-origin request. */
+    const char *toggle = "{\"ha\":{\"enabled\":false}}";
+    const char *restricted[] = {reader, op, installer};
+    unsigned before_toggle = called;
+    expect(request(HTTP_PUT, "/api/settings", toggle, NULL, "http://panel.local", "1"), 401);
+    for (unsigned i = 0; i < sizeof(restricted) / sizeof(restricted[0]); ++i) {
+        expect(request(HTTP_PUT, "/api/settings", toggle, restricted[i], "http://panel.local", "1"), 403);
+    }
+    expect(request(HTTP_PUT, "/api/settings", toggle, owner, "http://evil.example", "1"), 403);
+    CHECK(called == before_toggle);
+    expect(request(HTTP_PUT, "/api/settings", toggle, owner, "http://panel.local", "1"), 200);
+    CHECK(called == before_toggle + 1);
+    for (unsigned i = 0; i < sizeof(restricted) / sizeof(restricted[0]); ++i) {
+        settings = request(HTTP_GET, "/api/settings", NULL, restricted[i], NULL, NULL);
+        expect(settings, 200);
+        CHECK(!strstr(settings.response, "\"ha\"") && !strstr(settings.response, "access_token_set"));
+    }
     expect(request(HTTP_GET,"/api/users",NULL,reader,NULL,NULL),403);
     expect(request(HTTP_GET,"/api/coredump?id=123",NULL,op,NULL,NULL),403);
     expect(request(HTTP_POST,"/api/ota/url","{}",installer,"http://panel.local","1"),403);

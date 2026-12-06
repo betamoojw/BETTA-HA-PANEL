@@ -199,6 +199,11 @@ cJSON *xiaozhi_mcp_ha_call(const char *name, const cJSON *args, char *error, siz
     cJSON *result = NULL, *root = NULL;
     char *ids = NULL;
     ha_state_t *state = NULL;
+    if (!ha_client_active())
+    {
+        message = ha_client_enabled() ? "Home Assistant is unavailable" : "Home Assistant is disabled";
+        goto fail;
+    }
     if (!list && !control && strcmp(name, "self.ha.get_entity"))
     {
         message = "Unsupported Home Assistant tool";

@@ -397,6 +397,31 @@ void w_weather_tile_apply_state(ui_widget_instance_t *instance, const ha_state_t
     free(values);
 }
 
+/* The report and hourly forecast are separate from the weather entity.
+ * Clear them too so selecting Days or restoring the entity cannot revive
+ * an old forecast. The next request receives a new nonzero token. */
+void w_weather_tile_reset_session(ui_widget_instance_t *instance)
+{
+    w_weather_tile_ctx_t *ctx = instance->ctx;
+    if (!ctx)
+    {
+        return;
+    }
+    if (ctx->popup)
+    {
+        lv_obj_delete(ctx->popup);
+    }
+    ctx->hourly_token = 0;
+    ctx->hourly_inflight = ctx->available = false;
+    ctx->hourly_attempt_ms = ctx->hourly_ok_ms = ctx->hourly_retry_after_ms = 0;
+    memset(&ctx->hourly, 0, sizeof(ctx->hourly));
+    memset(&ctx->last_values, 0, sizeof(ctx->last_values));
+    memset(ctx->report_day, 0, sizeof(ctx->report_day));
+    ctx->report_summary[0] = ctx->last_condition_key[0] = ctx->last_condition_text[0] = '\0';
+    ctx->last_icon_cp = 0;
+    weather_report_update_label(ctx);
+}
+
 void w_weather_tile_mark_unavailable(ui_widget_instance_t *instance)
 {
     if (instance == NULL || instance->obj == NULL)

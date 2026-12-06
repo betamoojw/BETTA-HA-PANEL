@@ -103,6 +103,9 @@ static void xSemaphoreGive(SemaphoreHandle_t mutex) { assert(SDL_SemPost(mutex) 
 static TaskHandle_t xTaskGetCurrentTaskHandle(void) { return s_task; }
 static const char *pcTaskGetName(TaskHandle_t task) { return task ? task : s_task; }
 static bool ha_ws_is_connected(void) { return s_ws_connected; }
+static bool s_enabled = true;
+bool ha_client_enabled(void) { return s_enabled; }
+bool ha_client_active(void) { return s_enabled; }
 #ifndef strlcpy
 static void copy_task_name(char *dst, const char *src, size_t size) { snprintf(dst, size, "%s", src); }
 #define strlcpy copy_task_name
@@ -213,6 +216,10 @@ static void check_ha_busy_refresh(lv_display_t *display)
     expect_ha_tick(display, true, true, false);
     xSemaphoreGive(s_client.mutex);
     expect_ha_tick(display, false, false, true); /* A fresh disconnect raises the alert. */
+    s_enabled = false;
+    expect_ha_tick(display, false, false, false); /* Disabled is never a disconnect alarm. */
+    s_enabled = true;
+    expect_ha_tick(display, false, false, true);
 
     begin_ha_update(true, false);
     expect_ha_tick(display, false, false, true); /* Keep the existing alert until the status is readable. */

@@ -10,7 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_timer.h"
-#include "ha/ha_client.h"
+#include "ha/ha_request_epoch.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,9 +72,10 @@ esp_err_t camera_source_fetch(const char *id, uint8_t **jpeg, size_t *length)
         goto done;
     }
     bool ha = !strcmp(c->source.source, "ha");
+    const uint32_t epoch = ha_client_epoch();
     if (ha)
     {
-        if (!ha_client_is_connected() || !ha_client_get_http_context(&c->ha) || !c->ha.bearer_token[0])
+        if (!ha_request_current(epoch) || !ha_client_is_connected() || !ha_client_get_http_context(&c->ha) || !c->ha.bearer_token[0])
         {
             goto done;
         }
@@ -129,6 +130,10 @@ esp_err_t camera_source_fetch(const char *id, uint8_t **jpeg, size_t *length)
     esp_http_client_set_header(client, "Accept", "image/jpeg");
     esp_http_client_set_header(client, "Connection", "close");
     int64_t deadline = esp_timer_get_time() + 10000000;
+    if (ha && !ha_request_current(epoch))
+    {
+        goto done;
+    }
     err = esp_http_client_open(client, 0);
     if (err != ESP_OK)
     {
@@ -150,6 +155,11 @@ esp_err_t camera_source_fetch(const char *id, uint8_t **jpeg, size_t *length)
     size_t used = 0;
     while (used < cap && esp_timer_get_time() < deadline)
     {
+        if (ha && !ha_request_current(epoch))
+        {
+            err = ESP_ERR_INVALID_STATE;
+            goto done;
+        }
         int n = esp_http_client_read(client, (char *) data + used, (int) (cap - used > 4096 ? 4096 : cap - used));
         if (n < 0)
         {
@@ -176,6 +186,11 @@ esp_err_t camera_source_fetch(const char *id, uint8_t **jpeg, size_t *length)
         data[1] != 0xd8 || data[used - 2] != 0xff || data[used - 1] != 0xd9 || generation != camera_store_generation())
     {
         err = ESP_ERR_INVALID_RESPONSE;
+        goto done;
+    }
+    if (ha && !ha_request_current(epoch))
+    {
+        err = ESP_ERR_INVALID_STATE;
         goto done;
     }
     *jpeg = data;

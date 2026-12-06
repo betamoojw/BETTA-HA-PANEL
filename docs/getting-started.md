@@ -94,7 +94,9 @@ restarts into the dashboard by itself once it answers; a retry pauses while a de
 
 Select **Skip for now** to finish setup immediately and use the editor without entering
 Home Assistant credentials. The panel remembers your choice across browsers and restarts.
-You can connect later in **Settings → Home Assistant & MQTT**.
+Skipping leaves Home Assistant off. To connect later, select **Enable Home Assistant**
+in **Settings → Home Assistant & MQTT** and save your credentials.
+Completing setup with credentials enables Home Assistant.
 
 ### Create an access token
 

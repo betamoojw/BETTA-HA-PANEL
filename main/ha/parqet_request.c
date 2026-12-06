@@ -16,7 +16,7 @@
 
 #include "app_config.h"
 #include "drivers/display_init.h"
-#include "ha/ha_client.h"
+#include "ha/ha_request_epoch.h"
 
 #define TAG                 "parqet_request"
 #define PQ_QUEUE            8
@@ -60,6 +60,7 @@ static uint32_t s_generation = 0x70000000U; /* separate from the statistics work
 static int s_retries;
 static lv_timer_t *s_timer; /* retry for the gate, or the reply timeout */
 static pq_cache_t s_cache[PQ_CACHE];
+static uint32_t s_epoch;
 
 static void pump(void);
 
@@ -116,6 +117,25 @@ static void stop_timer(void)
     }
 }
 
+/* Only the UI thread owns the cache, waiting users and retry timers. A
+ * disable/re-enable between two LVGL callbacks still invalidates all three. */
+static bool session_active(void)
+{
+    const uint32_t epoch = ha_client_epoch();
+    if (epoch != s_epoch)
+    {
+        stop_timer();
+        /* The HA task expires its own pending responses during shutdown. */
+        s_inflight = false;
+        s_wait_count = 0;
+        s_generation++;
+        memset(&s_current, 0, sizeof(s_current));
+        memset(s_cache, 0, sizeof(s_cache));
+        s_epoch = epoch;
+    }
+    return ha_request_current(epoch);
+}
+
 /* Gives the result to everyone who waits for the same portfolio and interval: the current request and the queue. */
 static void deliver(const char *portfolio_id, const char *interval, esp_err_t status, const parqet_perf_t *perf)
 {
@@ -161,14 +181,16 @@ static void timer_cb(lv_timer_t *timer)
 {
     (void) timer;
     s_timer = NULL; /* a repeat-count-1 timer deletes itself after this call */
-    if (s_inflight)
+    if (session_active() && s_inflight)
+    {
         fail_current(ESP_ERR_TIMEOUT); /* no reply in time */
+    }
 }
 
 static void dispatch_on_lvgl(void *arg)
 {
     pq_done_t *done = (pq_done_t *) arg;
-    if (done->generation == s_generation && s_inflight)
+    if (session_active() && done->generation == s_generation && s_inflight)
     {
         stop_timer();
         s_inflight = false;
@@ -208,8 +230,10 @@ static void retry_cb(lv_timer_t *timer)
 {
     (void) timer;
     s_timer = NULL; /* a repeat-count-1 timer deletes itself after this call */
-    if (s_inflight)
+    if (session_active() && s_inflight)
+    {
         send_current();
+    }
 }
 
 static void send_current(void)
@@ -224,7 +248,7 @@ static void send_current(void)
     cJSON_AddStringToObject(cmd, "entry_id", s_current.entry_id);
     cJSON_AddStringToObject(cmd, "portfolio_id", s_current.portfolio_id);
     cJSON_AddStringToObject(cmd, "interval", s_current.interval);
-    const esp_err_t err = ha_client_send_command_with_response(cmd, reply_cb, (void *) (uintptr_t) s_generation);
+    const esp_err_t err = ha_client_send_command_for_epoch(cmd, reply_cb, (void *) (uintptr_t) s_generation, s_epoch);
     stop_timer();
     if (err == ESP_ERR_INVALID_STATE && s_retries < PQ_RETRIES)
     { /* another heavy request runs: try again soon */
@@ -254,7 +278,7 @@ static void send_current(void)
 
 static void pump(void)
 {
-    while (!s_inflight && s_wait_count > 0)
+    while (session_active() && !s_inflight && s_wait_count > 0)
     {
         pq_wait_t next = s_wait[0];
         memmove(&s_wait[0], &s_wait[1], (s_wait_count - 1) * sizeof(s_wait[0]));
@@ -280,6 +304,10 @@ esp_err_t parqet_request_perf(const char *entry_id, const char *portfolio_id, co
         interval[0] == '\0' || strlen(interval) >= sizeof(((pq_wait_t *) 0)->interval))
     {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (!session_active())
+    {
+        return ESP_ERR_INVALID_STATE;
     }
     pq_cache_t *c = cache_find(portfolio_id, interval);
     if (c != NULL)

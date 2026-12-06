@@ -24,7 +24,7 @@
 #include "drivers/display_init.h"
 
 #include "ha/ha_auth_state.h"
-#include "ha/ha_client.h"
+#include "ha/ha_request_epoch.h"
 #include "util/transfer_deadline.h"
 
 #define EASY_TASK_STACK       8192
@@ -39,6 +39,7 @@ typedef struct
 {
     char symbol[EASY_SYMBOL_MAX];
     uint32_t generation;
+    uint32_t ha_epoch;
     ha_easy_stock_cb_t callback;
 } easy_request_t;
 
@@ -60,6 +61,10 @@ void ha_easy_stock_free(ha_easy_stock_history_t *history)
 static void dispatch_on_lvgl(void *user)
 {
     easy_dispatch_t *dispatch = (easy_dispatch_t *) user;
+    if (!ha_request_current(dispatch->request.ha_epoch))
+    {
+        dispatch->history->status = ESP_ERR_INVALID_STATE;
+    }
     dispatch->request.callback(dispatch->request.generation, dispatch->history);
     free(dispatch);
 }
@@ -82,13 +87,17 @@ static bool encode_symbol(const char *symbol, char *out, size_t cap)
 
 static esp_err_t fetch(const easy_request_t *request, ha_easy_stock_history_t *history)
 {
-    if (ha_auth_state_blocked())
+    if (!ha_request_current(request->ha_epoch) || ha_auth_state_blocked())
+    {
         return ESP_ERR_INVALID_STATE;
+    }
     const int64_t gate_started = esp_timer_get_time() / 1000;
     while (ha_client_heavy_gate_is_busy())
     {
-        if (ha_auth_state_blocked())
+        if (!ha_request_current(request->ha_epoch) || ha_auth_state_blocked())
+        {
             return ESP_ERR_INVALID_STATE;
+        }
         if (esp_timer_get_time() / 1000 - gate_started >= EASY_GATE_WAIT_MS)
             return ESP_ERR_TIMEOUT;
         vTaskDelay(pdMS_TO_TICKS(120));
@@ -141,8 +150,10 @@ static esp_err_t fetch(const easy_request_t *request, ha_easy_stock_history_t *h
     transfer_deadline_t deadline;
     transfer_deadline_init(&deadline, started_us / 1000, 15000, EASY_TRANSFER_MS);
     ha_client_set_aux_http_pressure(true, 2000);
-    if (esp_http_client_open(cli, 0) != ESP_OK)
+    if (!ha_request_current(request->ha_epoch) || esp_http_client_open(cli, 0) != ESP_OK)
+    {
         goto done;
+    }
     const int64_t content_len = esp_http_client_fetch_headers(cli);
     status = esp_http_client_get_status_code(cli);
     if (ha_auth_state_report_http(status, false, true))
@@ -183,7 +194,7 @@ static esp_err_t fetch(const easy_request_t *request, ha_easy_stock_history_t *h
         }
         received += (size_t) n;
         transfer_deadline_progress(&deadline, esp_timer_get_time() / 1000);
-        if (received > HA_QUOTE_HISTORY_MAX_BYTES || ha_auth_state_blocked())
+        if (received > HA_QUOTE_HISTORY_MAX_BYTES || !ha_request_current(request->ha_epoch) || ha_auth_state_blocked())
         {
             result = ESP_ERR_INVALID_SIZE;
             break;
@@ -239,6 +250,11 @@ static void easy_task(void *arg)
 
 esp_err_t ha_easy_stock_request(const char *symbol, uint32_t generation, ha_easy_stock_cb_t callback)
 {
+    uint32_t epoch = ha_client_epoch();
+    if (!ha_request_current(epoch))
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     if (symbol == NULL || symbol[0] == '\0' || callback == NULL || strlen(symbol) >= EASY_SYMBOL_MAX)
         return ESP_ERR_INVALID_ARG;
     if (s_queue == NULL)
@@ -263,6 +279,7 @@ esp_err_t ha_easy_stock_request(const char *symbol, uint32_t generation, ha_easy
         }
     }
     easy_request_t request = {.generation = generation, .callback = callback};
+    request.ha_epoch = epoch;
     strlcpy(request.symbol, symbol, sizeof(request.symbol));
     return xQueueOverwrite(s_queue, &request) == pdPASS ? ESP_OK : ESP_ERR_TIMEOUT;
 }

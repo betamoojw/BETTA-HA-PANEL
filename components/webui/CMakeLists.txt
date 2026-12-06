@@ -30,6 +30,7 @@ set(WEBUI_JS_SOURCES
     js/translations.js
     js/timezones.js
     js/settings-clock.js
+    js/ha-switch.js
     js/settings.js
     js/brightness-test.js
     js/update-check.js

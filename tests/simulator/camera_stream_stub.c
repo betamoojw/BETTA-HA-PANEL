@@ -7,14 +7,16 @@
 #include "host_adapters.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 
-struct ha_camera_stream { unsigned sequence; };
+struct ha_camera_stream { unsigned sequence; bool independent; };
 static unsigned active, starts;
 static bool sleeping, output_allowed=true;
 static uint32_t output_generation;
 void sim_camera_output_enabled(bool value){output_allowed=value;output_generation++;}
 uint32_t camera_store_generation(void){return output_generation;}
 bool camera_store_output_allowed(const char *id){return id!=NULL&&output_allowed;}
+bool camera_store_uses_ha(const char *id) { return id && !strcmp(id, "proxy"); }
 int camera_source_refresh_ms(const char *id){(void)id;return 10000;}
 static ha_camera_stream_status_t state = HA_CAMERA_LIVE;
 unsigned sim_camera_active(void) { return active; }
@@ -28,7 +30,10 @@ ha_camera_stream_t *ha_camera_stream_start(const char *entity, int w, int h)
     (void)w; (void)h;
     if (!entity || active >= 2) return NULL;
     ha_camera_stream_t *s = calloc(1, sizeof(*s));
-    if (s) { active++; starts++; fprintf(stderr, "Simulator camera: synthetic frames, no network\n"); }
+    if (s) {
+        s->independent = !strncmp(entity, "betta-camera:", 13) && !camera_store_uses_ha(entity + 13);
+        active++; starts++; fprintf(stderr, "Simulator camera: synthetic frames, no network\n");
+    }
     return s;
 }
 void ha_camera_stream_stop(ha_camera_stream_t *s)
@@ -37,7 +42,7 @@ void ha_camera_stream_stop(ha_camera_stream_t *s)
 }
 bool ha_camera_stream_take(ha_camera_stream_t *s, ha_cover_result_t *out, ha_camera_stream_status_t *status)
 {
-    *status = ha_client_is_connected() ? state : HA_CAMERA_FAILED;
+    *status = s->independent || ha_client_is_connected() ? state : HA_CAMERA_FAILED;
     if (*status != HA_CAMERA_LIVE) return false;
     uint16_t *data = malloc(64 * 36 * sizeof(*data));
     if (!data) return false;

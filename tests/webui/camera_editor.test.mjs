@@ -34,7 +34,7 @@ function setup(initial=defaults,overrides={}) {
     window:{confirm:()=>true,addEventListener(){}},location:{origin:'http://local.test'},t:k=>k,
     setInterval:fn=>poll=fn,setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:clock+ms});return timerId;},clearTimeout:id=>timers.delete(id),
     Date:{now:()=>clock},AbortController,Blob,URL:{createObjectURL:()=>'/synthetic-blob',revokeObjectURL(){}},fetch,
-    addWidget:(type,options)=>{tiles.push({type,options});return {};},setActivePane(){},...overrides});
+    haEnabled:()=>true,addWidget:(type,options)=>{tiles.push({type,options});return {};},setActivePane(){},...overrides});
   return {node,model,requests,tiles,poll:()=>poll(),rotate:value=>rotation=value,
     fire:async(id,event,args={})=>node(id).listeners[event]({target:node(id),...args}),
     async set(id,value){const e=node(id);if(e.type==='checkbox')e.checked=value;else e.value=String(value);await this.fire(id,e.type==='checkbox'||e.tag==='select'?'change':'input');},
@@ -64,6 +64,21 @@ test('independent sources, omitted password, and source tile survive events and 
   await s.button('camSources','add_tile');assert.equal(s.tiles[0].options.cameraSource,'door');
   await s.set('cam_source_0_enabled',false);await s.fire('camSave','click');await s.fire('camReload','click');
   assert.equal(s.node('cam_source_0_enabled').checked,false);assert.equal(s.node('cam_source_0_snapshot_url').value,config.sources[0].snapshot_url);
+});
+test('HA off blocks proxy previews and new proxy tiles but preserves HTTP and local cameras',async()=>{
+  for(const source of ['ha','http']){
+    const config=structuredClone(defaults);config.local.enabled=true;
+    config.sources=[{id:'door',name:'Door',source,enabled:true,refresh_ms:2000,entity_id:'camera.door',
+      snapshot_url:'https://camera.test/snapshot'}];
+    const s=setup(config,{haEnabled:()=>false});
+    await s.poll();
+    await s.button('camSources','preview');await s.advance(50);
+    assert.equal(s.requests.some(r=>r.url.endsWith('id=door')),source==='http');
+    await s.button('camSources','add_tile');
+    assert.equal(s.tiles.length,source==='http'?1:0);
+    await s.fire('camPreview','click');await s.advance(50);
+    assert.ok(s.requests.some(r=>r.url.endsWith('id=local')));
+  }
 });
 test('preview is explicit, stops at 30 seconds despite edits, and stops on disable',async()=>{
   const config=structuredClone(defaults);config.local.enabled=true;

@@ -297,8 +297,9 @@ target_compile_definitions(betta-remote-test PRIVATE CONFIG_APP_REMOTE_DISPLAY=1
 target_compile_options(betta-remote-test PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter -UNDEBUG)
 target_link_libraries(betta-remote-test PRIVATE lvgl SDL2::SDL2 m)
 enable_testing()
+# Windows execv can exit successfully before the simulator reports a failed check.
 set(SIM_FIXED_CLOCK_EXEC
-    "import os, sys; sys.path.insert(0, sys.argv[1]); from generate_simulator_gallery import use_fixed_clock; use_fixed_clock(); os.execv(sys.argv[2], sys.argv[2:])")
+    "import subprocess, sys; sys.path.insert(0, sys.argv[1]); from generate_simulator_gallery import use_fixed_clock; use_fixed_clock(); sys.exit(subprocess.call(sys.argv[2:]))")
 if(SIM_VARIANT STREQUAL "panels3")
     # The other CI variants run the controls regression via simulator.sh.
     add_test(NAME knx-layout-and-controls COMMAND ${Python3_EXECUTABLE} -c "${SIM_FIXED_CLOCK_EXEC}"

@@ -34,6 +34,11 @@ static void set_json_headers(httpd_req_t *req)
 
 static esp_err_t send_ha_availability(httpd_req_t *req)
 {
+    if (!ha_client_enabled())
+    {
+        set_json_headers(req);
+        return httpd_resp_sendstr(req, "{\"status\":\"disabled\"}");
+    }
     const char *status;
     switch (ha_auth_state_reason())
     {
@@ -137,7 +142,9 @@ esp_err_t api_entities_get_handler(httpd_req_t *req)
     }
     const size_t offset = parse_offset(offset_raw);
     size_t total = 0;
-    size_t count = ha_model_list_entities_page(domain[0] ? domain : NULL, search[0] ? search : NULL, offset, items, max_items, &total);
+    size_t count = ha_client_active()
+                       ? ha_model_list_entities_page(domain[0] ? domain : NULL, search[0] ? search : NULL, offset, items, max_items, &total)
+                       : 0;
 
     cJSON *root = cJSON_CreateObject();
     cJSON *arr = cJSON_CreateArray();
@@ -235,6 +242,11 @@ esp_err_t api_light_entities_get_handler(httpd_req_t *req)
 
     if (strcmp(status_only_raw, "1") == 0)
         return send_ha_availability(req);
+    if (!ha_client_enabled())
+    {
+        set_json_headers(req);
+        return httpd_resp_sendstr(req, "{\"status\":\"disabled\",\"ready\":false,\"items\":[]}");
+    }
     bool refresh = strcmp(refresh_raw, "1") == 0 || strcmp(refresh_raw, "true") == 0;
     /* domain=room&areas_only=1: just the area/floor registry, no entity discovery. */
     bool areas_only = strcmp(domain, "room") == 0 && (strcmp(areas_only_raw, "1") == 0 || strcmp(areas_only_raw, "true") == 0);

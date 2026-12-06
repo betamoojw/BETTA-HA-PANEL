@@ -283,7 +283,8 @@ static esp_err_t serialize_public_settings(const runtime_settings_t *settings, u
     {
         goto oom;
     }
-    if (cJSON_AddBoolToObject(ha, "rest_enabled", settings->ha_rest_enabled) == NULL)
+    if (cJSON_AddBoolToObject(ha, "enabled", settings->ha_enabled) == NULL ||
+        cJSON_AddBoolToObject(ha, "rest_enabled", settings->ha_rest_enabled) == NULL)
     {
         goto oom;
     }
@@ -511,7 +512,7 @@ oom:
  * secrets only in NVS) and by this fork (plus mqtt, device, topbar, hardware). Older upstream formats
  * (flat root keys, secrets in the file) and the fork's own unreleased intermediate formats are not read:
  * the supported upgrade path is from v0.8.2 only. */
-static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, uint32_t *generation)
+static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, uint32_t *generation, bool *has_ha_choice)
 {
     if (json == NULL || out == NULL)
     {
@@ -556,6 +557,20 @@ static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, 
 
     if (cJSON_IsObject(ha))
     {
+        const cJSON *choice = cJSON_GetObjectItemCaseSensitive(ha, "enabled");
+        if (choice && !cJSON_IsBool(choice))
+        {
+            cJSON_Delete(root);
+            return ESP_ERR_INVALID_RESPONSE;
+        }
+        if (choice)
+        {
+            out->ha_enabled = cJSON_IsTrue(choice);
+            if (has_ha_choice)
+            {
+                *has_ha_choice = true;
+            }
+        }
         json_copy_string(ha, "ws_url", out->ha_ws_url, sizeof(out->ha_ws_url));
         json_copy_bool(ha, "rest_enabled", &out->ha_rest_enabled);
         json_copy_bool(ha, "setup_complete", &out->ha_setup_complete);
@@ -802,6 +817,7 @@ void runtime_settings_set_defaults(runtime_settings_t *out)
         strlcpy(out->ha_access_token, APP_HA_ACCESS_TOKEN, sizeof(out->ha_access_token));
     }
     out->ha_rest_enabled = false;
+    out->ha_enabled = runtime_settings_has_ha(out);
     out->mqtt_enabled = false;
     out->mqtt_broker_port = 1883;
     out->mqtt_tls_enabled = false;
@@ -896,7 +912,8 @@ static esp_err_t runtime_settings_load_unlocked(runtime_settings_t *out)
     }
 
     uint32_t generation = 0;
-    esp_err_t parse_err = parse_settings_json(json, out, &generation);
+    bool has_ha_choice = false;
+    esp_err_t parse_err = parse_settings_json(json, out, &generation, &has_ha_choice);
     free(json);
     if (parse_err != ESP_OK)
     {
@@ -909,6 +926,11 @@ static esp_err_t runtime_settings_load_unlocked(runtime_settings_t *out)
     normalize_ui_language(out->ui_language, sizeof(out->ui_language));
 
     esp_err_t secret_err = runtime_secrets_load(generation, out);
+    /* Older public files never included the token. Migrate only after loading the matching secrets. */
+    if (!has_ha_choice)
+    {
+        out->ha_enabled = secret_err == ESP_OK && runtime_settings_has_ha(out);
+    }
     if (secret_err == ESP_OK && runtime_settings_has_ha(out))
     {
         out->ha_setup_complete = true;
@@ -962,7 +984,7 @@ static esp_err_t runtime_settings_save_unlocked(const runtime_settings_t *settin
             return ESP_ERR_NO_MEM;
         }
         runtime_settings_set_defaults(legacy);
-        err = parse_settings_json(previous, legacy, &generation);
+        err = parse_settings_json(previous, legacy, &generation, NULL);
         free(previous);
         if (err == ESP_OK)
         {
@@ -1080,6 +1102,7 @@ esp_err_t runtime_settings_update(void (*edit)(runtime_settings_t *, void *), vo
 static void mark_ha_setup_complete(runtime_settings_t *settings, void *context)
 {
     (void) context;
+    settings->ha_enabled = false;
     settings->ha_setup_complete = true;
 }
 

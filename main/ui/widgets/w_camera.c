@@ -19,6 +19,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
+#include "ha/ha_client.h"
 #include "ha/ha_cover_fetcher.h"
 #include "camera/camera_store.h"
 #include "camera/camera_source_fetch.h"
@@ -57,7 +58,15 @@ typedef struct
     bool picture_failed;
     int64_t last_request_ms;
     uint32_t generation;
+    uint32_t ha_epoch;
 } w_camera_ctx_t;
+
+/* A saved source can itself be an HA proxy. Explicit camera_source takes
+ * precedence over a legacy entity_id, including for independent cameras. */
+static bool camera_uses_ha(const w_camera_ctx_t *ctx)
+{
+    return !ctx->custom || camera_store_uses_ha(ctx->entity_id + 13);
+}
 
 static int64_t camera_now_ms(void)
 {
@@ -166,7 +175,7 @@ static void camera_result_cb(void *user, const ha_cover_result_t *result)
         return;
     }
     ctx->inflight = false;
-    if (ctx->unavailable ||
+    if (ctx->unavailable || (camera_uses_ha(ctx) && (!ha_client_active() || ctx->ha_epoch != ha_client_epoch())) ||
         (ctx->custom && (!camera_store_output_allowed(ctx->entity_id + 13) || ctx->generation != camera_store_generation())))
     {
         if (result)
@@ -221,11 +230,24 @@ static void camera_request(w_camera_ctx_t *ctx)
     ctx->inflight = true;
     ctx->last_request_ms = camera_now_ms();
     ctx->generation = camera_store_generation();
+    ctx->ha_epoch = ha_client_epoch();
     if (ha_cover_fetcher_request(ctx->url, w, h, camera_result_cb, ctx) != ESP_OK)
     {
         ctx->inflight = false;
         ctx->picture_failed = true;
         camera_status(ctx);
+    }
+}
+
+static void camera_resume_live(w_camera_ctx_t *ctx)
+{
+    if (ctx->live && !ctx->feed)
+    {
+        ctx->feed = ui_camera_feed_create(ctx->card, ctx->entity_id, lv_obj_get_width(ctx->card), lv_obj_get_height(ctx->card));
+        if (ctx->feed)
+        {
+            lv_obj_move_background(ctx->feed);
+        }
     }
 }
 
@@ -235,6 +257,27 @@ static void camera_timer_cb(lv_timer_t *timer)
     if (ctx == NULL || ctx->card == NULL || lv_obj_is_hidden(ctx->card))
     {
         return;
+    }
+    if (ctx->custom)
+    {
+        const bool uses_ha = camera_uses_ha(ctx);
+        const bool paused = uses_ha && !ha_client_active();
+        if (!ctx->unavailable && (paused || (uses_ha && ctx->ha_epoch != ha_client_epoch())))
+        {
+            camera_unavailable(ctx);
+        }
+        if (paused)
+        {
+            return;
+        }
+        if (ctx->unavailable)
+        {
+            ctx->unavailable = false;
+            ctx->ha_epoch = ha_client_epoch();
+            ctx->last_request_ms = 0;
+            camera_resume_live(ctx);
+            camera_status(ctx);
+        }
     }
     if (ctx->custom && (!camera_store_output_allowed(ctx->entity_id + 13) || ctx->generation != camera_store_generation()))
     {
@@ -333,7 +376,8 @@ esp_err_t w_camera_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
         snprintf(ctx->url, sizeof(ctx->url), "%s", ctx->entity_id);
     }
     ctx->live = def->camera_live;
-    ctx->unavailable = !ctx->custom;
+    ctx->ha_epoch = ha_client_epoch();
+    ctx->unavailable = !ctx->custom || (camera_uses_ha(ctx) && !ha_client_active());
 
     lv_obj_t *card = lv_obj_create(parent);
     ctx->card = card;
@@ -365,7 +409,7 @@ esp_err_t w_camera_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     lv_obj_set_style_text_align(ctx->placeholder, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
     /* Saved local/IP sources do not receive HA state updates. */
-    if (ctx->custom && ctx->live)
+    if (ctx->custom && ctx->live && !ctx->unavailable)
     {
         ctx->feed = ui_camera_feed_create(card, ctx->entity_id, def->w, def->h);
     }
@@ -423,14 +467,7 @@ void w_camera_apply_state(ui_widget_instance_t *instance, const ha_state_t *stat
         }
         cJSON_Delete(attrs);
     }
-    if (ctx->live && !ctx->feed)
-    {
-        ctx->feed = ui_camera_feed_create(ctx->card, ctx->entity_id, lv_obj_get_width(ctx->card), lv_obj_get_height(ctx->card));
-        if (ctx->feed)
-        {
-            lv_obj_move_background(ctx->feed);
-        }
-    }
+    camera_resume_live(ctx);
     camera_status(ctx);
     if ((first || recovering) && ctx->url[0] != '\0')
     {
@@ -447,6 +484,7 @@ void w_camera_mark_unavailable(ui_widget_instance_t *instance)
     w_camera_ctx_t *ctx = instance->ctx;
     if (!ctx->custom)
     {
+        ctx->url[0] = '\0';
         camera_unavailable(ctx);
     }
 }

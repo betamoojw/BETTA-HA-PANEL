@@ -58,7 +58,9 @@ function bambuSaveInspector(widget, widgetType) {
 
 // The panel asks Home Assistant for the Bambu Lab printers and the entity of each binding (GET /api/ha/printers).
 async function bambuFetchPrinters() {
+  const revision = haAccess.revision;
   for (let poll = 0; poll < 60; poll++) {
+    if (revision !== haAccess.revision) throw new Error(t("common.request_failed"));
     const data = await apiGet("/api/ha/printers" + (poll === 0 ? "?refresh=1" : ""));
     if (data.status === "ready") return Array.isArray(data.printers) ? data.printers : [];
     if (data.status === "disconnected") throw new Error(t("entity_picker.disconnected"));

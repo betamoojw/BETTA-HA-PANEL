@@ -21,8 +21,9 @@ static void set_json_headers(httpd_req_t *req)
 esp_err_t api_ha_energy_get_handler(httpd_req_t *req)
 {
     ha_energy_snapshot_t snapshot = {0};
-    bool available = ha_energy_model_get_snapshot(&snapshot);
-    if (!available || !snapshot.available)
+    const bool active = ha_client_active();
+    bool available = active && ha_energy_model_get_snapshot(&snapshot);
+    if (active && (!available || !snapshot.available))
     {
         (void) ha_client_request_energy_refresh();
     }

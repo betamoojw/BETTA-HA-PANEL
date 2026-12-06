@@ -11,6 +11,9 @@
 
 static const char *layout;
 static bool connected = true, synced = true, disconnect_midway;
+static bool enabled = true;
+bool ha_client_enabled(void) { return enabled; }
+bool ha_client_active(void) { return enabled; }
 static int connected_calls, lock_depth, fail_after = -1;
 static size_t allocations;
 static unsigned service_calls, service_attempts;
@@ -245,6 +248,10 @@ int main(void)
     layout = "{\"pages\":[{\"widgets\":[{\"entity_id\":\"sensor.room\"},{\"entity_id\":\"light.room\"},{\"entity_id\":\"sensor.room\"}]}]}";
     put("sensor.room", "客厅温度", "23.5", "{\"unit_of_measurement\":\"°C\",\"device_class\":\"temperature\",\"access_token\":\"secret\",\"entity_picture\":\"/token\"}");
     put("sensor.hidden", "Private", "99", "{}");
+    enabled = false;
+    call("self.ha.list_entities", "{}", false);
+    get("sensor.room", false);
+    enabled = true;
     cJSON *r = call("self.ha.list_entities", "{}", true);
     assert(field(r, "total_entities")->valueint == 2 && cJSON_IsTrue(field(r, "consistent")));
     cJSON_Delete(r);

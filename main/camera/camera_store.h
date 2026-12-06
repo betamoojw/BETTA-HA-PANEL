@@ -32,6 +32,8 @@ bool camera_store_local(camera_config_t *out);
  * @return True on a match. If no match is copied, out is unchanged.
  */
 bool camera_store_source(const char *id, camera_source_t *out);
+/** @brief Classify a registered camera without copying secrets. Unknown or busy sources fail closed. */
+bool camera_store_uses_ha(const char *id);
 
 /** @brief Persist a validated update before publishing the new settings.
  * @pre Call outside the display lock; the operation can wait for storage.

@@ -344,6 +344,69 @@ static void check_knx_ink(lv_obj_t *chip)
     lv_draw_buf_destroy(image);
 }
 
+static void integration_tick(lv_obj_t *bar)
+{
+    if (sim_clock_fixed()) {
+        sim_virtual_delay(2001);
+    } else {
+        for (lv_timer_t *t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) lv_timer_ready(t);
+    }
+    lv_timer_handler();
+    lv_obj_update_layout(bar);
+}
+
+static void check_ha_toggle(void)
+{
+    char original_theme[32];
+    snprintf(original_theme, sizeof(original_theme), "%s", theme_palette_active_id());
+    sim_knx_set_enabled(true);
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        CHECK(theme_palette_activate_by_id((mode & 1) ? "light" : "dark_v2") == ESP_OK);
+        sim_ha_set(false, true);
+        ui_pages_init();
+        if (mode & 2) {
+            CHECK(ui_pages_add("p", "Test") && ui_pages_show("p"));
+        } else {
+            CHECK(ui_pages_show_default());
+        }
+        lv_obj_t *ha = lv_obj_get_parent(find_text(lv_screen_active(), MDI_GLYPH_HOME_ASSISTANT));
+        lv_obj_t *bar = lv_obj_get_parent(ha);
+        ui_pages_set_alert_warning(true);
+        lv_obj_t *left = lv_obj_get_parent(find_text(bar, APP_SYMBOL_ALERT));
+        lv_obj_update_layout(bar);
+        int x = lv_obj_get_x(left);
+        CHECK(lv_obj_is_hidden(ha) && !lv_obj_is_hidden(knx_indicator(bar)));
+        for (int configured = 0; configured <= 1; ++configured) {
+            sim_ha_set(true, configured);
+            integration_tick(bar); /* Status remains disconnected throughout. */
+            CHECK(!lv_obj_is_hidden(ha) && lv_obj_is_clickable(ha));
+            CHECK(x - lv_obj_get_x(left) > lv_obj_get_width(ha));
+            lv_obj_send_event(ha, LV_EVENT_CLICKED, NULL);
+            char row[200];
+            snprintf(row, sizeof(row), "%s: %s", ui_i18n_get("conn.status", "Status"),
+                     configured ? ui_i18n_get("conn.disconnected", "Not connected")
+                                : ui_i18n_get("boot.set_ha_url_token", "Enter Home Assistant URL and token"));
+            CHECK(find_text(lv_layer_top(), row));
+            /* An off/on pair can finish between two display updates. The
+             * previous session's status and Reconnect control must disappear. */
+            sim_ha_set(false, configured);
+            sim_ha_set(true, configured);
+            integration_tick(bar);
+            CHECK(!lv_obj_is_hidden(ha) && !find_text(lv_layer_top(), row));
+            lv_obj_send_event(ha, LV_EVENT_CLICKED, NULL);
+            CHECK(find_text(lv_layer_top(), row));
+            sim_ha_set(false, configured);
+            integration_tick(bar);
+            CHECK(lv_obj_is_hidden(ha) && lv_obj_get_x(left) == x);
+            CHECK(!find_text(lv_layer_top(), row));
+            lv_obj_send_event(ha, LV_EVENT_CLICKED, NULL); /* Even an already queued click is harmless. */
+            CHECK(!find_text(lv_layer_top(), row));
+        }
+    }
+    sim_ha_set(true, true);
+    CHECK(theme_palette_activate_by_id(original_theme) == ESP_OK);
+}
+
 static void check_knx_toggle(void)
 {
     sim_knx_set_enabled(false);
@@ -358,13 +421,7 @@ static void check_knx_toggle(void)
     /* Toggle just KNX. No reload, HA change or explicit top-bar update. */
     for (int enable = 1; enable >= 0; --enable) {
         sim_knx_set_enabled(enable);
-        if (sim_clock_fixed()) {
-            sim_virtual_delay(2001);
-        } else {
-            for (lv_timer_t *t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) lv_timer_ready(t);
-        }
-        lv_timer_handler();
-        lv_obj_update_layout(bar);
+        integration_tick(bar);
         CHECK(lv_obj_is_hidden(knx) == !enable);
         if (enable) {
             CHECK(lv_obj_get_x(ha) < original);
@@ -382,10 +439,14 @@ static void check_knx_toggle(void)
 int sim_screen_settings_regression(void)
 {
     extern bool g_sim_mqtt;
+    extern void sim_chart_graph_cases(void);
+    if (sim_clock_fixed()) sim_chart_graph_cases();
+    check_ha_toggle();
     check_knx_toggle();
-    for (int state = 0; state < 32; state++) {
+    for (int state = 0; state < 64; state++) {
         g_sim_mqtt = (state & 1) != 0;
         sim_knx_set_enabled((state & 16) != 0);
+        sim_ha_set(!(state & 32), true);
         ui_pages_init();
         ui_pages_set_topbar_status((state & 8) ? NETWORK_ETH_READY : (state & 2) ? NETWORK_WIFI_AP : NETWORK_WIFI_STA, true, true);
         ui_pages_set_alert_warning((state & 4) != 0);
@@ -393,6 +454,7 @@ int sim_screen_settings_regression(void)
         lv_obj_t *gear = find_text(lv_screen_active(), APP_SYMBOL_SETTINGS);
         lv_obj_t *bar = lv_obj_get_parent(lv_obj_get_parent(gear));
         CHECK(lv_obj_is_hidden(knx_indicator(bar)) == !(state & 16));
+        CHECK(lv_obj_is_hidden(lv_obj_get_parent(find_text(bar, MDI_GLYPH_HOME_ASSISTANT))) == !!(state & 32));
         if (lv_display_get_horizontal_resolution(lv_display_get_default()) >= 720) {
             lv_obj_t *assistant = ui_pages_create_topbar_action(bar, APP_SYMBOL_AI_AGENT, NULL, NULL);
             ui_pages_set_topbar_auxiliary(assistant);
@@ -421,6 +483,7 @@ int sim_screen_settings_regression(void)
         }
     }
     g_sim_mqtt = false;
+    sim_ha_set(true, true);
     sim_knx_set_enabled(false);
     check_system_settings();
     check_appearance();

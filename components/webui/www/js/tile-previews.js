@@ -721,6 +721,9 @@ function previewWeekday(offset) {
 }
 
 function tilePreviewMarkup(widget) {
+  if (haPreviewUnavailable(widget)) {
+    return `<div class="tp tp-sensor">${widgetNamePreview(widget, "small")}<b>${escapeHtml(t("evcc.unavailable"))}</b></div><div class="resize-handle"></div>`;
+  }
   if (widget.binding?.source === "knx") {
     const key = knxWidgetPreviewKey(widget);
     if (knxControlWidgetTypes.includes(widget.type)) return knxControlPreviewMarkup({...widget, entity_id: key});

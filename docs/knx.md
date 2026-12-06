@@ -244,7 +244,9 @@ not low/medium/high speed. Oscillation and device-specific presets remain HA-onl
 All three tiles reuse the existing panel styles and support feedback-only bindings.
 Missing commands disable the corresponding controls. Routing disconnects disable commands;
 each role needs a new command or its bound external feedback after reconnect. Editor previews use the same
-KNX cache instead of example HA values. Existing HA bindings retain their behavior.
+KNX cache. While **Layout** is visible, the editor automatically checks for changes to
+the KNX objects on the selected page. The first load or a registry replacement can
+take longer. Opening a preview sends no commands or reads to the bus. Existing HA bindings retain their behavior.
 
 ## Values and voice control
 

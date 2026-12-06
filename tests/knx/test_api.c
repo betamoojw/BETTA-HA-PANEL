@@ -12,7 +12,7 @@ static unsigned route_count,guard_calls,commands;
 static int status;
 static const char* incoming;
 static size_t consumed;
-static const char* offset_arg;
+static const char *offset_arg, *watch_arg, *since_arg;
 static int returned_offset;
 static bool page_allocation_failed;
 static char response[1024];
@@ -31,8 +31,16 @@ int httpd_req_recv(httpd_req_t* r,char* out,size_t n) {
     if (n>r->content_len-consumed) n=r->content_len-consumed;
     memcpy(out,incoming+consumed,n);consumed+=n;return (int)n;
 }
-esp_err_t httpd_req_get_url_query_str(httpd_req_t* r,char* q,size_t n) {(void)r;if(!offset_arg)return ESP_FAIL;snprintf(q,n,"offset=%s",offset_arg);return ESP_OK;}
-esp_err_t httpd_query_key_value(const char* q,const char* k,char* v,size_t n) {(void)q;assert(!strcmp(k,"offset"));snprintf(v,n,"%s",offset_arg);return ESP_OK;}
+esp_err_t httpd_req_get_url_query_str(httpd_req_t* r,char* q,size_t n) {
+    (void)r;(void)q;(void)n;return offset_arg || watch_arg ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t httpd_query_key_value(const char* q,const char* k,char* v,size_t n) {
+    (void)q;
+    const char *arg = !strcmp(k,"offset") ? offset_arg : !strcmp(k,"since") ? since_arg : watch_arg;
+    if (!arg) return ESP_ERR_NOT_FOUND;
+    if (strlen(arg)>=n) return ESP_ERR_INVALID_SIZE;
+    strcpy(v,arg);return ESP_OK;
+}
 cJSON* knx_status(void) {return cJSON_Parse("{\"enabled\":false}");}
 char* knx_configuration(void) {return strdup("{}");}
 bool knx_enable(bool on,char* e,size_t n) {(void)on;(void)e;(void)n;return true;}
@@ -44,6 +52,10 @@ cJSON* knx_objects(int offset,int limit) {
 bool knx_command(const char* id,const char* address,const char* value,bool write,char* e,size_t n) {
     (void)e;(void)n;assert(!address);assert(!strcmp(id,"客厅灯"));
     assert(!write || !strcmp(value,"on"));commands++;return true;
+}
+cJSON* knx_preview(int offset,const uint8_t *watch,uint32_t since) {
+    assert(offset==0 && watch[0]==0x81 && watch[63]==0x80 && since==UINT32_MAX);
+    return page_allocation_failed ? NULL : cJSON_CreateObject();
 }
 static void post(const char* text) {
     incoming=text;consumed=0;status=200;response[0]=0;
@@ -74,6 +86,19 @@ int main(void) {
     routes[4].handler(&req);assert(status==500 && returned_offset==500);
     page_allocation_failed=false;status=200;
     routes[4].handler(&req);assert(status==200 && returned_offset==500);
+    char mask[130];memset(mask,'0',128);mask[0]='1';mask[1]=mask[127]='8';mask[128]=0;
+    offset_arg=NULL;watch_arg=mask;since_arg="4294967295";
+    routes[4].handler(&req);assert(status==200);
+    page_allocation_failed=true;routes[4].handler(&req);assert(status==500);
+    page_allocation_failed=false;
+    const char *invalid[]={NULL,"","-1","1a","4294967296","12345678901"};
+    for (size_t i=0;i<sizeof(invalid)/sizeof(*invalid);++i) {
+        since_arg=invalid[i];status=200;routes[4].handler(&req);assert(status==400);
+    }
+    since_arg="0";mask[128]='0';mask[129]=0;
+    status=200;routes[4].handler(&req);assert(status==400);
+    watch_arg="g";status=200;routes[4].handler(&req);assert(status==400 && commands==2);
+    status=200;
     char* payload=malloc(KNX_MAX_CONFIG_BYTES+1);assert(payload);
     memset(payload,' ',KNX_MAX_CONFIG_BYTES);payload[KNX_MAX_CONFIG_BYTES]=0;
     incoming=payload;consumed=0;status=200;req.content_len=KNX_MAX_CONFIG_BYTES;

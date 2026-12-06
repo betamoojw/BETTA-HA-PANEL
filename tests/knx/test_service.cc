@@ -627,9 +627,10 @@ static void exercise_command_fallback(const char* unbound_path, const char* boun
     cJSON_Delete(trace);
 }
 
-static size_t allocation_count, fail_at, live_allocations;
+static size_t allocation_count, fail_at, live_allocations, requested_bytes;
 static void* page_allocate(size_t bytes) {
     if (++allocation_count == fail_at) return nullptr;
+    requested_bytes += bytes;
     void* result = std::malloc(bytes);
     if (result) ++live_allocations;
     return result;
@@ -643,16 +644,21 @@ static void check_last_page_allocations() {
     // Fail each cJSON allocation once, including object fields, widget roles and the page cursor.
     cJSON_Hooks hooks{page_allocate, page_free};
     cJSON_InitHooks(&hooks);
-    allocation_count = fail_at = live_allocations = 0;
-    cJSON* complete = knx_objects(510, 20);
-    const size_t total = allocation_count;
-    assert(complete && total && cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(complete, "objects")) == 2);
-    cJSON_Delete(complete);
-    assert(!live_allocations);
-    for (fail_at = 1; fail_at <= total; ++fail_at) {
-        allocation_count = 0;
-        assert(knx_objects(510, 20) == nullptr);
+    uint8_t watch[64] = {};
+    watch[63] = 0xc0;
+    for (bool preview : {false, true}) {
+        const auto get = [&]() { return preview ? knx_preview(0, watch, 0) : knx_objects(510, 20); };
+        allocation_count = fail_at = live_allocations = 0;
+        cJSON* complete = get();
+        const size_t total = allocation_count;
+        assert(complete && total && cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(complete, preview ? "updates" : "objects")) == 2);
+        cJSON_Delete(complete);
         assert(!live_allocations);
+        for (fail_at = 1; fail_at <= total; ++fail_at) {
+            allocation_count = 0;
+            assert(get() == nullptr);
+            assert(!live_allocations);
+        }
     }
     cJSON_InitHooks(nullptr);
     cJSON* retry = knx_objects(510, 20);
@@ -772,7 +778,13 @@ static void check_installed_registry(const char* configuration) {
 
 #include "initial_sync_cases.h"
 
+#include "preview_cases.h"
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--preview-fixture")) {
+        preview_fixture(std::stoi(argv[2]));
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "--initial-sync-fixture")) {
         exercise_initial_sync_fixture(argv[2]);
         return 0;

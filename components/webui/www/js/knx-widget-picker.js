@@ -21,6 +21,9 @@ let knxPreviewRequest = 0;
 let knxLatestSnapshot;
 let knxPreviewLoading = false;
 let knxRoutingActive = false;
+const KNX_PREVIEW_MS = 350;
+let knxPollAfter = 0;
+let knxCursor;
 
 function knxPreviewKey(type, id) { return `knx:${type}:${id}`; }
 
@@ -133,23 +136,129 @@ function previewSourceState(key) {
 
 function publishKnxPreview(request, page) {
   if (!knxLatestSnapshot || request > knxLatestSnapshot.request) {
-    rememberKnxPreview(page.objects, page.state);
-    knxLatestSnapshot = {request, ...page};
+    const index = Number.isInteger(page.instance) && page.revision > 0
+      ? new Map(page.objects.map((o, i) => [o.id, i])) : null;
+    knxLatestSnapshot = {request, ...page, index};
+    knxCursor = null;
+    const ids = knxBoundIds();
+    rememberKnxPreview(index ? page.objects.filter(o => ids.has(o.id)) : page.objects, page.state);
+    knxPollAfter = index ? 0 : Date.now() + 5000; // Older firmware / local editor.
   }
   return knxLatestSnapshot;
 }
 
+function knxBoundIds() {
+  const ids = new Set();
+  for (const {binding} of selectedPage()?.widgets || []) {
+    if (binding?.source !== "knx") continue;
+    for (const id of binding.roles ? Object.values(binding.roles) : [binding.object_id])
+      if (id) ids.add(id);
+  }
+  return ids;
+}
+
+function knxPreviewVisible() {
+  return userAccess.authenticated && userCanEdit() && !document.hidden && editor.activePane === "layout";
+}
+
+function pollKnxPreview() {
+  if (!knxPreviewVisible() || knxPickerRequest || Date.now() < knxPollAfter) return;
+  return refreshKnxWidgetPreview();
+}
+
+// Keep the start-to-start cadence. A slow batch owes one poll, even across several ticks.
+async function tickKnxPreview() {
+  const due = performance.now() + KNX_PREVIEW_MS;
+  try { await pollKnxPreview(); }
+  finally { window.setTimeout(tickKnxPreview, Math.max(0, Math.ceil(due - performance.now()))); }
+}
+
+function sameKnxRoute(a, b) {
+  return a.instance === b.instance && a.generation === b.generation &&
+    a.routing_epoch === b.routing_epoch && a.state === b.state;
+}
+
+// Each browser owns its cursor. Never merge across a registry, connection or binding change.
+async function refreshKnxUpdates(seq, catalog, ids, current) {
+  const indices = [...ids].filter(id => catalog.index.has(id)).map(id => catalog.index.get(id)).sort((a, b) => a - b);
+  const digits = new Uint8Array(1 + ((indices.at(-1) || 0) >> 2));
+  for (const i of indices) digits[i >> 2] |= 1 << (i % 4);
+  const mask = Array.from(digits, n => n.toString(16)).join("");
+  const since = knxCursor?.mask === mask ? knxCursor.revision : 0;
+  const updates = new Map();
+  let offset = 0, first;
+  for (;;) {
+    const page = await knxObjectPage(`watch=${mask}&since=${since}&offset=${offset}`);
+    if (!current()) return;
+    if (page.instance !== catalog.instance || page.generation !== catalog.generation) {
+      // Positions and permissions can now mean something else. Rebuild the index next tick.
+      knxLatestSnapshot = {request: seq, objects: [], state: "disabled"};
+      clearKnxPreview();
+      return;
+    }
+    if ((first && !sameKnxRoute(first, page)) || (since && !sameKnxRoute(knxCursor, page))) {
+      clearKnxPreview();
+      return;
+    }
+    first ??= page;
+    const next = page.next_offset;
+    if (!Array.isArray(page.updates) || page.updates.length > 20 ||
+        !Number.isInteger(page.routing_epoch) || typeof page.state !== "string" ||
+        !Number.isInteger(page.revision) || page.revision <= 0 || !Number.isInteger(next) ||
+        next > catalog.objects.length || page.has_more !== (next < catalog.objects.length) ||
+        (page.has_more && (next <= offset || !page.updates.length))) throw new Error(t("knx.failed"));
+    for (const update of page.updates) {
+      const i = catalog.index.get(update.id);
+      if (!ids.has(update.id) || i == null || i < offset || i >= next || updates.has(i)) throw new Error(t("knx.failed"));
+      if (typeof update.live_feedback !== "boolean" || typeof update.valid !== "boolean" ||
+          (update.live_feedback && (!update.valid || update.value == null))) throw new Error(t("knx.failed"));
+      updates.set(i, update);
+    }
+    if (!page.has_more) break;
+    offset = next;
+  }
+  if (!since && updates.size !== indices.length) throw new Error(t("knx.failed"));
+  // The FIRST revision leaves changes to earlier pages eligible on the next poll.
+  knxCursor = {mask, revision: first.revision, instance: first.instance, generation: first.generation,
+    routing_epoch: first.routing_epoch, state: first.state};
+  catalog.request = seq;
+  knxPollAfter = first.state === "running" && indices.length ? 0 : Date.now() + 2000;
+  if (since && !updates.size) return;
+  for (const [i, {valid, live_feedback, value, last_command, last_update_ms}] of updates)
+    catalog.objects[i] = {...catalog.objects[i], valid, live_feedback, value, last_command, last_update_ms};
+  // Unwatched aliases have older cached values and must not overwrite fresh ones.
+  rememberKnxPreview(indices.map(i => catalog.objects[i]), first.state);
+  renderCanvas();
+}
+
+function clearKnxPreview() {
+  knxCursor = null;
+  rememberKnxPreview([], "disabled");
+  renderCanvas();
+}
+
 async function refreshKnxWidgetPreview() {
-  if (knxPreviewLoading || !editor.layout?.pages?.some(p => p.widgets?.some(w => w.binding?.source === "knx"))) return;
+  if (knxPreviewLoading) return;
+  const target = selectedPage(), ids = knxBoundIds();
+  if (!ids.size) return;
   knxPreviewLoading = true;
   const seq = ++knxPreviewRequest;
+  const current = () => seq === knxPreviewRequest && target === selectedPage() && knxPreviewVisible() &&
+    JSON.stringify([...ids]) === JSON.stringify([...knxBoundIds()]);
   try {
-    const page = await fetchKnxWidgetObjects();
+    if (knxLatestSnapshot?.index) {
+      await refreshKnxUpdates(seq, knxLatestSnapshot, ids, current);
+      return;
+    }
+    const page = await fetchKnxWidgetObjects(undefined, current);
+    if (!current()) return;
     publishKnxPreview(seq, page);
+    renderCanvas();
   } catch (_) {
-    publishKnxPreview(seq, {objects: [], state: "disabled"});
+    if (!current()) return;
+    knxPollAfter = Date.now() + 5000;
+    clearKnxPreview();
   } finally { knxPreviewLoading = false; }
-  if (seq === knxLatestSnapshot.request) renderCanvas();
 }
 
 function cancelKnxWidgetPicker() {
@@ -178,19 +287,31 @@ function replaceKnxOptions(select, entries) {
   select.replaceChildren(...options);
 }
 
+async function knxObjectPage(query, request = new AbortController()) {
+  const timer = setTimeout(() => request.abort(), 10000);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try { return await apiGet("/api/knx/objects?" + query, request.signal); }
+      catch (err) {
+        // A directory can exceed the shared HTTP burst allowance. Retry only this GET.
+        if (attempt === 2 || request.signal.aborted || !err.message?.startsWith("429 ")) throw err;
+        await new Promise(resolve => setTimeout(resolve, KNX_PREVIEW_MS * (attempt + 1)));
+      }
+    }
+  } finally { clearTimeout(timer); }
+}
+
 // The device advertises the roles actually accepted by the command and feedback paths.
-async function fetchKnxWidgetObjects(request = new AbortController()) {
+async function fetchKnxWidgetObjects(request = new AbortController(), current = () => !request.signal.aborted) {
   const objects = [];
   let offset = 0, first, restarted = false;
   for (;;) {
     // A full registry needs 26 HTTP requests. Bound each request while it makes progress.
-    const timer = setTimeout(() => request.abort(), 10000);
-    let page;
-    try { page = await apiGet(`/api/knx/objects?offset=${offset}`, request.signal); }
-    finally { clearTimeout(timer); }
+    const page = await knxObjectPage("offset=" + offset, request);
+    if (!current()) throw new Error(t("knx.failed"));
     if (!Array.isArray(page.objects)) throw new Error(t("knx.failed"));
     if (!offset) first = page;
-    else if (page.generation !== first.generation || page.routing_epoch !== first.routing_epoch || page.state !== first.state) {
+    else if (!sameKnxRoute(page, first)) {
       if (restarted) throw new Error(t("knx.failed"));
       restarted = true;
       objects.length = 0;
@@ -201,7 +322,7 @@ async function fetchKnxWidgetObjects(request = new AbortController()) {
     if (typeof page.has_more !== "boolean" || page.next_offset !== next || next > KNX_MAX_OBJECTS ||
         (page.has_more && (next === offset || next === KNX_MAX_OBJECTS))) throw new Error(t("knx.failed"));
     objects.push(...page.objects);
-    if (!page.has_more) return {objects, state: page.state};
+    if (!page.has_more) return {...first, objects};
     offset = next;
   }
 }

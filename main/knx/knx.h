@@ -8,6 +8,7 @@
 #include "cJSON.h"
 #include "esp_http_server.h"
 #include <stdbool.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C"
 {
@@ -41,6 +42,14 @@ bool knx_enable(bool enabled, char *error, size_t error_size);
  *         Release a returned page with cJSON_Delete().
  */
 cJSON *knx_objects(int offset, int limit);
+
+/** @brief Read up to 20 cached updates for selected registry indices. No bus access.
+ * @param offset First index to consider.
+ * @param watch KNX_MAX_OBJECTS / 8 bytes, least significant bit first.
+ * @param since Previous widget revision, or zero for all selected values.
+ * @return Caller-owned page or NULL on allocation failure.
+ */
+cJSON *knx_preview(int offset, const uint8_t *watch, uint32_t since);
 
 /** @return Snapshot for an exact object ID, or NULL if unknown or allocation fails. Release it with cJSON_Delete(). */
 cJSON *knx_object(const char *id);

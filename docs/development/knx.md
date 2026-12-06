@@ -105,12 +105,12 @@ Every route uses the existing authentication, origin/content-type and rate guard
 | PUT /api/knx | JSON containing only boolean enabled |
 | GET /api/knx/config | Saved knxConfig.json |
 | PUT /api/knx/config | Complete replacement registry, up to 512 objects and 262,144 UTF-8 bytes |
-| GET /api/knx/objects?offset=0 | 20 cached objects per page |
+| GET /api/knx/objects | Directory pages by `offset`, or cached updates by `watch`, `since` and `offset` |
 | POST /api/knx/command | Exact object_id, action read/write, string value for writes |
 
-The editor restarts a paged read once if `generation`, `routing_epoch` or routing state changes.
-The picker and preview share the newest completed request and track readable and writable aliases independently.
-Every cursor must match the number of objects read. The endpoint returns HTTP 500 if it cannot allocate a complete page.
+The picker restarts a directory read once if the service instance, registry, routing epoch or state changes.
+The [KNX Web preview](knx-web-preview.md) batches bound roles and tracks feedback and commands independently.
+Both modes return up to 20 entries per page. Incomplete allocation returns HTTP 500.
 
 Commands return HTTP 202 with queued=true, completion=asynchronous and
 bus_confirmed=false. Queue/send rejection counts and transport errors appear in

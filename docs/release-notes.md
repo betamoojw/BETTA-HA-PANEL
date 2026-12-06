@@ -63,7 +63,8 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   A registry read that crosses a reconnect restarts, and shared command addresses
   display the latest write, including zero. Cover, Climate and Fan retain their
   role-specific DPT filters. Invalid temperature or reserved HVAC mode reports
-  clear the affected feedback reading.
+  clear the affected feedback reading. The visible Layout preview now checks for
+  changes to its bound KNX objects without repeatedly loading the whole directory.
 - **Editor workspace:** page and widget inspectors stay in Layout when Settings
   is restored after login or a delayed layout response refreshes the editor.
 - **Panel10 touch:** bound shared-bus I2C transfers to recover from NACK/busy

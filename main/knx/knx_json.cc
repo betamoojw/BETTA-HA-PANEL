@@ -105,9 +105,9 @@ bool AddValue(cJSON *json, const KnxValue &value)
         value);
 }
 
-static bool WriteObjectJson(cJSON *json, const KnxCommunicationObject &object)
+static bool WriteMetadata(cJSON *json, const KnxCommunicationObject &object)
 {
-    if (!cJSON_AddStringToObject(json, "id", object.id.c_str()) || !cJSON_AddStringToObject(json, "name", object.name.c_str()) ||
+    if (!cJSON_AddStringToObject(json, "name", object.name.c_str()) ||
         (!object.description.empty() && !cJSON_AddStringToObject(json, "description", object.description.c_str())) ||
         !cJSON_AddStringToObject(json, "group_address", object.group_address.c_str()) ||
         !cJSON_AddStringToObject(json, "datapoint_type", KnxDptName(object.datapoint_type).c_str()) ||
@@ -209,6 +209,11 @@ static bool WriteObjectJson(cJSON *json, const KnxCommunicationObject &object)
             return false;
         }
     }
+    return true;
+}
+
+static bool WriteState(cJSON *json, const KnxCommunicationObject &object, bool preview)
+{
     if (!cJSON_AddBoolToObject(json, "valid", object.valid) || !cJSON_AddBoolToObject(json, "live_feedback", object.live_feedback))
     {
         return false;
@@ -221,15 +226,17 @@ static bool WriteObjectJson(cJSON *json, const KnxCommunicationObject &object)
             return false;
         }
     }
-    return !object.valid || (AddValue(json, object.current_value) &&
-                             cJSON_AddNumberToObject(json, "last_update_ms", static_cast<double>(object.last_update_ms)));
+    return !object.valid || (preview && !object.live_feedback) ||
+           (AddValue(json, object.current_value) &&
+            cJSON_AddNumberToObject(json, "last_update_ms", static_cast<double>(object.last_update_ms)));
 }
 
 /** @return Caller-owned object snapshot with capabilities and cached values, or nullptr on allocation failure. */
-cJSON *KnxObjectJson(const KnxCommunicationObject &object)
+cJSON *KnxObjectJson(const KnxCommunicationObject &object, bool preview)
 {
     cJSON *json = cJSON_CreateObject();
-    if (json && WriteObjectJson(json, object))
+    if (json && cJSON_AddStringToObject(json, "id", object.id.c_str()) && (preview || WriteMetadata(json, object)) &&
+        WriteState(json, object, preview))
     {
         return json;
     }

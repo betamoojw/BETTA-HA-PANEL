@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 
-cJSON* KnxObjectJson(const KnxCommunicationObject& object);
+cJSON* KnxObjectJson(const KnxCommunicationObject& object, bool preview = false);
 
 static KnxCommunicationObject feedback(const char* dpt, const char* value) {
     KnxCommunicationObject object;

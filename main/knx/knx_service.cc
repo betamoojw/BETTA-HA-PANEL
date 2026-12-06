@@ -5,6 +5,7 @@
  * @brief Registry lifecycle, routing worker, command queue and widget snapshots.
  */
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -28,7 +29,7 @@ extern "C"
 #include <mutex>
 #include <numeric>
 
-cJSON *KnxObjectJson(const KnxCommunicationObject &object);
+cJSON *KnxObjectJson(const KnxCommunicationObject &object, bool preview = false);
 
 namespace
 {
@@ -45,6 +46,7 @@ std::atomic<uint32_t> view_revision {1};
 uint32_t registry_revision = 1;
 uint32_t generation = 1, active_generation, received_count, sent_count, rejected_count;
 uint32_t routing_epoch;
+uint32_t preview_instance;
 int64_t last_received;
 QueueHandle_t commands;
 TaskHandle_t worker;
@@ -408,6 +410,7 @@ extern "C" void knx_init(void)
     }
     std::lock_guard<std::mutex> guard(state_mutex);
     configuration = ok ? std::move(canonical) : std::move(json);
+    preview_instance = esp_random(); // A reboot can reuse generation, epoch and revision.
     install_objects(parsed, parameters);
     valid_config = ok;
     enabled = saved != 0 && CONFIG_LWIP_MAX_SOCKETS >= 24;
@@ -522,31 +525,55 @@ extern "C" cJSON *knx_status(void)
     return j;
 }
 
-extern "C" cJSON *knx_objects(int offset, int limit)
+static cJSON *object_page(int offset, int limit, const uint8_t *watch, uint32_t since)
 {
     std::lock_guard<std::mutex> guard(state_mutex);
     const int count = static_cast<int>(objects.size());
-    offset = std::clamp(offset, 0, count);
-    limit = std::clamp(limit, 1, 20);
-    const int end = std::min(count, offset + limit);
+    const uint32_t revision = view_revision.load();
     cJSON *j = cJSON_CreateObject();
-    cJSON *list = j ? cJSON_AddArrayToObject(j, "objects") : nullptr;
-    if (list && cJSON_AddBoolToObject(j, "has_more", end < count) && cJSON_AddNumberToObject(j, "generation", generation) &&
-        cJSON_AddNumberToObject(j, "routing_epoch", routing_epoch) && cJSON_AddNumberToObject(j, "next_offset", end) &&
-        cJSON_AddStringToObject(j, "state", state))
+    cJSON *list = j ? cJSON_AddArrayToObject(j, watch ? "updates" : "objects") : nullptr;
+    if (list)
     {
-        for (int i = offset; i < end; ++i)
+        // Skip the scan on idle polls. Zero and rollover both request a fresh snapshot.
+        int i = watch && since == revision ? count : std::clamp(offset, 0, count);
+        for (; i < count; ++i)
         {
-            if (!cJSON_AddItemToArray(list, KnxObjectJson(objects[i])))
+            if (watch && (!(watch[i / 8] & (1u << (i % 8))) ||
+                          (since && since < revision && objects[i].widget_revision <= since && objects[i].command_revision <= since)))
+            {
+                continue;
+            }
+            if (!limit)
+            {
+                break;
+            }
+            --limit;
+            if (!cJSON_AddItemToArray(list, KnxObjectJson(objects[i], watch != nullptr)))
             {
                 cJSON_Delete(j);
                 return nullptr;
             }
         }
-        return j;
+        if (cJSON_AddBoolToObject(j, "has_more", i < count) && cJSON_AddNumberToObject(j, "next_offset", i) &&
+            cJSON_AddNumberToObject(j, "generation", generation) && cJSON_AddNumberToObject(j, "routing_epoch", routing_epoch) &&
+            cJSON_AddStringToObject(j, "state", state) && cJSON_AddNumberToObject(j, "instance", preview_instance) &&
+            cJSON_AddNumberToObject(j, "revision", revision))
+        {
+            return j;
+        }
     }
     cJSON_Delete(j);
     return nullptr;
+}
+
+extern "C" cJSON *knx_objects(int offset, int limit)
+{
+    return object_page(offset, std::clamp(limit, 1, 20), nullptr, 0);
+}
+
+extern "C" cJSON *knx_preview(int offset, const uint8_t *watch, uint32_t since)
+{
+    return watch ? object_page(offset, 20, watch, since) : nullptr;
 }
 
 extern "C" cJSON *knx_object(const char *id)

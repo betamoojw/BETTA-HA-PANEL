@@ -120,19 +120,50 @@ static esp_err_t config_put(httpd_req_t *req)
 static esp_err_t objects_get(httpd_req_t *req)
 {
     char query[192], offset[12] = "0";
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK)
+    esp_err_t err = httpd_req_get_url_query_str(req, query, sizeof(query));
+    if (err == ESP_ERR_NOT_FOUND)
     {
-        // IDs in this commissioning endpoint are selected by index, avoiding URL
-        // interpretation of site-defined Unicode IDs. MCP uses exact JSON IDs.
-        httpd_query_key_value(query, "offset", offset, sizeof(offset));
+        return send_json(req, knx_objects(0, 20));
     }
+    if (err != ESP_OK)
+    {
+        goto invalid;
+    }
+    err = httpd_query_key_value(query, "offset", offset, sizeof(offset));
     char *end;
     long n = strtol(offset, &end, 10);
-    if (end == offset || *end || n < 0 || n > KNX_MAX_OBJECTS)
+    if ((err != ESP_OK && err != ESP_ERR_NOT_FOUND) || end == offset || *end || n < 0 || n > KNX_MAX_OBJECTS)
     {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid offset");
+        goto invalid;
     }
-    return send_json(req, knx_objects(n, 20));
+    // One hex digit selects four registry indices. Even 512 Unicode IDs fit
+    // in the existing query budget without URL escaping or a session store.
+    char mask[KNX_MAX_OBJECTS / 4 + 1], since[11];
+    err = httpd_query_key_value(query, "watch", mask, sizeof(mask));
+    esp_err_t cursor = httpd_query_key_value(query, "since", since, sizeof(since));
+    if (err == ESP_ERR_NOT_FOUND && cursor == ESP_ERR_NOT_FOUND)
+    {
+        return send_json(req, knx_objects(n, 20));
+    }
+    if (err != ESP_OK || cursor != ESP_OK || !mask[0] || !since[0] || since[strspn(since, "0123456789")] ||
+        (strlen(since) == 10 && strcmp(since, "4294967295") > 0))
+    {
+        goto invalid;
+    }
+    uint8_t watch[KNX_MAX_OBJECTS / 8] = {0};
+    const char *hex = "0123456789abcdef";
+    for (size_t i = 0; mask[i]; ++i)
+    {
+        const char *digit = strchr(hex, mask[i]);
+        if (!digit)
+        {
+            goto invalid;
+        }
+        watch[i / 2] |= (digit - hex) << (4 * (i % 2));
+    }
+    return send_json(req, knx_preview(n, watch, strtoul(since, NULL, 10)));
+invalid:
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid KNX query");
 }
 
 static esp_err_t command_post(httpd_req_t *req)

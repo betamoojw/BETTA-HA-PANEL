@@ -796,6 +796,7 @@ async function startEditor() {
   setProvisioningVisible(false);
   // The tabs already accept clicks while the bootstrap settings request is pending.
   if (!editor.workspaceNavigationReady) setActivePane();
+  window.setTimeout(tickKnxPreview, KNX_PREVIEW_MS);
   await Promise.all([loadLayout(), loadEntities(), refreshStates()]);
   await loadEnergyPreview();
   if (userIsAdmin()) await loadHaDiagnostics();

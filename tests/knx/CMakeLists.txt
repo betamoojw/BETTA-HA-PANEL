@@ -87,6 +87,9 @@ add_test(NAME knx_initial_sync_fixture COMMAND knx_service_test --initial-sync-f
 add_test(NAME knx_registry_capacity COMMAND knx_service_test --registry-capacity)
 find_program(KNX_NODE node)
 if(KNX_NODE)
+  add_test(NAME knx_editor_preview COMMAND ${CMAKE_COMMAND} -E env
+    "BETTA_KNX_SERVICE_TEST=$<TARGET_FILE:knx_service_test>" ${KNX_NODE}
+    "${ROOT}/tests/knx/preview_benchmark.mjs")
   add_test(NAME knx_editor_worker COMMAND ${CMAKE_COMMAND} -E env
     "BETTA_KNX_SERVICE_TEST=$<TARGET_FILE:knx_service_test>" ${KNX_NODE}
     --test "--test-name-pattern=agree with the KNX worker" "${ROOT}/tests/webui/knx_widget_picker.test.mjs")

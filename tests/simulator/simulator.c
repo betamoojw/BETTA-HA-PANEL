@@ -1537,7 +1537,7 @@ int main(int argc, char **argv)
     else if (strcmp(popup, "ha") == 0) ui_conn_popup_show_ha();
     else if (strcmp(popup, "mqtt") == 0) ui_conn_popup_show_mqtt();
     else if (strcmp(popup, "boot") == 0) {
-        ui_boot_splash_show(ui_i18n_get("boot.initializing_wifi", "Initializing Wi-Fi"));
+        ui_boot_splash_show(ui_boot_splash_network_init_text(network_link_is_ethernet(network_display_link())));
         ui_boot_splash_set_progress(50);
     } else if (strcmp(popup, "ota") == 0) {
         const size_t total = 4U * 1024U * 1024U;

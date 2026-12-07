@@ -137,20 +137,20 @@ static void check_periodic_refresh(void)
     lv_timer_delete(timer);
 }
 
-static void check_initial_wifi_status(uint32_t children)
+static void check_initial_network_status(uint32_t children, bool ethernet, const char *expected)
 {
     const unsigned locks_before = lock_attempts;
     const unsigned frames_before = completed_frames;
     /* The adapter may take the display lock as soon as the first refresh releases it. */
     contend_after_unlock = true;
-    CHECK(ui_boot_splash_show("Initializing Wi-Fi") == ESP_OK);
+    CHECK(ui_boot_splash_show(ui_boot_splash_network_init_text(ethernet)) == ESP_OK);
     CHECK(fail_lock);
     CHECK(completed_frames > frames_before);
     CHECK(lv_obj_get_child_count(lv_layer_top()) == children + 1);
     lv_obj_t *splash = lv_obj_get_child(lv_layer_top(), -1);
     lv_obj_t *status = lv_obj_get_child_by_type(splash, -1, &lv_label_class);
     CHECK(status != NULL);
-    CHECK(strcmp(lv_label_get_text(status), "Initializing system\nInitializing Wi-Fi") == 0);
+    CHECK(strcmp(lv_label_get_text(status), expected) == 0);
     CHECK(lock_attempts == locks_before + 1);
 
     fail_lock = false;
@@ -221,9 +221,10 @@ int main(void)
 
     check_dismissal_interleavings(children);
     check_periodic_refresh();
-    check_initial_wifi_status(children);
+    check_initial_network_status(children, true, "Initializing system\nInitializing Ethernet");
+    check_initial_network_status(children, false, "Initializing system\nInitializing Wi-Fi");
     puts("boot splash: minimum time, provisioning, and lock-free dismiss passed");
-    puts("boot splash: first refresh includes Wi-Fi status with one lock attempt");
+    puts("boot splash: first refresh includes Ethernet or Wi-Fi status with one lock attempt");
     puts("periodic refresh: runtime start, LVGL dispatch, and no catch-up passed");
     return 0;
 }

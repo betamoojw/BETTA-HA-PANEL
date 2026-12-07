@@ -58,6 +58,18 @@ class Panel86Tests(unittest.TestCase):
         ]
         self.run_c("test_panel86_provisioning.c", units)
 
+    def test_boot_network_status(self):
+        units = [
+            ("ui/ui_boot_splash.c", ["ui_boot_splash_network_init_text"]),
+            ("app_main.c", ["app_start_network_interfaces"]),
+        ]
+        for ethernet in (False, True):
+            with self.subTest(ethernet=ethernet):
+                flags = ["-DCONFIG_ESP_HOSTED=1", "-Imain"]
+                if ethernet:
+                    flags.append("-DCONFIG_APP_ETHERNET_IP101=1")
+                self.run_c("test_boot_network_status.c", units, flags=flags)
+
     def test_repeated_lcd_id_reads(self):
         self.run_c("test_panel86_lcd_probe.c", [])
 

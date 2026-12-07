@@ -348,6 +348,12 @@ static lv_obj_t *splash_create_emblem(lv_obj_t *parent)
     return emblem;
 }
 
+const char *ui_boot_splash_network_init_text(bool ethernet)
+{
+    return ethernet ? ui_i18n_get("boot.initializing_ethernet", "Initializing Ethernet")
+                    : ui_i18n_get("boot.initializing_wifi", "Initializing Wi-Fi");
+}
+
 esp_err_t ui_boot_splash_show(const char *initial_status)
 {
     if (!display_is_ready())

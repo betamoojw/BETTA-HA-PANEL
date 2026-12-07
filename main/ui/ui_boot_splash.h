@@ -11,6 +11,9 @@
 
 #include "esp_err.h"
 
+/** @return Localized startup text for the interface being initialized. */
+const char *ui_boot_splash_network_init_text(bool ethernet);
+
 /** @brief Show the splash, acquiring the display lock with a bounded wait.
  * @param initial_status Optional borrowed line to copy when creating a new splash.
  * @return ESP_OK for a new or already visible splash, or an error if it could not be shown.

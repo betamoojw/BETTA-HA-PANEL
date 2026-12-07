@@ -723,6 +723,7 @@
     "boot": {
       "initializing_system": "Inicjalizacja systemu",
       "initializing_wifi": "Inicjalizacja Wi-Fi",
+      "initializing_ethernet": "Inicjalizacja Ethernetu",
       "initializing_touch": "Inicjalizacja dotyku",
       "wifi_setup_title": "Konfiguracja Wi-Fi",
       "wifi_connect_failed": "Nie udało się połączyć z Wi-Fi",

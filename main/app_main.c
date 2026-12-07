@@ -53,6 +53,7 @@
 #include "net/wifi_mgr.h"
 #include "net/net_mgr.h"
 #include "net/eth_mgr.h"
+#include "net/network_info.h"
 #include "drivers/ambient_camera.h"
 #include "drivers/display_orientation.h"
 #include "drivers/chime.h"
@@ -299,6 +300,58 @@ static void app_finish_panel86_provisioning(void)
 }
 #endif
 
+/** @brief Start the upstream interfaces and report the preferred one on the splash.
+ * @return True when saved station credentials are available for Wi-Fi recovery.
+ */
+static bool app_start_network_interfaces(void)
+{
+#if CONFIG_APP_ETHERNET_IP101
+    (void) ui_boot_splash_show(ui_boot_splash_network_init_text(true));
+    (void) eth_mgr_init();
+    (void) eth_mgr_wait_for_ip(2500);
+#elif SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
+    (void) ui_boot_splash_show(ui_boot_splash_network_init_text(false));
+#else
+    (void) ui_boot_splash_show(NULL);
+#endif
+
+#if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
+    if (!runtime_settings_has_wifi(&s_runtime_settings))
+    {
+        return false;
+    }
+    const bool wired_ready = eth_mgr_has_ip();
+#  if CONFIG_APP_ETHERNET_IP101
+    if (!wired_ready)
+    {
+        ui_boot_splash_set_status(ui_boot_splash_network_init_text(false));
+    }
+#  endif
+    wifi_mgr_config_t wifi_cfg = {
+        .ssid = s_runtime_settings.wifi_ssid,
+        .password = s_runtime_settings.wifi_password,
+        .country_code = s_runtime_settings.wifi_country_code,
+        .bssid = s_runtime_settings.wifi_bssid,
+        .wait_for_ip = APP_WIFI_WAIT_FOR_IP && !wired_ready,
+        .connect_timeout_ms = APP_WIFI_CONNECT_TIMEOUT_MS,
+        .max_retries = APP_WIFI_MAX_RETRIES,
+    };
+    esp_err_t wifi_err = wifi_mgr_init(&wifi_cfg);
+    if (wifi_err != ESP_OK)
+    {
+        ESP_LOGW(TAG_WIFI, "Wi-Fi init failed: %s", esp_err_to_name(wifi_err));
+        if (!eth_mgr_has_ip())
+        {
+            ui_boot_splash_set_status(ui_i18n_get("boot.wifi_connect_failed", "Wi-Fi connect failed"));
+        }
+    }
+    return true;
+#else
+    ESP_LOGW(TAG_WIFI, "No Wi-Fi backend enabled for target %s", CONFIG_IDF_TARGET);
+    return false;
+#endif
+}
+
 /** @brief Start the firmware on the ESP-IDF main task.
  *
  * Initialize storage and preserve crash diagnostics before starting network and
@@ -375,52 +428,18 @@ void app_main(void)
     ambient_camera_configure(s_runtime_settings.hardware_auto_brightness, s_runtime_settings.hardware_presence_wake,
                              s_runtime_settings.hardware_presence_sensitivity, s_runtime_settings.hardware_night_presence_wake);
     ambient_camera_start();
-    (void) ui_boot_splash_show(ui_i18n_get("boot.initializing_wifi", "Initializing Wi-Fi"));
-
-    bool has_wifi_credentials = false;
-    /* Start the wired path before the radio so both can acquire a lease. */
-    (void) eth_mgr_init();
-    (void) eth_mgr_wait_for_ip(2500);
-
-#if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
-    has_wifi_credentials = runtime_settings_has_wifi(&s_runtime_settings);
-    if (has_wifi_credentials)
-    {
-        wifi_mgr_config_t wifi_cfg = {
-            .ssid = s_runtime_settings.wifi_ssid,
-            .password = s_runtime_settings.wifi_password,
-            .country_code = s_runtime_settings.wifi_country_code,
-            .bssid = s_runtime_settings.wifi_bssid,
-            .wait_for_ip = APP_WIFI_WAIT_FOR_IP && !eth_mgr_has_ip(),
-            .connect_timeout_ms = APP_WIFI_CONNECT_TIMEOUT_MS,
-            .max_retries = APP_WIFI_MAX_RETRIES,
-        };
-        esp_err_t wifi_err = wifi_mgr_init(&wifi_cfg);
-        if (wifi_err != ESP_OK)
-        {
-            ESP_LOGW(TAG_WIFI, "Wi-Fi init failed: %s", esp_err_to_name(wifi_err));
-            ui_boot_splash_set_status(ui_i18n_get("boot.wifi_connect_failed", "Wi-Fi connect failed"));
-        }
-    }
-    else
-    {
-        ESP_LOGW(TAG_WIFI, "No Wi-Fi credentials configured, starting setup AP");
-    }
-
-#else
-    ESP_LOGW(TAG_WIFI, "No Wi-Fi backend enabled for target %s", CONFIG_IDF_TARGET);
-#endif
-
-    const bool network_ready = net_mgr_is_connected();
+    const bool has_wifi_credentials = app_start_network_interfaces();
+    const network_link_t link = network_display_link();
+    const bool network_ready = link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA;
     const bool ha_configured = runtime_settings_has_ha(&s_runtime_settings);
     ha_client_set_enabled(s_runtime_settings.ha_enabled);
     /* Also retry SNTP when a late wired lease arrives after boot's bounded wait. */
     time_sync_start(s_runtime_settings.ntp_server);
     if (network_ready)
     {
+        ui_boot_splash_set_status(link == NETWORK_ETH_READY ? ui_i18n_get("network.ethernet", "Ethernet")
+                                                            : ui_i18n_get("boot.wifi_connected", "Wi-Fi connected"));
         time_sync_wait_for_sync(8000);
-        ui_boot_splash_set_status(eth_mgr_has_ip() ? ui_i18n_get("network.ethernet", "Ethernet")
-                                                   : ui_i18n_get("boot.wifi_connected", "Wi-Fi connected"));
     }
 #if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
     if (!network_ready)

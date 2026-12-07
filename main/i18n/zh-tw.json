@@ -723,6 +723,7 @@
     "boot": {
       "initializing_system": "正在初始化系統",
       "initializing_wifi": "正在初始化 Wi-Fi",
+      "initializing_ethernet": "正在初始化乙太網",
       "initializing_touch": "正在初始化觸控",
       "wifi_setup_title": "Wi-Fi 配網",
       "wifi_connect_failed": "Wi-Fi 連線失敗",

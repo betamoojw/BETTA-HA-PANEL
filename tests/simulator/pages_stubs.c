@@ -29,9 +29,28 @@ bool mqtt_mgr_is_connected(void) { return g_sim_mqtt; }
 const char *mqtt_mgr_device_id(void) { return g_sim_mqtt ? "betta-panel-3f2a" : ""; }
 bool update_check_available_version(char *out, size_t out_len) { if (out_len > 0) out[0] = '\0'; return false; }
 
-static bool s_knx_enabled;
-bool knx_service_enabled(void) { return s_knx_enabled; }
-void sim_knx_set_enabled(bool enabled) { s_knx_enabled = enabled; }
+static uint32_t s_knx_session;
+static bool s_knx_info_busy;
+static knx_service_info_t s_knx_info = {
+    .configuration_valid = true, .state = "running", .media_type = "knx_ip", .multicast_address = "239.1.2.3",
+    .udp_port = 48001, .transport_mode = "routing", .interface_identifier = "Test interface", .physical_address = "1.2.31",
+};
+bool knx_service_enabled(void) { return (s_knx_session & 1U) != 0; }
+uint32_t knx_service_enable_session(void) { return s_knx_session; }
+void sim_knx_set_enabled(bool enabled) { if (enabled != knx_service_enabled()) ++s_knx_session; }
+bool knx_service_try_info(knx_service_info_t *out)
+{
+    if (!out || s_knx_info_busy) return false;
+    *out = s_knx_info;
+    out->enable_session = s_knx_session;
+    out->enabled = knx_service_enabled();
+    return true;
+}
+void sim_knx_set_info(const knx_service_info_t *info)
+{
+    s_knx_info_busy = !info;
+    if (info) s_knx_info = *info;
+}
 
 static network_link_t s_link = NETWORK_WIFI_STA;
 

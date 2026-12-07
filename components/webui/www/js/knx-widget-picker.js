@@ -20,12 +20,32 @@ let knxRegistry = new Map();
 let knxPreviewRequest = 0;
 let knxLatestSnapshot;
 let knxPreviewLoading = false;
+let knxPreviewController = null;
 let knxRoutingActive = false;
 const KNX_PREVIEW_MS = 350;
 let knxPollAfter = 0;
 let knxCursor;
 
 function knxPreviewKey(type, id) { return `knx:${type}:${id}`; }
+
+function knxEnabled() { return knxSettings.status?.enabled === true; }
+
+function knxAccessChanged(previous) {
+  if (previous) {
+    // Retire open binding edits, directory pages and watches from the old registry or enable session.
+    ++knxPreviewRequest;
+    knxPreviewController?.abort();
+    knxPollAfter = 0;
+    knxLatestSnapshot = knxCursor = null;
+    rememberKnxPreview([], "disabled");
+    if (knxPickerTarget) closeAddTileDialog();
+  }
+  if (editor.editorStarted) {
+    renderKnxSourceOption();
+    renderKnxInspector(selectedWidget());
+    if (previous) renderCanvas();
+  }
+}
 
 function rememberKnxPreview(objects, routing) {
   const views = new Map();
@@ -179,7 +199,7 @@ function sameKnxRoute(a, b) {
 }
 
 // Each browser owns its cursor. Never merge across a registry, connection or binding change.
-async function refreshKnxUpdates(seq, catalog, ids, current) {
+async function refreshKnxUpdates(seq, catalog, ids, current, controller) {
   const indices = [...ids].filter(id => catalog.index.has(id)).map(id => catalog.index.get(id)).sort((a, b) => a - b);
   const digits = new Uint8Array(1 + ((indices.at(-1) || 0) >> 2));
   for (const i of indices) digits[i >> 2] |= 1 << (i % 4);
@@ -188,7 +208,7 @@ async function refreshKnxUpdates(seq, catalog, ids, current) {
   const updates = new Map();
   let offset = 0, first;
   for (;;) {
-    const page = await knxObjectPage(`watch=${mask}&since=${since}&offset=${offset}`);
+    const page = await knxObjectPage(`watch=${mask}&since=${since}&offset=${offset}`, controller);
     if (!current()) return;
     if (page.instance !== catalog.instance || page.generation !== catalog.generation) {
       // Positions and permissions can now mean something else. Rebuild the index next tick.
@@ -240,17 +260,18 @@ function clearKnxPreview() {
 async function refreshKnxWidgetPreview() {
   if (knxPreviewLoading) return;
   const target = selectedPage(), ids = knxBoundIds();
-  if (!ids.size) return;
+  if (!knxEnabled() || !ids.size) return;
   knxPreviewLoading = true;
+  knxPreviewController = new AbortController();
   const seq = ++knxPreviewRequest;
   const current = () => seq === knxPreviewRequest && target === selectedPage() && knxPreviewVisible() &&
     JSON.stringify([...ids]) === JSON.stringify([...knxBoundIds()]);
   try {
     if (knxLatestSnapshot?.index) {
-      await refreshKnxUpdates(seq, knxLatestSnapshot, ids, current);
+      await refreshKnxUpdates(seq, knxLatestSnapshot, ids, current, knxPreviewController);
       return;
     }
-    const page = await fetchKnxWidgetObjects(undefined, current);
+    const page = await fetchKnxWidgetObjects(knxPreviewController, current);
     if (!current()) return;
     publishKnxPreview(seq, page);
     renderCanvas();
@@ -258,7 +279,7 @@ async function refreshKnxWidgetPreview() {
     if (!current()) return;
     knxPollAfter = Date.now() + 5000;
     clearKnxPreview();
-  } finally { knxPreviewLoading = false; }
+  } finally { knxPreviewLoading = false; knxPreviewController = null; }
 }
 
 function cancelKnxWidgetPicker() {
@@ -268,9 +289,16 @@ function cancelKnxWidgetPicker() {
   knxPickerObjects = [];
 }
 
+function renderKnxSourceOption() {
+  const option = knxField("addTileKnxOption"), note = knxField("addTileKnxNotice");
+  if (option) option.disabled = !knxEnabled();
+  if (note) note.hidden = knxSettings.status?.enabled !== false;
+}
+
 function showWidgetSource(source) {
   const select = knxField("addTileSource");
   if (!select) return;
+  renderKnxSourceOption();
   const ha = knxField("addTileHaOption"), local = knxField("addTileLocalOption");
   if (ha) ha.disabled = !haEnabled();
   if (local) local.hidden = haEnabled();
@@ -294,6 +322,7 @@ async function knxObjectPage(query, request = new AbortController()) {
   const timer = setTimeout(() => request.abort(), 10000);
   try {
     for (let attempt = 0; ; attempt++) {
+      if (request.signal.aborted) throw new Error(t("knx.failed"));
       try { return await apiGet("/api/knx/objects?" + query, request.signal); }
       catch (err) {
         // A directory can exceed the shared HTTP burst allowance. Retry only this GET.
@@ -471,6 +500,7 @@ function renderKnxRoles() {
 }
 
 async function loadKnxWidgetPicker() {
+  if (!knxEnabled() || !knxPickerTarget) return;
   knxPickerRequest?.abort();
   const request = new AbortController(), target = knxPickerTarget;
   const seq = ++knxPreviewRequest;
@@ -499,6 +529,7 @@ async function loadKnxWidgetPicker() {
 }
 
 function startKnxWidgetPicker(widget = null) {
+  if (!knxEnabled()) return;
   closeAddTileDialog(); // Cancel HA discovery and ignore late results after a source switch.
   const type = widget?.type || "";
   knxPickerTarget = {page: selectedPage(), widget, type, edited: false, objectId: widget?.binding?.object_id || "",
@@ -512,15 +543,16 @@ function startKnxWidgetPicker(widget = null) {
   select.disabled = !!widget;
   knxField("knxTileValue").value = widget?.binding?.value ?? "";
   renderKnxRoles();
+  const target = knxPickerTarget;
+  knxField("knxTileApply").onclick = () => useKnxWidgetObject(target);
   showWidgetSource("knx");
   el.addTileOverlay.classList.remove("hidden");
   select.focus();
   return loadKnxWidgetPicker();
 }
 
-function useKnxWidgetObject() {
-  const target = knxPickerTarget;
-  if (!target || selectedPage() !== target.page || knxField("knxTileApply").disabled) return;
+function useKnxWidgetObject(target = knxPickerTarget) {
+  if (!knxEnabled() || !target || target !== knxPickerTarget || selectedPage() !== target.page || knxField("knxTileApply").disabled) return;
   const {type, roles} = target;
   const binding = target.objectId
     ? {...target.widget.binding, object_id: target.objectId} : {source: "knx", roles: {...roles}};
@@ -547,11 +579,14 @@ function useKnxWidgetObject() {
 function renderKnxInspector(widget) {
   knxField("knxInspectorBinding")?.classList.toggle("hidden", !knxWidgetTypes.includes(widget?.type));
   const binding = widget?.binding, current = knxField("knxInspectorCurrent");
+  const choose = knxField("knxInspectorChoose"), note = knxField("knxInspectorNotice");
+  if (choose) choose.disabled = !knxEnabled();
+  if (note) note.hidden = knxSettings.status?.enabled !== false;
   const ha = knxField("knxInspectorHa");
   if (ha) {
     ha.classList.toggle("hidden", binding?.source !== "knx");
-    ha.disabled = !haEnabled();
-    ha.title = ha.disabled ? t("settings.ha.disabled") : "";
+    ha.disabled = !haEnabled() || !knxEnabled();
+    ha.title = !haEnabled() ? t("settings.ha.disabled") : !knxEnabled() ? t("knx.source_disabled") : "";
   }
   if (current) current.textContent = binding?.source === "knx" ? binding.object_id || Object.entries(binding.roles || {}).filter(([, id]) => id)
     .map(([role, id]) => t(`knx.role_${role}`) + " · " + id).join(" / ") : "";
@@ -574,6 +609,5 @@ function bindKnxWidgetPicker() {
     renderKnxRoles();
   };
   knxField("knxTileValue").oninput = updateKnxApply;
-  knxField("knxTileApply").onclick = useKnxWidgetObject;
   knxField("knxTileReload").onclick = loadKnxWidgetPicker;
 }

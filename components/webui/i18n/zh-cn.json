@@ -1,4 +1,5 @@
 {
+  "knx.source_disabled": "KNX 已关闭。请在“设置 → KNXnet/IP”中启用。",
   "knx.preset.Auto": "自动",
   "knx.preset.Comfort": "舒适",
   "knx.preset.Standby": "待机",

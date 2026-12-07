@@ -56,8 +56,12 @@ indicates a disconnection. MQTT appears only while its client runs.
 
 The K-shaped symbol with two dots appears to the right of Home Assistant when
 you enable [KNXnet/IP](knx.md#configuration). Disabling KNX removes the symbol
-and frees its space. This read-only indicator stays visible during a network
-outage. For routing status, open **Settings → KNXnet/IP** in the editor.
+and frees its space. Tap the icon to see Routing status, media type, multicast
+address, UDP port, transport mode, interface label, NAT setting and the panel's
+KNX individual address. The interface label comes from the saved KNX configuration.
+Use the network icon to see which Ethernet or Wi-Fi interface is carrying traffic.
+The K icon stays visible during a network outage. The card updates when the
+connection changes and closes if you turn KNX off.
 
 ![720-pixel simulator with KNX enabled between Home Assistant and Wi-Fi](img/examples/topbar-knx-720.png)
 

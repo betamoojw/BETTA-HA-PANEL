@@ -1,4 +1,5 @@
 {
+  "knx.source_disabled": "KNX est désactivé. Activez-le dans Paramètres → KNXnet/IP.",
   "knx.preset.Auto": "Automatique",
   "knx.preset.Comfort": "Confort",
   "knx.preset.Standby": "Veille",

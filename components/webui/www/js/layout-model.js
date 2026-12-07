@@ -845,6 +845,7 @@ function inspectorEntityPickerTarget(targetKey) {
 
 async function openInspectorEntityPicker(targetKey, options = {}) {
   if (!haEnabled()) return setStatus(t("settings.ha.disabled"), true);
+  if (selectedWidget()?.binding?.source === "knx" && !knxEnabled()) return setStatus(t("knx.source_disabled"), true);
   const target = inspectorEntityPickerTarget(targetKey);
   if (!target) return;
   if (options.stockMulti && inspectorWidgetType() === "stock_quotes") {
@@ -872,6 +873,7 @@ async function openInspectorEntityPicker(targetKey, options = {}) {
 }
 
 function assignInspectorEntity(target, id) {
+  if (selectedWidget()?.binding?.source === "knx" && !knxEnabled()) return false;
   if (!target?.input || target.input.disabled || !/^[a-z0-9_]+\.[a-zA-Z0-9_]+$/.test(id)) return false;
   const domain = id.split(".")[0];
   if (target.domain !== "any" && target.domain !== domain) return false;

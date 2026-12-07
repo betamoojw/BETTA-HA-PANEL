@@ -957,13 +957,13 @@ function openAddTileDialog(autoSelect = true) {
   el.addTileOverlay.classList.remove("hidden");
   void checkAddTileHa();
   el.addTileSearch?.focus();
-  if (!haEnabled() && autoSelect && knxField("addTileSource")) {
+  if (knxField("addTileSource")) {
     const seq = addTileSearchSeq;
-    void apiGet("/api/knx").then(status => {
-      if (status.enabled && seq === addTileSearchSeq && !haEnabled() && page === selectedPage()) {
+    void knxSettings.refresh().then(() => {
+      if (autoSelect && knxEnabled() && seq === addTileSearchSeq && !haEnabled() && page === selectedPage()) {
         return startKnxWidgetPicker();
       }
-    }).catch(() => {}); // Keep the local placeholder and setup link available.
+    });
   }
 }
 

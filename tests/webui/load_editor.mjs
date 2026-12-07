@@ -16,7 +16,7 @@ const JS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../co
 const HTML = fs.readFileSync(path.join(JS_DIR, "../index.html"), "utf8");
 const SCRIPTS = [...HTML.matchAll(/<script src="\/js\/([^"]+)"/g)].map(([, file]) => file).filter(file => file !== "main.js");
 
-export function loadEditor({ width = 1280, height = 680, now } = {}) {
+export function loadEditor({ width = 1280, height = 680, now, setupDocument } = {}) {
   const document = {
     getElementById: id => /^(xiaozhi|knx|camera)/.test(id) ? { addEventListener() {}, appendChild() {}, classList: { contains: () => true }, style: {}, dataset: {} } : null,
     querySelector: () => null,
@@ -44,6 +44,7 @@ export function loadEditor({ width = 1280, height = 680, now } = {}) {
     AbortController,
     performance,
   });
+  setupDocument?.(document);
   for (const file of SCRIPTS) {
     vm.runInContext(fs.readFileSync(path.join(JS_DIR, file), "utf8"), context, { filename: file });
   }

@@ -10,6 +10,7 @@ void sim_network_set_link(network_link_t link);
 #include "knx/knx_widget.h"
 
 void sim_knx_set_enabled(bool enabled);
+void sim_knx_set_info(const knx_service_info_t *info);
 void sim_ha_set(bool enabled, bool configured);
 unsigned sim_knx_writes(void);
 bool sim_knx_last_write(const char *id, knx_widget_action_t action, int value);

@@ -79,8 +79,14 @@ target_include_directories(knx_protocol_test PRIVATE "${ESP_KNX_IP_DIR}/include"
 add_test(NAME knx_protocol COMMAND knx_protocol_test)
 add_executable(knx_service_test test_service.cc "${KNX}/knx_service.cc" "${ROOT}/main/ui/ui_knx_sync.c")
 target_include_directories(knx_service_test BEFORE PRIVATE stubs "${ROOT}/tests/host/stubs" "${ROOT}/main")
-target_link_libraries(knx_service_test PRIVATE knx_codec)
+find_package(Threads REQUIRED)
+target_link_libraries(knx_service_test PRIVATE knx_codec Threads::Threads)
 add_test(NAME knx_service COMMAND knx_service_test)
+add_test(NAME knx_status_card COMMAND ${CMAKE_COMMAND}
+  "-DSERVICE=$<TARGET_FILE:knx_service_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/status_card_test.cmake")
+foreach(cause IN ITEMS frame revoked transport)
+  add_test(NAME knx_status_rejected_${cause} COMMAND knx_service_test --status-rejected-${cause})
+endforeach()
 add_test(NAME knx_initial_sync COMMAND knx_service_test --initial-sync)
 add_test(NAME knx_initial_sync_fixture COMMAND knx_service_test --initial-sync-fixture
   "${CMAKE_CURRENT_SOURCE_DIR}/knxConfig.json")

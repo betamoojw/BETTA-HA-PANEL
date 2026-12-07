@@ -3,6 +3,7 @@
  * KNX editor English/German additions; other languages use the JSON catalogs.
  */
 Object.assign(WEB_I18N_BUILTIN.en, {
+  "knx.source_disabled": "KNX is off. Enable it in Settings → KNXnet/IP.",
   "knx.preset.Auto": "Auto",
   "knx.preset.Comfort": "Comfort",
   "knx.preset.Standby": "Standby",
@@ -84,6 +85,7 @@ Object.assign(WEB_I18N_BUILTIN.en, {
   "knx.state.error": "Error"
 });
 Object.assign(WEB_I18N_BUILTIN.de, {
+  "knx.source_disabled": "KNX ist ausgeschaltet. Aktiviere es unter Einstellungen → KNXnet/IP.",
   "knx.preset.Auto": "Automatik",
   "knx.preset.Comfort": "Komfort",
   "knx.preset.Standby": "Bereitschaft",

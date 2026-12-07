@@ -40,7 +40,8 @@ function setup(initial={}, override={}) {
     return {ok:true,json:async()=>structuredClone(data),text:async()=>typeof data==="string"?data:JSON.stringify(data)};
   };
   const ctx=vm.createContext({document:{getElementById:node,createElement:tag=>({tag,click(){downloads.push(this.download);}}),hidden:false},
-    window:{confirm:()=>true},TextEncoder,AbortController,Blob,URL:{createObjectURL:()=>"/download",revokeObjectURL(){}},
+    window:{confirm:()=>true}, editor:{activePane:"settings",editorStarted:true}, userAccess:{authenticated:true},
+    userCanEdit:()=>true,userIsAdmin:()=>true,knxAccessChanged:()=>{},TextEncoder,AbortController,Blob,URL:{createObjectURL:()=>"/download",revokeObjectURL(){}},
     setTimeout,clearTimeout,setInterval:cb=>poll=cb,t:k=>k,fetch,...override});
   vm.runInContext(source,ctx);
   return {node,model,requests,downloads,run:code=>vm.runInContext(code,ctx),poll:()=>poll(),fire:async(id,type)=>node(id).listeners[type]({target:node(id)})};
@@ -447,10 +448,10 @@ test("after refusing a 513-object backup the bound 512th object still sends comm
 test("polling is single-flight and leaves the draft untouched",async()=>{
   let release,calls=0;
   const s=setup({}, {fetch:()=>{calls++;return new Promise(r=>release=r);}});
-  const first=s.poll();await s.poll();await s.poll();assert.equal(calls,1);
+  const pending=[s.poll(),s.poll(),s.poll()];assert.equal(calls,1);
   release({ok:true,text:async()=>JSON.stringify(config)});
   await new Promise(r=>setImmediate(r));
-  release({ok:true,json:async()=>({enabled:false,state:"disabled",object_count:2})});await first;
+  release({ok:true,json:async()=>({enabled:false,state:"disabled",object_count:2})});await Promise.all(pending);
   s.node("settingsKnxSection").classList.contains=()=>true;await s.poll();assert.equal(calls,2);
 });
 test("server errors leave the draft and saved configuration intact",async()=>{

@@ -28,6 +28,7 @@ struct KnxRoutingParameters
     uint16_t port = 0;
     knx_address_t physical_address = 0;
     KnxInitialSync initial_sync;
+    std::string interface_identifier;
 };
 
 /** @brief Path shared by LittleFS load and atomic save. */

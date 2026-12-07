@@ -5,6 +5,7 @@ import {loadEditor} from "./load_editor.mjs";
 
 function editorWith(count) {
   const {run} = loadEditor();
+  run('Object.defineProperty(knxSettings, "status", {value: {enabled: true}})');
   const objects = Array.from({length: count}, (_, i) => ({
     id: "灯/" + i, group_address: "1/0/" + i, readable: true, widget_types: ["sensor"],
     widget_roles: ["value_feedback"], valid: false, live_feedback: false

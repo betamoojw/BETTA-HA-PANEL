@@ -1,6 +1,18 @@
 {
   "lvgl": {
     "knx": {
+      "running": "Routage actif (actionneur non confirmé)",
+      "wait_network": "En attente du réseau",
+      "starting": "Démarrage du routage",
+      "error": "Erreur de routage",
+      "last_error": "Dernière erreur",
+      "config": "Configuration KNX",
+      "media": "Type de média",
+      "multicast": "Adresse multicast",
+      "port": "Port UDP",
+      "transport": "Mode de transport",
+      "interface": "Nom de l’interface",
+      "address": "Adresse individuelle KNX du panneau",
       "preset": {
         "Auto": "Automatique",
         "Comfort": "Confort",

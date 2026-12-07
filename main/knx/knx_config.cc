@@ -495,7 +495,7 @@ bool KnxParseConfiguration(std::string_view json_text, std::vector<KnxCommunicat
     }
     else if (routing)
     {
-        *routing = {std::move(multicast_address), port, parsed_physical_address_value, sync};
+        *routing = {std::move(multicast_address), port, parsed_physical_address_value, sync, std::move(interface_identifier)};
     }
     return valid;
 }

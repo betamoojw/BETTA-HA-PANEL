@@ -109,6 +109,29 @@ class LocalCapacityHandlerTest(unittest.TestCase):
             self.assertFalse(page['objects'][0]['live_feedback'])
             self.assertEqual(page['state'], 'disabled')
 
+    def test_knx_switch_lifetime_survives_registry_edits_and_invalidates_late_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            h = self.handler('panel10', directory)
+            read = lambda: self.request(h, '/api/knx')[1]
+            switch = lambda enabled: self.request(h, '/api/knx', 'PUT', {'enabled': enabled})[1]
+            original = read()
+            self.assertFalse(original['enabled'])
+            enabled = switch(True)
+            self.assertEqual(read(), enabled)
+            self.assertEqual(switch(True), enabled)
+            config = {'media_type': 'knx_ip', 'comObjects': []}
+            saved = self.request(h, '/api/knx/config', 'PUT', config)[1]
+            self.assertEqual(saved['enable_session'], enabled['enable_session'])
+            self.assertGreater(saved['generation'], enabled['generation'])
+            disabled = switch(False)
+            self.assertEqual(disabled['enable_session'], original['enable_session'] + 2)
+            self.assertEqual(disabled['instance'], original['instance'])
+            self.assertEqual(self.request(h, '/api/knx/command', 'POST',
+                                         {'object_id': 'unused', 'action': 'read'})[0], 400)
+            reopened = self.handler('panel10', directory)
+            self.assertFalse(self.request(reopened, '/api/knx')[1]['enabled'])
+            self.assertEqual(self.request(reopened, '/api/knx/config')[1], config)
+
     def test_full_knx_registry_survives_rejected_replacement(self):
         with tempfile.TemporaryDirectory() as directory:
             handler = self.handler('panel10', directory)

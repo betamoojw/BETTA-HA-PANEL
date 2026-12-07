@@ -40,7 +40,8 @@ std::vector<uint16_t> by_address;
 KnxRoutingParameters route;
 std::string configuration, error;
 const char *state = "disabled";
-std::atomic<bool> enabled {false};
+// A single atomic publishes both the setting (low bit) and its lifetime to UI tasks.
+std::atomic<uint32_t> enable_session {0};
 bool valid_config, initialized;
 std::atomic<uint32_t> view_revision {1};
 uint32_t registry_revision = 1;
@@ -164,7 +165,7 @@ void receive(const knx_telegram_t *t, void *)
 {
     std::lock_guard<std::mutex> guard(state_mutex);
     // Ignore our own multicast loopback: successful send is not bus feedback.
-    if (!enabled || generation != active_generation || t->source == route.physical_address ||
+    if (!knx_service_enabled() || generation != active_generation || t->source == route.physical_address ||
         (t->command != KNX_COMMAND_RESPONSE && t->command != KNX_COMMAND_WRITE))
     {
         return;
@@ -250,6 +251,7 @@ void run(void *)
     uint32_t bound_ip = 0;
     esp_netif_t *bound_netif = nullptr;
     int64_t retry_at = 0;
+    uint32_t retry_generation = 0;
     KnxInitialReads initial;
     bool idle = false;
     for (;;)
@@ -261,11 +263,16 @@ void run(void *)
         bool restart, want;
         {
             std::lock_guard<std::mutex> guard(state_mutex);
-            want = enabled && valid_config;
+            want = knx_service_enabled() && valid_config;
+            if (retry_generation != generation)
+            {
+                retry_at = 0;
+            }
             restart = !want || !online || bound_ip != ip.ip.addr || bound_netif != netif || active_generation != generation;
             if (restart)
             {
-                set_state(!enabled ? "disabled" : !valid_config ? "error" : !online ? "waiting_for_network" : "starting");
+                const char *idle_state = !knx_service_enabled() ? "disabled" : !valid_config ? "error" : "waiting_for_network";
+                set_state(want && online ? (retry_at > esp_timer_get_time() ? "error" : "starting") : idle_state);
             }
             if (handle && restart)
             {
@@ -297,6 +304,11 @@ void run(void *)
             esp_err_t result;
             {
                 std::lock_guard<std::mutex> guard(state_mutex);
+                // A disable may have committed while the old transport was stopping.
+                if (!knx_service_enabled())
+                {
+                    continue;
+                }
                 esp_knx_ip_config_t cfg = ESP_KNX_IP_CONFIG_DEFAULT(netif);
                 cfg.multicast_address = route.multicast_address.c_str();
                 cfg.port = route.port;
@@ -315,7 +327,7 @@ void run(void *)
                 {
                     bound_ip = ip.ip.addr;
                     bound_netif = netif;
-                    if (enabled && generation == active_generation)
+                    if (knx_service_enabled() && generation == active_generation)
                     {
                         set_state("running");
                         initial.start(route.initial_sync);
@@ -324,10 +336,15 @@ void run(void *)
                 }
                 else
                 {
+                    if (knx_service_enabled() && generation == active_generation)
+                    {
+                        invalidate_views();
+                        set_state("error");
+                        error = esp_err_to_name(result);
+                        retry_at = esp_timer_get_time() + 10000000;
+                        retry_generation = generation;
+                    }
                     active_generation = 0;
-                    invalidate_views();
-                    set_state("error");
-                    error = esp_err_to_name(result);
                 }
             }
             if (result != ESP_OK)
@@ -337,7 +354,6 @@ void run(void *)
                     esp_knx_ip_destroy(handle);
                 }
                 handle = nullptr;
-                retry_at = esp_timer_get_time() + 10000000;
             }
         }
         Command c;
@@ -346,7 +362,7 @@ void run(void *)
         {
             std::lock_guard<std::mutex> guard(state_mutex);
             auto *o = find(c.id);
-            if (!enabled || !handle || routing_epoch != c.epoch || generation != active_generation || !o ||
+            if (!knx_service_enabled() || !handle || routing_epoch != c.epoch || generation != active_generation || !o ||
                 !(c.write ? o->writable : o->readable))
             {
                 rejected_count++;
@@ -413,7 +429,8 @@ extern "C" void knx_init(void)
     preview_instance = esp_random(); // A reboot can reuse generation, epoch and revision.
     install_objects(parsed, parameters);
     valid_config = ok;
-    enabled = saved != 0 && CONFIG_LWIP_MAX_SOCKETS >= 24;
+    enable_session = saved != 0 && CONFIG_LWIP_MAX_SOCKETS >= 24 ? 1 : 0;
+    set_state(!knx_service_enabled() ? "disabled" : ok ? "starting" : "error");
     invalidate_views();
     error = why;
     commands = xQueueCreate(8, sizeof(Command));
@@ -432,7 +449,7 @@ extern "C" void knx_init(void)
         initialized = true;
     }
     ESP_LOGI("knx", "Configuration: %s, objects=%u, enabled=%d", ok ? "valid" : "invalid", static_cast<unsigned>(objects.size()),
-             enabled.load());
+             knx_service_enabled());
 }
 
 extern "C" bool knx_enable(bool value, char *out, size_t size)
@@ -444,7 +461,7 @@ extern "C" bool knx_enable(bool value, char *out, size_t size)
         {
             return fail(out, size, "KNX configuration or worker unavailable");
         }
-        if (enabled == value)
+        if (knx_service_enabled() == value)
         {
             return true;
         }
@@ -475,8 +492,12 @@ extern "C" bool knx_enable(bool value, char *out, size_t size)
         return fail(out, size, esp_err_to_name(result));
     }
     std::lock_guard<std::mutex> guard(state_mutex);
-    enabled = value;
+    ++enable_session;
     generation++;
+    if (valid_config)
+    {
+        error.clear();
+    }
     set_state(value ? "starting" : "disabled");
     return true;
 }
@@ -497,7 +518,7 @@ extern "C" bool knx_configure(const char *json, char *out, size_t size)
     valid_config = true;
     generation++;
     error.clear();
-    set_state(enabled ? "starting" : "disabled");
+    set_state(knx_service_enabled() ? "starting" : "disabled");
     invalidate_views();
     return true;
 }
@@ -512,7 +533,11 @@ extern "C" cJSON *knx_status(void)
 {
     std::lock_guard<std::mutex> guard(state_mutex);
     cJSON *j = cJSON_CreateObject();
-    cJSON_AddBoolToObject(j, "enabled", enabled);
+    cJSON_AddBoolToObject(j, "enabled", knx_service_enabled());
+    cJSON_AddNumberToObject(j, "enable_session", knx_service_enable_session());
+    cJSON_AddNumberToObject(j, "instance", preview_instance);
+    cJSON_AddNumberToObject(j, "generation", generation);
+    cJSON_AddNumberToObject(j, "routing_epoch", routing_epoch);
     cJSON_AddBoolToObject(j, "configuration_valid", valid_config);
     cJSON_AddStringToObject(j, "state", state);
     cJSON_AddStringToObject(j, "last_error", error.c_str());
@@ -595,7 +620,7 @@ extern "C" cJSON *knx_object(const char *id)
  */
 static bool queue_command(KnxCommunicationObject *o, const char *value, bool write, char *out, size_t size, bool toggle = false)
 {
-    if (!enabled || !initialized || strcmp(state, "running") || generation != active_generation)
+    if (!knx_service_enabled() || !initialized || strcmp(state, "running") || generation != active_generation)
     {
         return fail(out, size, "KNX routing is not running");
     }
@@ -644,7 +669,49 @@ extern "C" bool knx_command(const char *id, const char *address, const char *val
 
 extern "C" bool knx_service_enabled(void)
 {
-    return enabled.load();
+    return (knx_service_enable_session() & 1U) != 0;
+}
+
+extern "C" uint32_t knx_service_enable_session(void)
+{
+    return enable_session.load();
+}
+
+extern "C" bool knx_service_try_info(knx_service_info_t *out)
+{
+    if (!out)
+    {
+        return false;
+    }
+    std::unique_lock<std::mutex> guard(state_mutex, std::try_to_lock);
+    if (!guard.owns_lock())
+    {
+        return false;
+    }
+    *out = {};
+    out->enable_session = knx_service_enable_session();
+    out->enabled = knx_service_enabled();
+    out->configuration_valid = valid_config;
+    snprintf(out->state, sizeof(out->state), "%s", state);
+    // Registry diagnostics can include a UTF-8 object name. Cut only at a character boundary.
+    size_t error_bytes = std::min(error.size(), sizeof(out->last_error) - 1);
+    while (error_bytes > 0 && (static_cast<unsigned char>(error[error_bytes]) & 0xc0) == 0x80)
+    {
+        --error_bytes;
+    }
+    memcpy(out->last_error, error.data(), error_bytes);
+    if (valid_config)
+    {
+        // Validation accepts only these media and transport settings, including NAT off.
+        strcpy(out->media_type, "knx_ip");
+        strcpy(out->transport_mode, "routing");
+        snprintf(out->multicast_address, sizeof(out->multicast_address), "%s", route.multicast_address.c_str());
+        snprintf(out->interface_identifier, sizeof(out->interface_identifier), "%s", route.interface_identifier.c_str());
+        out->udp_port = route.port;
+        snprintf(out->physical_address, sizeof(out->physical_address), "%u.%u.%u", knx_physical_area(route.physical_address),
+                 knx_physical_line(route.physical_address), knx_physical_member(route.physical_address));
+    }
+    return true;
 }
 
 extern "C" uint32_t knx_widget_revision(void)
@@ -661,7 +728,7 @@ static KnxCommunicationObject *bound_object(const knx_control_binding_t &binding
 
 static bool routing_active()
 {
-    return enabled && generation == active_generation && !strcmp(state, "running");
+    return knx_service_enabled() && generation == active_generation && !strcmp(state, "running");
 }
 
 static knx_view_result_t read_controls(knx_control_binding_t &binding, knx_tile_kind_t kind, const char *key, uint32_t *cursor,
@@ -726,7 +793,7 @@ extern "C" knx_view_result_t knx_widget_read(const char *key, knx_tile_kind_t ki
     memset(out, 0, sizeof(*out));
     snprintf(out->entity_id, sizeof(out->entity_id), "%s", key);
     KnxValue parsed;
-    if (!o || !enabled || generation != active_generation || strcmp(state, "running") ||
+    if (!o || !knx_service_enabled() || generation != active_generation || strcmp(state, "running") ||
         (kind == KNX_TILE_ACTION && (!preset || !KnxParseValue(o->datapoint_type, preset, parsed))) || !KnxWidgetProject(*o, kind, *out))
     {
         out->attributes_json[0] = '\0';

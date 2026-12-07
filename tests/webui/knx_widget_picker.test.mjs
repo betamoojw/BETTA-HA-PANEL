@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { loadEditor } from "./load_editor.mjs";
 
 function setup() {
+  Object.defineProperty(knxSettings, "status", {value: {enabled: true}});
   const nodes = new Map();
   function control() {
     const classes = new Set();
@@ -42,7 +43,7 @@ function setup() {
     id: "scene/evening", name: "Evening", group_address: "1/0/2", datapoint_type: "DPT-18.001",
     writable: true, widget_roles: ["action"], widget_types: ["scene_tile"], value_format: "learn,scene_number",
   }];
-  globalThis.routing = "disabled";
+  globalThis.routing = "waiting_for_network";
   globalThis.paths = [];
   apiGet = async path => {
     paths.push(path);

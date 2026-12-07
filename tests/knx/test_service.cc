@@ -23,6 +23,7 @@ extern "C" {
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <thread>
 
 bool test_online=true, test_storage_failure=false;
 uint32_t test_ip=1;
@@ -39,7 +40,8 @@ static std::vector<Write> writes;
 struct ReadAttempt { knx_address_t address; int64_t ms; };
 static std::vector<ReadAttempt> reads;
 static bool sync_test, enqueue_at_timeout;
-static KnxRoutingParameters expected_route{"224.0.23.13", 3672, 0xffc7, {}};
+static KnxRoutingParameters expected_route{"224.0.23.13", 3672, 0xffc7, {}, {}};
+static bool check_busy_info;
 static esp_netif_t *active_interface = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
 static ui_widget_instance_t tiles[8];
 static ha_state_t scratch;
@@ -65,6 +67,7 @@ static void check_readable_tiles(const char *expected) {
 static esp_knx_ip_telegram_callback_t callback;
 static knx_address_t source;
 static bool fail_start, fail_send;
+static std::function<void()> during_stop, during_start;
 struct Done {};
 QueueHandle_t xQueueCreate(unsigned,size_t size) { command_size=size;return (void*)1; }
 void vQueueDelete(QueueHandle_t) {}
@@ -103,10 +106,28 @@ extern "C" esp_err_t betta_knx_route_create(const esp_knx_ip_config_t* cfg,esp_k
     assert(cfg->port == expected_route.port && cfg->multicast_address == expected_route.multicast_address);
     assert(cfg->physical_address == expected_route.physical_address);
     assert(!cfg->load_physical_address_from_nvs);
+    if (check_busy_info) {
+        // The worker owns the registry mutex. An independent UI reader must return immediately.
+        std::thread reader([] {
+            knx_service_info_t info{};
+            strcpy(info.state, "previous");
+            assert(!knx_service_try_info(&info));
+            assert(!strcmp(info.state, "previous"));
+        });
+        reader.join();
+    }
     source=cfg->physical_address;callback=listener;++registrations;*h=reinterpret_cast<esp_knx_ip_handle_t>(1);return ESP_OK;
 }
-extern "C" esp_err_t esp_knx_ip_start(esp_knx_ip_handle_t) {starts++;return fail_start?ESP_FAIL:ESP_OK;}
-extern "C" esp_err_t esp_knx_ip_stop(esp_knx_ip_handle_t) {stops++;return ESP_OK;}
+extern "C" esp_err_t esp_knx_ip_start(esp_knx_ip_handle_t) {
+    ++starts;
+    if (during_start) during_start();
+    return fail_start ? ESP_FAIL : ESP_OK;
+}
+extern "C" esp_err_t esp_knx_ip_stop(esp_knx_ip_handle_t) {
+    ++stops;
+    if (during_stop) during_stop();
+    return ESP_OK;
+}
 extern "C" esp_err_t esp_knx_ip_destroy(esp_knx_ip_handle_t) {return ESP_OK;}
 extern "C" esp_err_t esp_knx_ip_send(esp_knx_ip_handle_t,knx_address_t address,knx_command_t command,const uint8_t* data,size_t n) {
     assert(knx_service_enabled()); // The worker holds the registry lock during a send.
@@ -779,8 +800,12 @@ static void check_installed_registry(const char* configuration) {
 #include "initial_sync_cases.h"
 
 #include "preview_cases.h"
+#include "status_card_cases.h"
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strncmp(argv[1], "--status-", 9)) {
+        return exercise_status_card(argv[1]);
+    }
     if (argc == 3 && !strcmp(argv[1], "--preview-fixture")) {
         preview_fixture(std::stoi(argv[2]));
         return 0;

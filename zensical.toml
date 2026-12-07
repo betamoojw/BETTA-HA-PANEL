@@ -160,6 +160,7 @@ nav = [
       { "KNX initial state synchronization" = "development/knx-initial-sync.md" },
       { "KNX Web preview" = "development/knx-web-preview.md" },
       { "Panel10 KNX preview validation" = "development/panel10-knx-preview-validation.md" },
+      { "Panel10 KNX switch and status card validation" = "development/panel10-knx-status-card-validation.md" },
       { "Panel10 Home Assistant switch validation" = "development/panel10-ha-toggle-validation.md" },
       { "KNX datapoint coverage" = "development/knx-dpt-coverage.md" },
       { "AI Assistant resources" = "development/xiaozhi-resources.md" },

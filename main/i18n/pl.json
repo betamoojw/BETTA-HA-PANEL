@@ -1,6 +1,18 @@
 {
   "lvgl": {
     "knx": {
+      "running": "Routing aktywny (brak potwierdzenia urządzenia wykonawczego)",
+      "wait_network": "Oczekiwanie na sieć",
+      "starting": "Uruchamianie routingu",
+      "error": "Błąd routingu",
+      "last_error": "Ostatni błąd",
+      "config": "Konfiguracja",
+      "media": "Typ medium",
+      "multicast": "Adres multicast",
+      "port": "Port UDP",
+      "transport": "Tryb transportu",
+      "interface": "Nazwa interfejsu",
+      "address": "Adres indywidualny KNX panelu",
       "preset": {
         "Auto": "Automatyczny",
         "Comfort": "Komfort",

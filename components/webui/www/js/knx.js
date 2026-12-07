@@ -2,10 +2,10 @@
  * Copyright (c) 2026 andre68723 */
 const KNX_MAX_OBJECTS = 512;
 const KNX_MAX_CONFIG_BYTES = 262144;
-(() => {
+const knxSettings = (() => {
   const node = id => document.getElementById(id);
   let loaded = false, dirty = false, busy = false, polling = false;
-  let savingSwitch = false, switchRevision = 0;
+  let savingSwitch = false, switchRevision = 0, statusRequest;
   let currentStatus = null, selectedObjects = [];
   const message = text => { node("knxMessage").textContent = text; };
   const controls = ["knxImport", "knxExport", "knxFormat", "knxReload", "knxSave", "knxRefresh"];
@@ -29,9 +29,18 @@ const KNX_MAX_CONFIG_BYTES = 262144;
       return raw ? await r.text() : await r.json();
     } finally { clearTimeout(deadline); }
   }
+  function acceptStatus(s) {
+    if (typeof s?.enabled !== "boolean") throw new Error(t("knx.failed"));
+    const previous = currentStatus;
+    currentStatus = s;
+    if (previous?.enabled !== s.enabled || previous?.enable_session !== s.enable_session ||
+        previous?.instance !== s.instance || previous?.generation !== s.generation) {
+      knxAccessChanged(previous);
+    }
+  }
   function showStatus(s) {
     if (!currentStatus) message(dirty ? t("knx.unsaved") : "");
-    currentStatus = s;
+    acceptStatus(s);
     node("knxEnabled").checked = !!s.enabled;
     node("knxOperations").hidden = !s.enabled;
     const key = "knx.state." + s.state;
@@ -81,21 +90,31 @@ const KNX_MAX_CONFIG_BYTES = 262144;
   }
   async function poll() {
     const section = node("settingsKnxSection");
-    if (!section || section.classList.contains("hidden") || document.hidden || polling || busy || savingSwitch) return;
+    const settingsOpen = editor.activePane === "settings" && section && !section.classList.contains("hidden") && userIsAdmin();
+    if (!userAccess.authenticated || !userCanEdit() || document.hidden || busy || savingSwitch ||
+        (!settingsOpen && (!editor.editorStarted || editor.activePane !== "layout"))) return;
     polling = true;
+    // An administrator can enter Settings and click before the next poll or registry load.
+    const updateControls = section && userIsAdmin();
     const revision = switchRevision;
-    buttons();
+    if (updateControls) buttons();
     try {
-      if (!loaded) {
+      if (settingsOpen && !loaded) {
         const config = await request("/api/knx/config", "GET", undefined, true);
         setSaved(config); loaded = true;
       }
       const status = await request("/api/knx");
-      if (revision === switchRevision) showStatus(status);
+      if (revision === switchRevision) {
+        if (updateControls) showStatus(status);
+        else acceptStatus(status);
+      }
     } catch (e) {
-      if (revision === switchRevision) message(t("knx.failed") + ": " + (e.message || e));
+      if (settingsOpen && revision === switchRevision) message(t("knx.failed") + ": " + (e.message || e));
     }
-    finally { polling = false; buttons(); }
+    finally { polling = false; if (updateControls) buttons(); }
+  }
+  function refresh() {
+    return statusRequest ??= poll().finally(() => { statusRequest = null; });
   }
   node("knxConfig").addEventListener("input", () => { dirty = true; message(t("knx.unsaved")); });
   node("knxEnabled").addEventListener("change", async () => {
@@ -111,7 +130,7 @@ const KNX_MAX_CONFIG_BYTES = 262144;
       for (;;) {
         const enabled = toggle.checked, revision = switchRevision;
         try {
-          currentStatus = await request("/api/knx", "PUT", JSON.stringify({enabled}));
+          acceptStatus(await request("/api/knx", "PUT", JSON.stringify({enabled})));
           if (toggle.checked === enabled) break;
         } catch (e) {
           if (revision === switchRevision) throw e;
@@ -157,7 +176,7 @@ const KNX_MAX_CONFIG_BYTES = 262144;
   node("knxObject").addEventListener("change", objectInfo);
   async function command(write) {
     const o = selectedObjects[Number(node("knxObject").value)];
-    if (!o || !(write ? o.writable : o.readable)) throw new Error(t("knx.invalid"));
+    if (!currentStatus?.enabled || currentStatus.state !== "running" || !o || !(write ? o.writable : o.readable)) throw new Error(t("knx.invalid"));
     const body = {object_id:o.id, action:write ? "write":"read"};
     if (write) body.value = node("knxValue").value;
     const result = await request("/api/knx/command", "POST", JSON.stringify(body));
@@ -173,6 +192,7 @@ const KNX_MAX_CONFIG_BYTES = 262144;
     const value = r.objects.find(item => item.id === o.id);
     node("knxCache").textContent = value ? JSON.stringify(value,null,2) : t("knx.unknown");
   }));
-  setInterval(poll, 3000);
+  setInterval(refresh, 3000);
   buttons();
+  return {refresh, get status() { return currentStatus; }};
 })();

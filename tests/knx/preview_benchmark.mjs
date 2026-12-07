@@ -40,6 +40,7 @@ async function benchmark(count) {
   try {
     const clients = [true, false, false].map(legacy => {
       const {run} = loadEditor();
+      run('Object.defineProperty(knxSettings, "status", {value: {enabled: true}})');
       run('editor.activePane = "layout"; editor.selectedPageId = "a"; editor.states.set("point-0", "HA")');
       const widgets = [
         {type: "slider", binding: {roles: {brightness_command: "point-0", brightness_feedback: "point-1"}}},

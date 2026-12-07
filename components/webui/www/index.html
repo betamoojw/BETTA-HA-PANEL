@@ -1401,6 +1401,7 @@
                     <button id="knxInspectorChoose" class="btn small" type="button">Edit KNX bindings</button>
                     <button id="knxInspectorHa" class="btn small hidden" type="button">Home Assistant</button>
                     <span id="knxInspectorCurrent" class="meta"></span>
+                    <span id="knxInspectorNotice" class="meta no-shorten" hidden data-i18n-key="knx.source_disabled">KNX is off. Enable it in Settings → KNXnet/IP.</span>
                   </div>
                   <label id="fEntityWrap"><span id="fEntityLabel">Entity</span>
                     <div class="entity-input-row">
@@ -2289,8 +2290,9 @@
         <button id="addTileCloseBtn" class="btn small" type="button">X</button>
       </div>
       <label><span id="knxSourceLabel">Data source</span>
-        <select id="addTileSource"><option id="addTileHaOption" value="ha">Home Assistant</option><option value="knx">KNX</option><option id="addTileLocalOption" value="local" hidden data-i18n-key="layout.widgets.add_empty_tile">+ Placeholder</option></select>
+        <select id="addTileSource"><option id="addTileHaOption" value="ha">Home Assistant</option><option id="addTileKnxOption" value="knx" disabled>KNX</option><option id="addTileLocalOption" value="local" hidden data-i18n-key="layout.widgets.add_empty_tile">+ Placeholder</option></select>
       </label>
+      <div id="addTileKnxNotice" class="meta no-shorten" hidden data-i18n-key="knx.source_disabled">KNX is off. Enable it in Settings → KNXnet/IP.</div>
       <div id="addTileKnxPane" class="knx-widget-fields hidden">
         <label><span id="knxTileTypeLabel">Widget</span><select id="knxTileType"></select></label>
         <div id="knxTileRoles" class="knx-widget-fields"></div>

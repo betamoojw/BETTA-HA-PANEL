@@ -98,6 +98,7 @@ static bool s_clock_24h = true;
 static lv_obj_t *s_api_chip = NULL;  /* Home Assistant chip */
 static lv_obj_t *s_mqtt_chip = NULL; /* MQTT chip, visible while MQTT is started */
 static lv_obj_t *s_knx_chip = NULL;
+static uint32_t s_knx_shown_session, s_knx_press_session;
 static lv_obj_t *s_crash_warning = NULL;
 static lv_coord_t s_wifi_chip_w = 0; /* the Wi-Fi chip's width as set (its box is only measured after a layout pass) */
 static lv_obj_t *s_api_icon = NULL;  /* text fallback inside s_api_chip when the glyph font is missing */
@@ -441,6 +442,20 @@ static void ui_pages_mqtt_chip_event_cb(lv_event_t *event)
     }
     ESP_LOGI("ui_pages", "top bar chip tapped: mqtt");
     ui_conn_popup_show_mqtt();
+}
+
+static void ui_pages_knx_chip_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) == LV_EVENT_PRESSED)
+    {
+        s_knx_press_session = s_knx_shown_session;
+    }
+    else if (lv_event_get_code(event) == LV_EVENT_CLICKED)
+    {
+        const uint32_t session = s_knx_press_session ? s_knx_press_session : s_knx_shown_session;
+        s_knx_press_session = 0;
+        ui_conn_popup_show_knx(session);
+    }
 }
 
 static void ui_pages_style_topbar_chip(lv_obj_t *obj)
@@ -952,14 +967,15 @@ static void draw_knx_icon(lv_event_t *event)
 static void ui_pages_refresh_integrations(void)
 {
     bool changed = false;
-    ui_conn_popup_dismiss_stale_ha();
+    ui_conn_popup_dismiss_stale();
     const bool ha_enabled = ha_client_enabled();
     if (s_api_chip && lv_obj_is_hidden(s_api_chip) == ha_enabled)
     {
         lv_obj_set_hidden(s_api_chip, !ha_enabled);
         changed = true;
     }
-    const bool enabled = knx_service_enabled();
+    s_knx_shown_session = knx_service_enable_session();
+    const bool enabled = (s_knx_shown_session & 1U) != 0;
     if (s_knx_chip && lv_obj_is_hidden(s_knx_chip) == enabled)
     {
         lv_obj_set_hidden(s_knx_chip, !enabled);
@@ -1148,9 +1164,11 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
     s_api_chip = ui_pages_create_status_chip(s_topbar, ui_pages_ha_chip_event_cb, NULL);
     s_mqtt_chip = ui_pages_create_status_chip(s_topbar, ui_pages_mqtt_chip_event_cb, NULL);
     lv_obj_set_hidden(s_mqtt_chip, true); /* shown once MQTT is started */
-    s_knx_chip = ui_pages_create_status_chip(s_topbar, NULL, NULL);
-    lv_obj_set_clickable(s_knx_chip, false);
-    lv_obj_set_hidden(s_knx_chip, !knx_service_enabled());
+    s_knx_chip = ui_pages_create_status_chip(s_topbar, ui_pages_knx_chip_event_cb, NULL);
+    lv_obj_add_event_cb(s_knx_chip, ui_pages_knx_chip_event_cb, LV_EVENT_PRESSED, NULL);
+    s_knx_shown_session = knx_service_enable_session();
+    s_knx_press_session = 0;
+    lv_obj_set_hidden(s_knx_chip, (s_knx_shown_session & 1U) == 0);
     lv_obj_add_event_cb(s_knx_chip, draw_knx_icon, LV_EVENT_DRAW_MAIN_END, NULL);
     s_crash_warning = ui_pages_create_topbar_action(s_topbar, APP_SYMBOL_ALERT, ui_pages_alert_clicked, NULL);
     lv_obj_set_style_text_color(lv_obj_get_child(s_crash_warning, 0), lv_color_hex(0xFBC02D), 0);

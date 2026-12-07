@@ -4,7 +4,7 @@
  */
 static const char I18N_BUILTIN_PL[] =
     "{\"lvgl\":{"
-    "\"knx\":{\"preset\":{\"Auto\":\"Automatyczny\",\"Comfort\":\"Komfort\",\"Standby\":\"Czuwanie\",\"Economy\":\"Oszczędny\",\"Building Protection\":\"Ochrona budynku\"}},"
+    "\"knx\":{\"running\":\"Routing aktywny (brak potwierdzenia urządzenia wykonawczego)\",\"wait_network\":\"Oczekiwanie na sieć\",\"starting\":\"Uruchamianie routingu\",\"error\":\"Błąd routingu\",\"last_error\":\"Ostatni błąd\",\"config\":\"Konfiguracja\",\"media\":\"Typ medium\",\"multicast\":\"Adres multicast\",\"port\":\"Port UDP\",\"transport\":\"Tryb transportu\",\"interface\":\"Nazwa interfejsu\",\"address\":\"Adres indywidualny KNX panelu\",\"preset\":{\"Auto\":\"Automatyczny\",\"Comfort\":\"Komfort\",\"Standby\":\"Czuwanie\",\"Economy\":\"Oszczędny\",\"Building Protection\":\"Ochrona budynku\"}},"
     "\"common\":{\"on\":\"WŁ.\",\"off\":\"WYŁ.\",\"unavailable\":\"niedostępny\",\"paused\":\"wstrzymano\",\"playing\":\"odtwarzanie\",\"start\":\"Start\",\"pause\":\"Pauza\",\"unknown\":\"Nieznany\"},"
     "\"cover\":{\"open\":\"Otwarte\",\"closed\":\"Zamknięte\",\"opening\":\"Otwieranie\",\"closing\":\"Zamykanie\",\"moving\":\"W ruchu\"},"
     "\"datetime\":{\"date\":\"Data\",\"time\":\"Czas\",\"save\":\"Zapisz\",\"cancel\":\"Anuluj\",\"invalid\":\"Nieprawidłowa data lub czas\",\"failed\":\"Nie można zapisać\"},"

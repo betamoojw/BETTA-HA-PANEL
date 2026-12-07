@@ -7,6 +7,7 @@ import copy
 import datetime
 import json
 import os
+import secrets
 import subprocess
 import tempfile
 from functools import partial
@@ -189,7 +190,14 @@ class Store:
             saved = json.loads(self.path.read_text(encoding='utf-8'))
             for key in ('/api/layout', '/api/settings', '/api/knx', '/api/knx/config', '/api/camera/config'):
                 if key in saved: responses[key] = saved[key]
+        self.knx_instance = secrets.randbits(32)
+        self.knx_session = int(responses['/api/knx']['enabled'])
         if reset: self.persist()
+
+    def knx_status(self):
+        """Expose switch and registry changes to concurrent local editor windows."""
+        return dict(self.responses['/api/knx'], instance=self.knx_instance,
+                    generation=self.knx_generation, enable_session=self.knx_session)
 
     def ha_status(self):
         """Report the synthetic connection without loading or saving any credentials."""
@@ -373,6 +381,8 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     value.setdefault('time', {}).update(clock)
                     value['time']['timezones'] = sorted(ZONE_RULES)
                     return self.reply(value)
+                if url.path == '/api/knx':
+                    return self.reply(store.knx_status())
                 if url.path == '/api/knx/objects':
                     objects = responses['/api/knx/config']['comObjects']
                     try: offset = int(query.get('offset', ['0'])[0])
@@ -381,6 +391,7 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                         return self.reply({'error': 'Invalid offset'}, 400)
                     return self.reply({'objects': [local_knx_object(o) for o in objects[offset:offset+20]],
                                        'state': responses['/api/knx']['state'], 'generation': store.knx_generation,
+                                       'instance': store.knx_instance,
                                        'has_more': offset+20 < len(objects), 'next_offset': min(len(objects), offset+20),
                                        'local_only': True})
                 if url.path == '/api/layout' and query.get('limits') == ['1']:
@@ -434,9 +445,12 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                 if path == '/api/knx' and self.command == 'PUT':
                     if set(body) != {'enabled'} or type(body['enabled']) is not bool:
                         return self.reply({'error': 'Expected boolean enabled'}, 400)
-                    responses[path].update(enabled=body['enabled'], state='running' if body['enabled'] else 'disabled')
-                    store.persist()
-                    return self.reply(responses[path])
+                    if responses[path]['enabled'] != body['enabled']:
+                        responses[path].update(enabled=body['enabled'], state='running' if body['enabled'] else 'disabled')
+                        store.knx_generation += 1
+                        store.knx_session += 1
+                        store.persist()
+                    return self.reply(store.knx_status())
                 if path == '/api/knx/config' and self.command == 'PUT':
                     if body.get('media_type') != 'knx_ip' or not isinstance(body.get('comObjects'), list):
                         return self.reply({'error': 'Invalid local KNX configuration'}, 400)
@@ -446,8 +460,10 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     store.knx_generation += 1
                     responses['/api/knx']['object_count'] = len(body['comObjects'])
                     store.persist()
-                    return self.reply(responses['/api/knx'])
+                    return self.reply(store.knx_status())
                 if path == '/api/knx/command' and self.command == 'POST':
+                    if not responses['/api/knx']['enabled']:
+                        return self.reply({'error': 'KNX is disabled', 'local_only': True}, 400)
                     return self.reply({'queued': False, 'bus_confirmed': False, 'local_only': True,
                                        'message': 'Local simulation: no KNX telegram was sent'})
                 if path == '/api/display/test' and self.command == 'POST':
@@ -495,6 +511,9 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                         return self.reply(dict(ok=True, local_only=True, **local_clock_status(body['time']['timezone'])))
                     return self.reply(dict(ok=True, rebooting=False, local_only=True, **store.ha_status()))
                 if path in ('/api/local/reset', '/api/spike/reset') and self.command == 'POST':
+                    if responses['/api/knx']['enabled'] != store.seed['/api/knx']['enabled']:
+                        store.knx_session += 1
+                    store.knx_generation += 1
                     responses.clear()
                     responses.update(copy.deepcopy(store.seed))
                     store.persist()

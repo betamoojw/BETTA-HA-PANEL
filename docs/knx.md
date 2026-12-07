@@ -18,10 +18,16 @@ Choose an individual address that is unused in your KNX installation.
 4. Request a read of a known readable object.
 5. After bus feedback, select **Refresh cached values**.
 
-The [top bar](top-bar.md#status-chips) shows a K-shaped icon while KNX is
-enabled. It appears or disappears within about two seconds of a successful
-switch change, without a restart. It stays visible while waiting for the network.
-Confirm bus communication with a read and feedback from a known object.
+The switch takes effect without a reboot. Turning it off stops Routing,
+disables KNX as a widget source and keeps your bindings and local graph history.
+Existing KNX widgets lose their live values. To add a KNX widget or change its
+binding, turn KNX on again. You can still edit or export the registry while off.
+
+Tap the **K** in the [top bar](top-bar.md#status-chips) to inspect the current
+Routing state, multicast endpoint, configured interface label and the panel's
+KNX individual address. The icon stays visible while waiting for the network.
+Opening the card only reads panel status. To confirm communication with a
+particular device, check for valid feedback from one of its known objects.
 
 After the editor loads the switch state, you can change it during a status
 refresh. If you click again while saving, the editor saves your latest choice.

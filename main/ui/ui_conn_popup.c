@@ -6,7 +6,7 @@
  * ui_pages.c. See ui_conn_popup.h.
  */
 /** @file
- * @brief Present network, Home Assistant, and MQTT diagnostics from top-bar connectivity controls.
+ * @brief Present network, HA, MQTT and KNX diagnostics from top-bar controls.
  */
 #include "ui/ui_transition.h"
 #include "ui/ui_conn_popup.h"
@@ -25,13 +25,14 @@
 #include "app_config.h"
 #include "build_stamp.h"
 #include "component_versions.h"
-#include "ha/ha_client.h"
+#include "drivers/display_init.h"
 #include "ha/ha_auth_state.h"
+#include "ha/ha_client.h"
+#include "knx/knx_widget.h"
 #include "net/mqtt_mgr.h"
+#include "net/network_info.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
-#include "net/network_info.h"
-#include "drivers/display_init.h"
 #include "settings/runtime_settings.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/ui_style.h"
@@ -164,11 +165,13 @@ typedef enum
     CONN_POPUP_NETWORK = 0,
     CONN_POPUP_HA,   /* Home Assistant and this panel's firmware */
     CONN_POPUP_MQTT, /* the MQTT client */
+    CONN_POPUP_KNX,
 } conn_popup_kind_t;
 
 static lv_timer_t *s_conn_popup_timer = NULL;
 static conn_popup_kind_t s_conn_popup_kind;
 static uint32_t s_popup_ha_epoch;
+static uint32_t s_popup_knx_session;
 static lv_obj_t *s_conn_popup_row_labels[CONN_POPUP_MAX_ROWS];
 static int s_conn_popup_row_count = 0;
 static lv_obj_t *s_conn_retry_button, *s_conn_retry_label, *s_conn_retry_hint;
@@ -184,6 +187,10 @@ static const char *conn_popup_title(conn_popup_kind_t kind)
     if (kind == CONN_POPUP_NETWORK)
     {
         return network_link_is_ethernet(s_network.link) ? ui_i18n_get("network.ethernet", "Ethernet") : ui_i18n_get("conn.wifi", "Wi-Fi");
+    }
+    if (kind == CONN_POPUP_KNX)
+    {
+        return "KNXnet/IP";
     }
     return kind == CONN_POPUP_HA ? ui_i18n_get("conn.ha", "Home Assistant") : ui_i18n_get("conn.mqtt", "MQTT");
 }
@@ -242,7 +249,7 @@ static int conn_popup_place_rows(const conn_popup_row_t *rows, int count)
     return count > 0 ? y - 6 : 0;
 }
 
-static void network_row(conn_popup_row_t *rows, int *count, const char *label, const char *value)
+static void conn_popup_value(conn_popup_row_t *rows, int *count, const char *label, const char *value)
 {
     conn_popup_row_t *row = conn_popup_push(rows, count, label, false);
     if (row)
@@ -269,20 +276,20 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
     {
         status = ui_i18n_get("conn.connected", "Connected");
     }
-    network_row(rows, count, ui_i18n_get("conn.status", "Status"), status);
+    conn_popup_value(rows, count, ui_i18n_get("conn.status", "Status"), status);
     if (setup || link == NETWORK_WIFI_STA)
     {
-        network_row(rows, count, ui_i18n_get("settings.wifi.ssid", "SSID"), s_network.ssid);
+        conn_popup_value(rows, count, ui_i18n_get("settings.wifi.ssid", "SSID"), s_network.ssid);
         if (setup)
         {
-            network_row(rows, count, ui_i18n_get("boot.setup_ap_password", "Password"), wifi_mgr_get_setup_ap_password());
+            conn_popup_value(rows, count, ui_i18n_get("boot.setup_ap_password", "Password"), wifi_mgr_get_setup_ap_password());
         }
     }
-    network_row(rows, count, ui_i18n_get("wifi.info.ip", "IP address"), s_network.ip);
-    network_row(rows, count, ui_i18n_get("network.netmask", "Netmask"), s_network.netmask);
-    network_row(rows, count, ui_i18n_get("network.gateway", "Gateway"), s_network.gateway);
-    network_row(rows, count, "MAC", s_network.mac);
-    network_row(rows, count, "PHY", s_network.phy);
+    conn_popup_value(rows, count, ui_i18n_get("wifi.info.ip", "IP address"), s_network.ip);
+    conn_popup_value(rows, count, ui_i18n_get("network.netmask", "Netmask"), s_network.netmask);
+    conn_popup_value(rows, count, ui_i18n_get("network.gateway", "Gateway"), s_network.gateway);
+    conn_popup_value(rows, count, "MAC", s_network.mac);
+    conn_popup_value(rows, count, "PHY", s_network.phy);
     char text[96] = "";
     if (wired)
     {
@@ -294,7 +301,7 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
                      s_network.full_duplex ? ui_i18n_get("network.full_duplex", "Full duplex")
                                            : ui_i18n_get("network.half_duplex", "Half duplex"));
         }
-        network_row(rows, count, ui_i18n_get("network.link", "Link"), text[0] ? text : link_state);
+        conn_popup_value(rows, count, ui_i18n_get("network.link", "Link"), text[0] ? text : link_state);
     }
     else if (setup || link == NETWORK_WIFI_STA)
     {
@@ -302,16 +309,16 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
         {
             snprintf(text, sizeof(text), "%u", s_network.channel);
         }
-        network_row(rows, count, ui_i18n_get("network.channel", "Channel"), text);
+        conn_popup_value(rows, count, ui_i18n_get("network.channel", "Channel"), text);
         if (!setup)
         {
-            network_row(rows, count, "BSSID", s_network.bssid);
+            conn_popup_value(rows, count, "BSSID", s_network.bssid);
             text[0] = '\0';
             if (s_network.have_signal)
             {
                 snprintf(text, sizeof(text), "%d dBm (%s)", (int) s_network.rssi, wifi_info_signal_quality(s_network.rssi));
             }
-            network_row(rows, count, ui_i18n_get("wifi.info.signal", "Signal strength"), text);
+            conn_popup_value(rows, count, ui_i18n_get("wifi.info.signal", "Signal strength"), text);
         }
     }
     else
@@ -322,17 +329,68 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
         {
             int64_t since_s = (esp_timer_get_time() / 1000 - diag.last_disconnect_uptime_ms) / 1000;
             snprintf(text, sizeof(text), "%s (%" PRId64 "s)", wifi_mgr_reason_to_str(diag.last_disconnect_reason), since_s);
-            network_row(rows, count, ui_i18n_get("conn.diag_reason", "Last disconnect reason"), text);
+            conn_popup_value(rows, count, ui_i18n_get("conn.diag_reason", "Last disconnect reason"), text);
             snprintf(text, sizeof(text), "%" PRIu32, diag.reconnect_attempts);
-            network_row(rows, count, ui_i18n_get("conn.diag_reconnects", "Reconnect attempts"), text);
+            conn_popup_value(rows, count, ui_i18n_get("conn.diag_reconnects", "Reconnect attempts"), text);
             if (diag.hard_recover_count)
             {
                 snprintf(text, sizeof(text), "%" PRIu32 " (%s)", diag.hard_recover_count,
                          esp_err_to_name((esp_err_t) diag.last_hard_recover_err));
-                network_row(rows, count, ui_i18n_get("conn.diag_hard_recover", "C6 hard recover"), text);
+                conn_popup_value(rows, count, ui_i18n_get("conn.diag_hard_recover", "C6 hard recover"), text);
             }
         }
     }
+}
+
+static const char *conn_popup_knx_state(const char *state)
+{
+    if (strcmp(state, "running") == 0)
+    {
+        return ui_i18n_get("knx.running", "Routing active (actuator unconfirmed)");
+    }
+    if (strcmp(state, "waiting_for_network") == 0)
+    {
+        return ui_i18n_get("knx.wait_network", "Waiting for network");
+    }
+    if (strcmp(state, "starting") == 0)
+    {
+        return ui_i18n_get("knx.starting", "Starting routing");
+    }
+    if (strcmp(state, "error") == 0)
+    {
+        return ui_i18n_get("knx.error", "Routing error");
+    }
+    return ui_i18n_get("common.unavailable", "Unavailable");
+}
+
+static void conn_popup_knx_rows(conn_popup_row_t *rows, int *count)
+{
+    knx_service_info_t info;
+    const char *status = ui_i18n_get("conn.status", "Status");
+    if (!knx_service_try_info(&info) || info.enable_session != s_popup_knx_session)
+    {
+        conn_popup_value(rows, count, status, ui_i18n_get("common.unavailable", "Unavailable"));
+        return;
+    }
+    conn_popup_value(rows, count, status, conn_popup_knx_state(info.state));
+    if (info.last_error[0])
+    {
+        conn_popup_value(rows, count, ui_i18n_get("knx.last_error", "Last error"), info.last_error);
+    }
+    if (!info.configuration_valid)
+    {
+        conn_popup_value(rows, count, ui_i18n_get("knx.config", "Configuration"), ui_i18n_get("common.unavailable", "Unavailable"));
+        return;
+    }
+    char port[6];
+    snprintf(port, sizeof(port), "%u", (unsigned) info.udp_port);
+    conn_popup_value(rows, count, ui_i18n_get("knx.media", "Media type"), info.media_type);
+    conn_popup_value(rows, count, ui_i18n_get("knx.multicast", "Multicast address"), info.multicast_address);
+    conn_popup_value(rows, count, ui_i18n_get("knx.port", "UDP port"), port);
+    conn_popup_value(rows, count, ui_i18n_get("knx.transport", "Transport mode"), info.transport_mode);
+    conn_popup_value(rows, count, ui_i18n_get("knx.interface", "Interface label"), info.interface_identifier);
+    conn_popup_value(rows, count, "NAT", info.nat ? ui_i18n_get("common.on", "On") : ui_i18n_get("common.off", "Off"));
+    conn_popup_value(rows, count, ui_i18n_get("knx.address", "Panel KNX individual address"), info.physical_address);
 }
 
 static void conn_popup_build_rows(conn_popup_kind_t kind, conn_popup_row_t *rows, int *row_count)
@@ -347,6 +405,11 @@ static void conn_popup_build_rows(conn_popup_kind_t kind, conn_popup_row_t *rows
     if (kind == CONN_POPUP_NETWORK)
     {
         conn_popup_network_rows(rows, row_count);
+        return;
+    }
+    if (kind == CONN_POPUP_KNX)
+    {
+        conn_popup_knx_rows(rows, row_count);
         return;
     }
 
@@ -698,9 +761,19 @@ void ui_conn_popup_show_ha(void)
     }
 }
 
-void ui_conn_popup_dismiss_stale_ha(void)
+void ui_conn_popup_show_knx(uint32_t session)
 {
-    if (s_conn_popup_overlay && s_conn_popup_kind == CONN_POPUP_HA && s_popup_ha_epoch != ha_client_epoch())
+    if ((session & 1U) && session == knx_service_enable_session())
+    {
+        s_popup_knx_session = session;
+        ui_pages_show_connectivity_popup(CONN_POPUP_KNX);
+    }
+}
+
+void ui_conn_popup_dismiss_stale(void)
+{
+    if (s_conn_popup_overlay && ((s_conn_popup_kind == CONN_POPUP_HA && s_popup_ha_epoch != ha_client_epoch()) ||
+                                 (s_conn_popup_kind == CONN_POPUP_KNX && s_popup_knx_session != knx_service_enable_session())))
     {
         lv_obj_delete(s_conn_popup_overlay);
     }

@@ -311,13 +311,14 @@ static void check_appearance(void)
     ui_style_set(original_style);
 }
 
-/* Find the passive, drawn indicator without depending on the chip order. */
+/* The bus symbol is drawn by the chip itself, without a glyph child. */
 static lv_obj_t *knx_indicator(lv_obj_t *bar)
 {
     lv_obj_t *found = NULL;
     for (uint32_t i = 0; i < lv_obj_get_child_count(bar); ++i) {
         lv_obj_t *chip = lv_obj_get_child(bar, i);
-        if (lv_obj_check_type(chip, &lv_obj_class) && !lv_obj_is_clickable(chip) && !lv_obj_get_child_count(chip)) {
+        if (lv_obj_check_type(chip, &lv_obj_class) && !lv_obj_get_child_count(chip) && lv_obj_is_clickable(chip) &&
+            lv_obj_get_event_count(chip)) {
             CHECK(found == NULL);
             found = chip;
         }
@@ -436,6 +437,90 @@ static void check_knx_toggle(void)
     }
 }
 
+static lv_obj_t *knx_row(const char *key, const char *value)
+{
+    const char *name = ui_i18n_get(key, NULL);
+    CHECK(name && name[0] && value && value[0]);
+    char text[240];
+    snprintf(text, sizeof(text), "%s: %s", name, value);
+    lv_obj_t *label = find_text(lv_layer_top(), text);
+    CHECK(label);
+    return label;
+}
+
+static void check_knx_card(void)
+{
+    sim_knx_set_enabled(true);
+    ui_pages_init();
+    lv_obj_t *bar = lv_obj_get_parent(lv_obj_get_parent(find_text(lv_screen_active(), APP_SYMBOL_SETTINGS)));
+    lv_obj_t *chip = knx_indicator(bar);
+    knx_service_info_t initial;
+    CHECK(knx_service_try_info(&initial));
+    unsigned writes = sim_knx_writes();
+    knx_service_info_t info = initial;
+    lv_obj_send_event(chip, LV_EVENT_PRESSED, NULL);
+    lv_obj_send_event(chip, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *title = find_text(lv_layer_top(), "KNXnet/IP");
+    CHECK(title);
+    knx_row("conn.status", ui_i18n_get("knx.running", NULL));
+    knx_row("knx.media", "knx_ip");
+    knx_row("knx.multicast", "239.1.2.3");
+    knx_row("knx.port", "48001");
+    knx_row("knx.transport", "routing");
+    knx_row("knx.address", "1.2.31");
+    char nat[40];
+    snprintf(nat, sizeof(nat), "NAT: %s", ui_i18n_get("common.off", "Off"));
+    CHECK(find_text(lv_layer_top(), nat));
+    /* The open card follows network loss, then a committed replacement with a long interface label. */
+    strcpy(info.state, "waiting_for_network");
+    memset(info.interface_identifier, 'M', sizeof(info.interface_identifier) - 1);
+    info.interface_identifier[sizeof(info.interface_identifier) - 1] = 0;
+    strcpy(info.physical_address, "15.15.241");
+    sim_knx_set_info(&info); integration_tick(bar);
+    CHECK(!lv_obj_is_hidden(chip));
+    knx_row("conn.status", ui_i18n_get("knx.wait_network", NULL));
+    lv_obj_t *name = knx_row("knx.interface", info.interface_identifier);
+    knx_row("knx.address", info.physical_address);
+    lv_obj_t *card = lv_obj_get_parent(title), *body = lv_obj_get_parent(name);
+    lv_area_t area, clipped;
+    lv_obj_get_coords(card, &area); lv_obj_get_coords(body, &clipped);
+    CHECK(area.x1 >= 0 && area.y1 >= 0 && area.x2 < lv_obj_get_width(lv_screen_active()) && area.y2 < lv_obj_get_height(lv_screen_active()));
+    CHECK(clipped.x1 >= area.x1 && clipped.y1 >= area.y1 && clipped.x2 <= area.x2 && clipped.y2 <= area.y2);
+    CHECK(lv_obj_get_x(name) + lv_obj_get_width(name) <= lv_obj_get_content_width(body) && lv_label_get_long_mode(name) == LV_LABEL_LONG_WRAP);
+    strcpy(info.state, "starting");
+    sim_knx_set_info(&info); integration_tick(bar);
+    knx_row("conn.status", ui_i18n_get("knx.starting", NULL));
+    info.configuration_valid = false; strcpy(info.state, "error"); strcpy(info.last_error, "Invalid registry");
+    sim_knx_set_info(&info); integration_tick(bar);
+    knx_row("knx.last_error", info.last_error);
+    knx_row("conn.status", ui_i18n_get("knx.error", NULL));
+    knx_row("knx.config", ui_i18n_get("common.unavailable", NULL));
+    CHECK(!find_text(lv_layer_top(), nat));
+    sim_knx_set_info(NULL); integration_tick(bar);
+    knx_row("conn.status", ui_i18n_get("common.unavailable", NULL));
+    sim_knx_set_info(&initial); integration_tick(bar);
+    knx_row("conn.status", ui_i18n_get("knx.running", NULL));
+    lv_obj_t *close = find_text(card, APP_SYMBOL_CLOSE);
+    CHECK(close);
+    lv_obj_send_event(lv_obj_get_parent(close), LV_EVENT_CLICKED, NULL);
+    ui_transition_finish();
+    CHECK(!find_text(lv_layer_top(), "KNXnet/IP"));
+    lv_obj_send_event(chip, LV_EVENT_CLICKED, NULL);
+    CHECK(find_text(lv_layer_top(), "KNXnet/IP"));
+    /* A press on the old session must not reopen it after a rapid off/on. */
+    lv_obj_send_event(chip, LV_EVENT_PRESSED, NULL);
+    sim_knx_set_enabled(false); sim_knx_set_enabled(true); integration_tick(bar);
+    CHECK(!find_text(lv_layer_top(), "KNXnet/IP") && !lv_obj_is_hidden(chip));
+    lv_obj_send_event(chip, LV_EVENT_CLICKED, NULL);
+    CHECK(!find_text(lv_layer_top(), "KNXnet/IP"));
+    lv_obj_send_event(chip, LV_EVENT_PRESSED, NULL); lv_obj_send_event(chip, LV_EVENT_CLICKED, NULL);
+    CHECK(find_text(lv_layer_top(), "KNXnet/IP"));
+    sim_knx_set_enabled(false); integration_tick(bar);
+    lv_obj_send_event(chip, LV_EVENT_CLICKED, NULL);
+    CHECK(lv_obj_is_hidden(chip) && !find_text(lv_layer_top(), "KNXnet/IP"));
+    CHECK(sim_knx_writes() == writes);
+}
+
 int sim_screen_settings_regression(void)
 {
     extern bool g_sim_mqtt;
@@ -491,6 +576,11 @@ int sim_screen_settings_regression(void)
     const char *languages[] = {"en", "de", "es", "fr", "pl", "zh-cn", "zh-tw"};
     for (unsigned lang = 0; lang < sizeof(languages) / sizeof(languages[0]); lang++) {
         CHECK(ui_i18n_init(languages[lang]) == ESP_OK);
+        char original_theme[32];
+        snprintf(original_theme, sizeof(original_theme), "%s", theme_palette_active_id());
+        CHECK(theme_palette_activate_by_id(lang % 2 ? "light" : "dark_v2") == ESP_OK);
+        check_knx_card();
+        CHECK(theme_palette_activate_by_id(original_theme) == ESP_OK);
         ui_pages_init(); lv_obj_update_layout(lv_screen_active());
         lv_obj_t *gear = find_text(lv_screen_active(), APP_SYMBOL_SETTINGS);
         lv_obj_t *wifi = find_text(lv_screen_active(), APP_SYMBOL_WIFI_OFF);
@@ -546,6 +636,7 @@ int sim_screen_settings_regression(void)
         CHECK(ui_screen_settings_root() != NULL && strcmp(settings.hardware_saver_mode, "clock") == 0);
         fail_save = false; click_save(); CHECK(ui_screen_settings_root() == NULL);
     }
+    printf("KNX top-bar toggle and status popup passed in %zu languages\n", sizeof(languages) / sizeof(languages[0]));
     for (int angle = 0; angle < 4; angle++) {
         ui_screen_settings_open();
         lv_obj_t *rotation = control(SCREEN_ROTATION);

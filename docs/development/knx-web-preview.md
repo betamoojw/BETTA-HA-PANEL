@@ -47,6 +47,11 @@ requests for lower latency. HTTP headers add overhead even when nothing changes.
   polling. Idle responses do not redraw tiles. Offline or missing
   bindings slow polls to about two seconds. A 429 retries the same page at most
   twice. Failed refreshes clear stale views and back off for five seconds.
+- While KNX is disabled, the editor stops directory and watch requests, clears
+  live readings and keeps saved bindings. A lightweight `GET /api/knx` lets
+  another open editor discover a switch change. Its `instance` and
+  `enable_session` identify each enable period, including an off/on transition
+  between polls. Reopening the picker loads the current directory.
 
 ## Windows offline results
 

@@ -4,7 +4,7 @@
  */
 static const char I18N_BUILTIN_FR[] =
     "{\"lvgl\":{"
-    "\"knx\":{\"preset\":{\"Auto\":\"Automatique\",\"Comfort\":\"Confort\",\"Standby\":\"Veille\",\"Economy\":\"Économie\",\"Building Protection\":\"Protection du bâtiment\"}},"
+    "\"knx\":{\"running\":\"Routage actif (actionneur non confirmé)\",\"wait_network\":\"En attente du réseau\",\"starting\":\"Démarrage du routage\",\"error\":\"Erreur de routage\",\"last_error\":\"Dernière erreur\",\"config\":\"Configuration KNX\",\"media\":\"Type de média\",\"multicast\":\"Adresse multicast\",\"port\":\"Port UDP\",\"transport\":\"Mode de transport\",\"interface\":\"Nom de l’interface\",\"address\":\"Adresse individuelle KNX du panneau\",\"preset\":{\"Auto\":\"Automatique\",\"Comfort\":\"Confort\",\"Standby\":\"Veille\",\"Economy\":\"Économie\",\"Building Protection\":\"Protection du bâtiment\"}},"
     "\"common\":{\"on\":\"ACTIF\",\"off\":\"ARRÊT\",\"unavailable\":\"indisponible\",\"paused\":\"en pause\",\"playing\":\"lecture\",\"start\":\"Démarrer\",\"pause\":\"Pause\",\"unknown\":\"Inconnu\"},"
     "\"cover\":{\"open\":\"Ouvert\",\"closed\":\"Fermé\",\"opening\":\"Ouverture\",\"closing\":\"Fermeture\",\"moving\":\"En mouvement\"},"
     "\"datetime\":{\"date\":\"Date\",\"time\":\"Temps\",\"save\":\"Enregistrer\",\"cancel\":\"Annuler\",\"invalid\":\"Date ou heure invalide\",\"failed\":\"Impossible d'enregistrer\"},"

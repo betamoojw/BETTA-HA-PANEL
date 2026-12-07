@@ -15,6 +15,31 @@ extern "C"
 /** @brief Read the effective enable preference without locking, even while routing is offline. */
 bool knx_service_enabled(void);
 
+/** @brief Changes only on an effective preference change. Odd sessions have KNX enabled. */
+uint32_t knx_service_enable_session(void);
+
+/** @brief Bounded snapshot for the LCD. Media fields apply only when configuration_valid is true. */
+typedef struct
+{
+    uint32_t enable_session;
+    bool enabled;
+    bool configuration_valid;
+    char state[24];
+    char last_error[128];
+    char media_type[8];
+    char multicast_address[16];
+    uint16_t udp_port;
+    char transport_mode[8];
+    char interface_identifier[81];
+    char physical_address[11];
+    bool nat;
+} knx_service_info_t;
+
+/** @brief Copy the current state and saved media parameters without I/O or allocation.
+ * @return False on contention or a null argument. On contention, out remains unchanged.
+ */
+bool knx_service_try_info(knx_service_info_t *out);
+
 /** @brief Return the global view revision so the UI can detect pending refreshes without locking. */
 uint32_t knx_widget_revision(void);
 

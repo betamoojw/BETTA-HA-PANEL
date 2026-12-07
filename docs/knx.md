@@ -25,7 +25,8 @@ binding, turn KNX on again. You can still edit or export the registry while off.
 
 Tap the **K** in the [top bar](top-bar.md#status-chips) to inspect the current
 Routing state, multicast endpoint, configured interface label and the panel's
-KNX individual address. The icon stays visible while waiting for the network.
+KNX individual address. The K highlights when local Routing is running. It
+stays visible and muted while waiting for the network or if Routing fails.
 Opening the card only reads panel status. To confirm communication with a
 particular device, check for valid feedback from one of its known objects.
 

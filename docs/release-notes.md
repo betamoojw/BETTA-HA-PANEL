@@ -25,9 +25,10 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   Administrators can install or remove the font and
   clean up incomplete uploads without restarting the panel.
 - The [KNXnet/IP switch](knx.md#configuration) controls the KNX widget source
-  and the K icon in the top bar. Tap K to see Routing status, media parameters
-  and the panel's KNX individual address. Turning KNX off closes the card and
-  preserves existing widget bindings.
+  and the K icon in the top bar. The K highlights when Routing is running and
+  stays muted and tappable while waiting for a connection. Tap K to see Routing
+  status, media parameters and the panel's KNX individual address. Turning KNX
+  off closes the card and preserves existing widget bindings.
 - [KNX initial state synchronization](knx.md#initial-state-synchronization)
   can read selected feedback groups after startup, reconnection or a registry
   replacement. Existing registries keep automatic reads disabled.

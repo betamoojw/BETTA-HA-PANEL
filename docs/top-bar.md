@@ -54,16 +54,18 @@ Tap the Home Assistant, MQTT or network icon for connection details. On the Tab5
 each touch area is as tall as the bar. Blue indicates a connection and grey
 indicates a disconnection. MQTT appears only while its client runs.
 
-The K-shaped symbol with two dots appears to the right of Home Assistant when
-you enable [KNXnet/IP](knx.md#configuration). Disabling KNX removes the symbol
-and frees its space. Tap the icon to see Routing status, media type, multicast
+The dotted **K** appears when you enable [KNXnet/IP](knx.md#configuration).
+It uses the same highlight as a connected Home Assistant icon while KNX Routing
+is running. In every other Routing state, the K is muted and you can still tap
+it. Disabling KNX removes the icon and frees its space.
+
+Tap the K to see Routing status, media type, multicast
 address, UDP port, transport mode, interface label, NAT setting and the panel's
 KNX individual address. The interface label comes from the saved KNX configuration.
 Use the network icon to see which Ethernet or Wi-Fi interface is carrying traffic.
-The K icon stays visible during a network outage. The card updates when the
-connection changes and closes if you turn KNX off.
+The card updates when the connection changes and closes if you turn KNX off.
 
-![720-pixel simulator with KNX enabled between Home Assistant and Wi-Fi](img/examples/topbar-knx-720.png)
+![720-pixel simulator with the active KNX Routing icon between Home Assistant and Wi-Fi](img/examples/topbar-knx-720.png)
 
 The network icon beside the settings gear shows Ethernet or Wi-Fi. Both use the same frame size as Home Assistant. The frame widens for **AP** during Wi-Fi setup. The rightmost gear opens **System settings**. On compact panels optional left items disappear when space runs out.
 

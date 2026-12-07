@@ -99,6 +99,7 @@ static lv_obj_t *s_api_chip = NULL;  /* Home Assistant chip */
 static lv_obj_t *s_mqtt_chip = NULL; /* MQTT chip, visible while MQTT is started */
 static lv_obj_t *s_knx_chip = NULL;
 static uint32_t s_knx_shown_session, s_knx_press_session;
+static bool s_knx_routing_active;
 static lv_obj_t *s_crash_warning = NULL;
 static lv_coord_t s_wifi_chip_w = 0; /* the Wi-Fi chip's width as set (its box is only measured after a layout pass) */
 static lv_obj_t *s_api_icon = NULL;  /* text fallback inside s_api_chip when the glyph font is missing */
@@ -939,7 +940,7 @@ static void draw_knx_icon(lv_event_t *event)
     lv_layer_t *layer = lv_event_get_layer(event);
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
-    line.color = lv_color_hex(APP_UI_COLOR_TOPBAR_TEXT);
+    line.color = ui_pages_status_glyph_color(s_knx_routing_active);
     line.width = 3;
     line.round_start = line.round_end = 1;
     line.p1.x = line.p2.x = x - 8;
@@ -974,8 +975,22 @@ static void ui_pages_refresh_integrations(void)
         lv_obj_set_hidden(s_api_chip, !ha_enabled);
         changed = true;
     }
-    s_knx_shown_session = knx_service_enable_session();
-    const bool enabled = (s_knx_shown_session & 1U) != 0;
+    knx_service_info_t info;
+    const bool have_info = s_knx_chip && knx_service_enabled() && knx_service_try_info(&info);
+    const uint32_t session = knx_service_enable_session();
+    const bool enabled = (session & 1U) != 0;
+    /* On contention keep the last colour only for the same enable session. */
+    bool active = enabled && session == s_knx_shown_session && s_knx_routing_active;
+    if (have_info && info.enable_session == session)
+    {
+        active = enabled && info.configuration_valid && strcmp(info.state, "running") == 0;
+    }
+    s_knx_shown_session = session;
+    if (s_knx_chip && s_knx_routing_active != active)
+    {
+        s_knx_routing_active = active;
+        lv_obj_invalidate(s_knx_chip);
+    }
     if (s_knx_chip && lv_obj_is_hidden(s_knx_chip) == enabled)
     {
         lv_obj_set_hidden(s_knx_chip, !enabled);
@@ -1168,6 +1183,7 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
     lv_obj_add_event_cb(s_knx_chip, ui_pages_knx_chip_event_cb, LV_EVENT_PRESSED, NULL);
     s_knx_shown_session = knx_service_enable_session();
     s_knx_press_session = 0;
+    s_knx_routing_active = false;
     lv_obj_set_hidden(s_knx_chip, (s_knx_shown_session & 1U) == 0);
     lv_obj_add_event_cb(s_knx_chip, draw_knx_icon, LV_EVENT_DRAW_MAIN_END, NULL);
     s_crash_warning = ui_pages_create_topbar_action(s_topbar, APP_SYMBOL_ALERT, ui_pages_alert_clicked, NULL);

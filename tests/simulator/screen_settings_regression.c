@@ -327,21 +327,22 @@ static lv_obj_t *knx_indicator(lv_obj_t *bar)
     return found;
 }
 
-static void check_knx_ink(lv_obj_t *chip)
+static void check_knx_ink(lv_obj_t *chip, lv_color_t expected)
 {
     lv_draw_buf_t *image = lv_snapshot_take(chip, LV_COLOR_FORMAT_RGB888);
     CHECK(image && image->header.w >= 40 && image->header.h >= 40);
-    unsigned ink = 0;
-    /* Compare the icon interior to the plain background, clear of rounded borders. */
-    for (int dy = -8; dy <= 8; ++dy) {
-        const uint8_t *row = image->data + (image->header.h / 2 + dy) * image->header.stride;
-        const uint8_t *bg = row + 5 * 3;
-        for (int dx = -10; dx <= 10; ++dx) {
-            const uint8_t *p = row + (image->header.w / 2 + dx) * 3;
-            if (abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > 60) ink++;
+    /* Sample solid interiors, clear of antialiased edges. LVGL RGB888 stores B, G, R. */
+    const int offsets[][2] = {{-8, -5}, {6, -8}, {6, 8}};
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
+        const int x = (image->header.w - 1) / 2 + offsets[i][0];
+        const int y = (image->header.h - 1) / 2 + offsets[i][1];
+        const uint8_t *p = image->data + y * image->header.stride + 3 * x;
+        if (p[2] != expected.red || p[1] != expected.green || p[0] != expected.blue) {
+            fprintf(stderr, "KNX ink at (%d,%d): #%02x%02x%02x, expected #%02x%02x%02x\n",
+                    offsets[i][0], offsets[i][1], p[2], p[1], p[0], expected.red, expected.green, expected.blue);
+            CHECK(false);
         }
     }
-    CHECK(ink > 20);
     lv_draw_buf_destroy(image);
 }
 
@@ -426,7 +427,6 @@ static void check_knx_toggle(void)
         CHECK(lv_obj_is_hidden(knx) == !enable);
         if (enable) {
             CHECK(lv_obj_get_x(ha) < original);
-            check_knx_ink(knx);
             ui_pages_set_topbar_status(NETWORK_ETH_DOWN, false, false);
             CHECK(!lv_obj_is_hidden(knx));
             ui_pages_set_topbar_status(NETWORK_WIFI_STA, true, true);
@@ -435,6 +435,56 @@ static void check_knx_toggle(void)
             CHECK(lv_obj_get_x(ha) == original);
         }
     }
+}
+
+static void check_knx_routing_colors(void)
+{
+    char original_theme[32];
+    snprintf(original_theme, sizeof(original_theme), "%s", theme_palette_active_id());
+    const char *themes[] = {"dark_v2", "light"};
+    sim_knx_set_enabled(true);
+    knx_service_info_t initial;
+    CHECK(knx_service_try_info(&initial));
+    for (size_t i = 0; i < sizeof(themes) / sizeof(themes[0]); ++i) {
+        CHECK(theme_palette_activate_by_id(themes[i]) == ESP_OK);
+        ui_pages_init();
+        lv_obj_t *ha_glyph = find_text(lv_screen_active(), MDI_GLYPH_HOME_ASSISTANT);
+        CHECK(ha_glyph);
+        lv_obj_t *bar = lv_obj_get_parent(lv_obj_get_parent(ha_glyph));
+        lv_obj_t *chip = knx_indicator(bar);
+        ui_pages_set_topbar_status(NETWORK_ETH_READY, false, false);
+        const lv_color_t off = lv_obj_get_style_text_color(ha_glyph, LV_PART_MAIN);
+        ui_pages_set_topbar_status(NETWORK_ETH_READY, true, true);
+        const lv_color_t on = lv_obj_get_style_text_color(ha_glyph, LV_PART_MAIN);
+        CHECK(!lv_color_eq(on, off));
+        knx_service_info_t info = initial;
+        const struct { const char *state; bool valid, active; } steps[] = {
+            {"starting", true, false}, {"waiting_for_network", true, false}, {"error", true, false},
+            {"running", false, false}, {"unknown", true, false}, {"running", true, true},
+            {"waiting_for_network", true, false}, {"running", true, true},
+        };
+        for (size_t n = 0; n < sizeof(steps) / sizeof(steps[0]); ++n) {
+            snprintf(info.state, sizeof(info.state), "%s", steps[n].state);
+            info.configuration_valid = steps[n].valid;
+            sim_knx_set_info(&info);
+            integration_tick(bar);
+            CHECK(!lv_obj_is_hidden(chip) && lv_obj_is_clickable(chip));
+            check_knx_ink(chip, steps[n].active ? on : off);
+        }
+        sim_knx_set_info(NULL);
+        integration_tick(bar);
+        check_knx_ink(chip, on);
+        /* An off/on pair between ticks must discard the previous session's status, even on contention. */
+        sim_knx_set_enabled(false);
+        sim_knx_set_enabled(true);
+        integration_tick(bar);
+        check_knx_ink(chip, off);
+        sim_knx_set_info(&initial);
+        integration_tick(bar);
+        check_knx_ink(chip, on);
+    }
+    sim_knx_set_enabled(false);
+    CHECK(theme_palette_activate_by_id(original_theme) == ESP_OK);
 }
 
 static lv_obj_t *knx_row(const char *key, const char *value)
@@ -528,6 +578,7 @@ int sim_screen_settings_regression(void)
     if (sim_clock_fixed()) sim_chart_graph_cases();
     check_ha_toggle();
     check_knx_toggle();
+    check_knx_routing_colors();
     for (int state = 0; state < 64; state++) {
         g_sim_mqtt = (state & 1) != 0;
         sim_knx_set_enabled((state & 16) != 0);

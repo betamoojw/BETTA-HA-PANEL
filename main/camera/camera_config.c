@@ -283,6 +283,14 @@ bool camera_config_parse(const cJSON *root, camera_settings_t *out)
     return sources_parse(cJSON_GetObjectItemCaseSensitive(root, "sources"), out);
 }
 
+bool camera_config_changes_supported(const camera_config_t *previous, const camera_config_t *next, bool output, bool motion)
+{
+    /* The candidate starts as a byte copy of the live config. Parsing changes only validated members.
+     * The motion policy is separate from the picture pipeline and also works on ambient-only boards. */
+    return (output || !memcmp(previous, next, offsetof(camera_config_t, motion))) &&
+           (motion || !memcmp(&previous->motion, &next->motion, sizeof(next->motion)));
+}
+
 /** @def NUM(o, s, k)
  * @brief Write a number under its settings field name; allocation failures jump to the shared cleanup.
  */

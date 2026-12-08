@@ -13,7 +13,7 @@ test("only ETH-2RO administrators see bottom-board controls", () => {
     ["", "administrator", false], ["10.1", "administrator", false], ["s3", "administrator", false],
   ]) {
     const project = name ? "betta-ha-panel-" + name : "betta-ha-panel";
-    run(`editor.appProject = ${JSON.stringify(project)}; userAccess.role = ${JSON.stringify(role)}; renderBoardLabel();`);
+    run(`editor.appProject = ${JSON.stringify(project)}; userAccess.role = ${JSON.stringify(role)}; acceptDeviceVersion({project:editor.appProject});`);
     assert.equal(run("!io.hidden"), visible);
   }
 });

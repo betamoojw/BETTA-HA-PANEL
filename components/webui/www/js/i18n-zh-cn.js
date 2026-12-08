@@ -1290,6 +1290,8 @@ WEB_I18N_BUILTIN["zh-cn"] = {
   "settings.backup.invalid": "这不是 BETTA 备份文件。",
   "settings.backup.confirm": "恢复此备份？面板的布局、设置、主题和翻译将被替换，随后重启。密码和令牌需重新输入。",
   "settings.backup.restoring": "正在恢复…",
+  "settings.capabilities.retry": "重新检测硬件",
+  "settings.backup.skipped": "已跳过此面板不支持的设置：{fields}。",
   "settings.backup.restored": "已恢复，面板正在重启。若缺少 Wi-Fi 密码或 Home Assistant 令牌，请重新输入。",
   "settings.backup.failed": "备份失败：",
   "settings.status.heading": "设备状态",

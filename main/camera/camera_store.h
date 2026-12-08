@@ -20,7 +20,7 @@ esp_err_t camera_store_init(void);
  */
 bool camera_store_get(camera_settings_t *out);
 
-/** @brief Copy only built-in settings under a shorter mutex wait, without reading flash.
+/** @brief Copy built-in settings for runtime use with unsupported policies disabled, without reading flash.
  * @param[out] out Caller-owned snapshot, unchanged if the settings cannot be read.
  * @return True when the local settings were copied.
  */
@@ -45,7 +45,7 @@ esp_err_t camera_store_update(const cJSON *root);
 /** @return Generation of the live settings, advanced on every successful write, even if values are unchanged. */
 uint32_t camera_store_generation(void);
 
-/** @brief Check the saved enable flag without waiting, independently of camera availability.
- * @return False for an unknown source or when the store is busy.
+/** @brief Check output support and the saved enable flag without probing a camera or waiting.
+ * @return False for unsupported built-in output, an unknown source or a busy store.
  */
 bool camera_store_output_allowed(const char *id);

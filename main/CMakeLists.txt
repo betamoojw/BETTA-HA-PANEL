@@ -234,6 +234,7 @@ idf_component_register(
         "api/api_ui_tap.c"
         "api/api_reboot_log.c"
         "api/api_camera.c"
+        "device_capabilities.c"
         "api/api_camera_local.c"
         "camera/camera_config.c"
         "camera/camera_store.c"

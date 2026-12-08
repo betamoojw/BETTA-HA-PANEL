@@ -2,7 +2,7 @@
 
 # Web editor source
 
-Related guides: [Use the web editor](editor.md) and [Entity search rules](development/entity-search.md).
+Related guides: [Use the web editor](editor.md), [Entity search rules](development/entity-search.md) and [Hardware-aware settings](development/hardware-capabilities.md).
 
 For development, serve the plain HTML, CSS and JavaScript in `components/webui/www/`.
 The firmware build preserves the script and `WEBUI_CSS_SOURCES` order of `index.html` and embeds three gzipped

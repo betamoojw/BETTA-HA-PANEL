@@ -122,6 +122,20 @@ async function loadI18nLanguage(language, refreshCatalog = false) {
   }
 }
 
+function translateMarkedLabels() {
+  for (const label of document.querySelectorAll("[data-i18n-key]")) {
+    const text = t(label.dataset.i18nKey);
+    if (label.dataset.hintFull !== undefined && hintTextSpan(label)) {
+      const button = label.querySelector(":scope > .hint-toggle");
+      if (text !== label.dataset.hintFull || button?.title !== t("inspector.hint_more")) {
+        shortenHint(label, text);
+      }
+    } else if (!label.firstElementChild && label.textContent !== text) {
+      label.textContent = text;
+    }
+  }
+}
+
 function applyWebTranslations() {
   airTranslateInspector();
   layoutHistoryControls();
@@ -518,9 +532,8 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("settingsDeviceNameLabel", "settings.device.name");
   setTextById("settingsBrightnessHeading", "settings.display.in_use");
   setTextById("settingsXiaozhiHeading", "xiaozhi.title");
-  document.getElementById("settingsKnxHeading")?.closest?.("section")?.querySelectorAll("[data-i18n-key]").forEach((item) => {
-    item.textContent = t(item.dataset.i18nKey);
-  });
+  setTextById("remoteTabBtn", "remote.title");
+  translateMarkedLabels();
   setTextById("xiaozhiPrivacy", "xiaozhi.privacy");
   setTextById("xiaozhiEnableLabel", "xiaozhi.enable");
   setTextById("xiaozhiVolumeLabel", "xiaozhi.volume");
@@ -561,7 +574,8 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("settingsSoundHint", "settings.sound.hint");
   setTextById("settingsNightHeading", "settings.night.heading");
   if (typeof renderBrightnessTest === "function") renderBrightnessTest();
-  setTextById("settingsCameraHeading", "settings.camera.heading");
+  setTextById("settingsAmbientHeading", "settings.camera.heading");
+  setTextById("deviceCapabilityRetry", "settings.capabilities.retry");
   setTextById("settingsDisplayLiveHint", "settings.display.live");
   setTextById("settingsNightStartLabel", "settings.display.from");
   setTextById("settingsNightEndLabel", "settings.display.until");

@@ -22,6 +22,7 @@ set(WEBUI_JS_SOURCES
     js/i18n-users.js
     js/i18n-license.js
     js/state.js
+    js/capabilities.js
     js/util.js
     js/panel-dates.js
     js/ui-basics.js

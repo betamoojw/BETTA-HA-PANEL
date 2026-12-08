@@ -7,6 +7,7 @@
 #include "driver/uart.h"
 
 static const gpio_num_t relay_pins[] = {GPIO_NUM_32, GPIO_NUM_46}; /**< Channels in connector order. */
+_Static_assert(sizeof(relay_pins) / sizeof(relay_pins[0]) == PANEL86_RELAY_COUNT, "Relay pin map must cover every channel");
 static bool relays_ready;                                          /**< Both outputs have been initialized safely. */
 static unsigned relay_mask;                                        /**< Last successfully commanded GPIO levels. */
 static unsigned rs485_baud;                                        /**< Zero until UART1 setup completes. */
@@ -18,7 +19,7 @@ esp_err_t panel86_relays_init(void)
         return ESP_OK;
     }
     /* Preload both output latches low before either output driver is enabled. */
-    for (size_t i = 0; i < 2; i++)
+    for (size_t i = 0; i < PANEL86_RELAY_COUNT; i++)
     {
         esp_err_t err = gpio_set_level(relay_pins[i], 0);
         if (err != ESP_OK)
@@ -48,7 +49,7 @@ esp_err_t panel86_relays_state(unsigned *mask)
 
 esp_err_t panel86_relay_set(unsigned channel, bool on)
 {
-    if (channel < 1 || channel > 2)
+    if (channel < 1 || channel > PANEL86_RELAY_COUNT)
     {
         return ESP_ERR_INVALID_ARG;
     }

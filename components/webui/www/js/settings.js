@@ -177,8 +177,6 @@ function setupSettingsWorkspace() {
     if (!section.classList.contains("display-settings")) wrapSettingsBoxes(section);
     section.classList.add("settings-content-section", "hidden");
     contentPane.appendChild(section);
-    if (!userSettingsSections().includes(item)) continue;
-
     if (item.group && item.group !== lastNavGroup) {
       lastNavGroup = item.group;
       const groupLabel = document.createElement("div");
@@ -215,7 +213,20 @@ function setupSettingsWorkspace() {
   el.settingsContentPane = contentPane;
   el.settingsNavButtons = Array.from(nav.querySelectorAll(".settings-nav-btn"));
   el.settingsContentSections = Array.from(contentPane.querySelectorAll(".settings-content-section"));
+  syncSettingsNavigation();
   setActiveSettingsSection(editor.activeSettingsSection);
+}
+
+function visibleSettingsItems() {
+  return userSettingsSections().filter(item => !item.requiresCapability || deviceCapability(item.requiresCapability) === true);
+}
+
+function syncSettingsNavigation() {
+  const items = visibleSettingsItems();
+  for (const button of el.settingsNavButtons || [])
+    button.hidden = !items.some(item => item.sectionId === button.dataset.settingsSection);
+  for (const label of document.querySelectorAll(".settings-nav-group"))
+    label.hidden = !items.some(item => item.group === label.dataset.i18nKey);
 }
 
 function applySettingsNavTranslations() {
@@ -238,7 +249,7 @@ function applySettingsNavTranslations() {
 }
 
 function activeSettingsNavItem(sectionId = editor.activeSettingsSection) {
-  const items = userSettingsSections();
+  const items = visibleSettingsItems();
   return items.find((item) => item.sectionId === sectionId) || items[0];
 }
 
@@ -257,11 +268,8 @@ function setActiveSettingsSection(sectionId) {
   const item = activeSettingsNavItem(sectionId);
   if (!item) return;
 
-  if (item.sectionId === "settingsSoundSection" && editor.soundSupported === false) {
-    setActiveSettingsSection("settingsDeviceSection");
-    return;
-  }
   editor.activeSettingsSection = item.sectionId;
+  if (item.sectionId !== "settingsHardwareSection") stopCameraTest();
   licenseSetVisible(editor.activePane === "settings" && item.sectionId === "settingsLicenseSection");
   if (item.sectionId === "settingsUsersSection" && typeof usersLoad === "function") void usersLoad();
   // KNX owns a separate save action; the generic shortcut would save unrelated settings.
@@ -276,8 +284,6 @@ function setActiveSettingsSection(sectionId) {
     section.classList.toggle("hidden", section.id !== item.sectionId);
   }
   for (const button of el.settingsNavButtons || []) {
-    // A board without audio has no Sound settings at all (see sound_supported in /api/settings).
-    button.hidden = button.dataset.settingsSection === "settingsSoundSection" && editor.soundSupported === false;
     const active = button.dataset.settingsSection === item.sectionId;
     button.classList.toggle("active", active);
     button.setAttribute("aria-current", active ? "page" : "false");
@@ -285,6 +291,7 @@ function setActiveSettingsSection(sectionId) {
   if (editor.activePane === "settings" && el.canvasTitle) {
     el.canvasTitle.textContent = t(item.labelKey);
   }
+  syncCapabilityModules();
   rememberEditorLocation();
 }
 
@@ -299,7 +306,7 @@ function setActivePane(pane) {
     pane ??= saved?.pane === "settings" ? "settings" : "layout";
     editor.workspaceNavigationReady = true;
   }
-  editor.activePane = pane === "remote" ? "remote" : pane === "settings" ? "settings" : "layout";
+  editor.activePane = pane === "remote" && remoteWorkspaceAvailable() ? "remote" : pane === "settings" ? "settings" : "layout";
   const showLayout = editor.activePane === "layout";
   const showSettings = editor.activePane === "settings";
   const showRemote = editor.activePane === "remote";
@@ -331,6 +338,8 @@ function setActivePane(pane) {
   el.layoutTabBtn.classList.toggle("active", showLayout);
   el.settingsTabBtn.classList.toggle("active", showSettings);
   if (!showSettings) {
+    syncCapabilityModules();
+    stopCameraTest();
     licenseSetVisible(false);
     clearOtaStatusPoll();
     if (showLayout) renderCanvas();
@@ -403,6 +412,9 @@ async function refreshBrightnessNow() {
     const response = await fetch("/api/version", { cache: "no-store" });
     const info = await response.json();
     const d = info && info.display;
+    const status = el.settingsCameraBrightnessStatus;
+    if (status) status.textContent = deviceCapability("auto_brightness") === true && el.settingsHardwareAutoBrightness?.checked &&
+      typeof d?.room_light_percent === "number" ? t("settings.camera.brightness_status", {percent:d.room_light_percent}) : "";
     if (!d || typeof d.brightness_percent !== "number" || d.brightness_percent < 0) {
       box.textContent = "";
       return;
@@ -418,31 +430,17 @@ async function refreshBrightnessNow() {
   }
 }
 
-// "Current value: 42 %" right under the "Adapt to room light" checkbox, distinct from the
-// general brightness hint above (settings.hardware.now_room), which is easy to miss because it
-// is shown next to the brightness slider, not next to the checkbox that actually turns this on.
-async function refreshCameraBrightnessStatus() {
-  const box = el.settingsCameraBrightnessStatus;
-  if (!box || box.offsetParent === null) return;
-  if (!el.settingsHardwareAutoBrightness || !el.settingsHardwareAutoBrightness.checked) {
-    box.textContent = "";
-    return;
-  }
-  try {
-    const response = await fetch("/api/version", { cache: "no-store" });
-    const info = await response.json();
-    const percent = info && info.display && info.display.room_light_percent;
-    box.textContent = typeof percent === "number" ? t("settings.camera.brightness_status", { percent }) : "";
-  } catch (error) {
-    box.textContent = "";
-  }
-}
-
 // "Test now (30s)": forces presence sampling even with the display active (POST
 // /api/camera/test) and polls /api/version for a live "presence detected" readout while it
 // runs, since ambient_camera.c otherwise only samples once the display is already dimmed.
 let cameraTestTimer = null;
+let cameraTestController = null;
+let cameraTestDeadline = null, cameraTestPoll = null;
 function stopCameraTest(message) {
+  cameraTestController?.abort();
+  cameraTestController = null;
+  cameraTestPoll = null;
+  clearTimeout(cameraTestDeadline);
   if (cameraTestTimer) {
     clearInterval(cameraTestTimer);
     cameraTestTimer = null;
@@ -452,9 +450,13 @@ function stopCameraTest(message) {
   }
 }
 async function pollCameraTest() {
+  const signal = cameraTestController?.signal;
+  if (!signal || cameraTestPoll === signal) return;
+  cameraTestPoll = signal;
   try {
-    const response = await fetch("/api/version", { cache: "no-store" });
+    const response = await fetch("/api/version", { cache: "no-store", signal });
     const info = await response.json();
+    if (signal.aborted) return;
     const cam = info && info.camera;
     if (!cam || cam.failed) {
       stopCameraTest(t("settings.camera.test_failed"));
@@ -478,20 +480,27 @@ async function pollCameraTest() {
     }
   } catch (error) {
     /* keep the last status showing; the next tick either recovers or the test times out server-side */
+  } finally {
+    if (cameraTestPoll === signal) cameraTestPoll = null;
   }
 }
 async function startCameraTest() {
-  if (cameraTestTimer) return; /* already running */
+  if (!userAccess.authenticated || !userIsAdmin() || deviceCapability("presence_detection") !== true || cameraTestController) return;
+  const controller = new AbortController();
+  cameraTestController = controller;
+  cameraTestDeadline = setTimeout(() => stopCameraTest(t("settings.camera.test_failed")), 35000);
   try {
     const response = await fetch("/api/camera/test", {
       method: "POST",
+      signal: controller.signal,
       headers: { "Content-Type": "application/json" },
     });
     if (!response.ok) throw new Error("request failed");
   } catch (error) {
-    if (el.settingsCameraTestStatus) el.settingsCameraTestStatus.textContent = t("settings.camera.test_failed");
+    if (!controller.signal.aborted) stopCameraTest(t("settings.camera.test_failed"));
     return;
   }
+  if (controller.signal.aborted) return;
   cameraTestTimer = setInterval(pollCameraTest, 1500);
   await pollCameraTest();
 }
@@ -548,7 +557,6 @@ function applyTextStepToForm(ui) {
 }
 
 function renderSettings() {
-  void loadAppVersion(); // refresh the device identity and build metadata when settings opens
   const settings = editor.settings || {};
   const wifi = settings.wifi || {};
   const ha = settings.ha || {};
@@ -655,16 +663,9 @@ function renderSettings() {
   if (el.settingsSoundEnabled) el.settingsSoundEnabled.checked = hardware.sound_enabled === true;
   if (el.settingsSoundNightMute) el.settingsSoundNightMute.checked = hardware.sound_night_mute !== false;
   setPercentSlider(el.settingsSoundVolume, el.settingsSoundVolumeValue, hardware.sound_volume ?? DEFAULT_SOUND_VOLUME, 0);
-  const soundSupported = hardware.sound_supported === true;
-  editor.soundSupported = soundSupported;
-  if (el.settingsNavButtons) setActiveSettingsSection(editor.activeSettingsSection); // hides or shows the Sound entry
-  for (const input of [el.settingsSoundEnabled, el.settingsSoundNightMute, el.settingsSoundVolume, el.settingsSoundTestBtn]) {
-    if (input) input.disabled = !soundSupported;
-  }
-  if (el.settingsSoundStatus) el.settingsSoundStatus.textContent = soundSupported ? "" : t("settings.sound.unsupported");
+  setLegacyDeviceCapabilities(legacyHardwareFeatures(hardware));
+  if (el.settingsSoundStatus) el.settingsSoundStatus.textContent = "";
   if (el.settingsHardwareNightEnabled) el.settingsHardwareNightEnabled.checked = hardware.night_enabled !== false;
-  if (el.settingsRotationGroup) el.settingsRotationGroup.hidden = hardware.rotation_supported !== true;
-  if (el.settingsRotationRow) el.settingsRotationRow.hidden = hardware.auto_rotation_supported !== true;
   if (el.settingsHardwareAutoRotation) el.settingsHardwareAutoRotation.checked = hardware.auto_rotation === true;
   if (el.settingsHardwareRotation) el.settingsHardwareRotation.value = String(hardware.rotation || 0);
   updateRotationFields();
@@ -906,6 +907,7 @@ async function scanWifiNetworks(scope = "settings") {
 }
 
 async function loadSettings(silent = false) {
+  const generation = deviceCapabilityGeneration();
   if (!silent) {
     setStatus(t("status.loading_settings"));
   }
@@ -917,6 +919,7 @@ async function loadSettings(silent = false) {
       // Limited accounts receive clock status through the existing read-only endpoint.
       settings.time = await apiGet("/api/settings?time_only=1").catch(() => ({}));
     }
+    if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
     if (haRequest < haAccess.applied || haAccess.saving) return editor.settings;
     if (typeof settings.ha?.enabled !== "boolean" && typeof settings.time?.ha_enabled === "boolean") {
       settings.ha = { ...settings.ha, enabled: settings.time.ha_enabled, epoch: settings.time.ha_epoch };
@@ -927,6 +930,7 @@ async function loadSettings(silent = false) {
     haStateChanged(previous);
     receiveTimezoneClock(settings.time, clockRequest);
     await loadI18nLanguage(editor.settings?.ui?.language || DEFAULT_UI_LANGUAGE, true);
+    if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
     renderSettings();
     resetSettingsDirty();
     renderRestoreNotice();
@@ -1276,7 +1280,7 @@ function renderC6MemoryStatus(info) {
   const states = ["fresh", "stale", "collecting", "unavailable", "unsupported"];
   const state = states.includes(mem?.state) ? mem.state : "unavailable";
   // A co-processor image without the memory monitor (esp_hosted 3.x prebuilt) never reports: show nothing instead of a row that stays empty.
-  const unsupported = state === "unsupported";
+  const unsupported = state === "unsupported" || deviceCapability("hosted_c6") !== true;
   for (const id of ["settingsStatusC6Label", "settingsStatusC6Row"]) {
     const node = document.getElementById(id);
     if (node) node.hidden = unsupported;
@@ -1647,7 +1651,7 @@ function settingsForBackup(s) {
       weather_entity_id: s.topbar?.weather_entity_id || null,
       stock_entity_id: s.topbar?.stock_entity_id || null,
     },
-    hardware: { ...(s.hardware || {}) },
+    hardware: hardwareForDevice(s.hardware, [], true),
     time: { ntp_server: s.time?.ntp_server || "", timezone: s.time?.timezone || "" },
     ui: { language: s.ui?.language || "de", style: s.ui?.style || UI_STYLE_DEFAULT, text_step: normalizeTextStep(s.ui?.text_step), page_animations: s.ui?.page_animations !== false },
     // Absent on a board without update support; restoring such a backup leaves the panel's own values.
@@ -1661,6 +1665,7 @@ async function downloadBackup() {
     if (msg) msg.textContent = t("settings.backup.creating");
     const rawLayout = await backupGet("/api/layout");
     const settings = await backupGet("/api/settings");
+    setLegacyDeviceCapabilities(legacyHardwareFeatures(settings.hardware));
     const themeList = await backupGet("/api/themes");
     const customThemes = [];
     for (const theme of (themeList.themes || []).filter((item) => !item.builtin)) {
@@ -1671,6 +1676,8 @@ async function downloadBackup() {
     for (const lang of (languageList.languages || []).filter((item) => item.custom)) {
       customLanguages[lang.code] = await backupGet(`/api/i18n/custom?lang=${encodeURIComponent(lang.code)}`);
     }
+    const cameras = await backupGet("/api/camera/config");
+    setLegacyDeviceCapabilities({local_camera:cameras.supported, ambient_camera:cameras.motion_supported});
     const backup = {
       format: "betta-panel-backup",
       version: 1,
@@ -1681,7 +1688,7 @@ async function downloadBackup() {
       themes: { active_id: themeList.active_id || "", custom: customThemes },
       languages: { custom: customLanguages },
       knx: { configuration: await backupGet("/api/knx/config"), enabled: !!(await backupGet("/api/knx")).enabled },
-      cameras: await backupGet("/api/camera/config"),
+      cameras: capabilityMode === "unknown" ? {local:cameras.local,sources:cameras.sources} : cameraEditor.forWrite(cameras),
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const link = document.createElement("a");
@@ -1712,6 +1719,25 @@ async function backupSend(path, method, body) {
   }
 }
 
+// A rollback may have left a valid, dormant local tile on the destination. The layout API
+// accepts those IDs, but rejects new built-in-camera bindings on an unsupported build.
+async function filterRestoreCameraTiles(layout, skipped) {
+  if (deviceCapability("local_camera") === true) return;
+  const local = widget => widget?.type === "camera_tile" && widget.camera_source === "local";
+  const pages = layout.pages || [];
+  if (!pages.some(page => page.widgets?.some(local))) return;
+  const current = await backupGet("/api/layout");
+  const keep = new Set((current.layout || current).pages.flatMap(page => (page.widgets || []).filter(local).map(w => w.id)));
+  for (const page of pages) {
+    if (!page.widgets) continue;
+    page.widgets = page.widgets.filter(widget => {
+      if (!local(widget) || keep.has(widget.id)) return true;
+      skipped.push(`layout.${page.id}.${widget.id}`);
+      return false;
+    });
+  }
+}
+
 async function restoreBackup() {
   const msg = document.getElementById("settingsBackupMsg");
   const input = document.getElementById("settingsBackupFile");
@@ -1730,10 +1756,25 @@ async function restoreBackup() {
     }
     const objects = backup.knx?.configuration?.comObjects;
     if (Array.isArray(objects) && objects.length > KNX_MAX_OBJECTS) throw new Error("knx.object_limit");
-    if (!window.confirm(t("settings.backup.confirm"))) return;
+    if (backup.cameras && (!Array.isArray(backup.cameras.sources) ||
+        (backup.cameras.local !== undefined && (!backup.cameras.local || typeof backup.cameras.local !== "object" ||
+          Array.isArray(backup.cameras.local))))) throw new Error("Invalid camera backup");
+    if (deviceCapabilitiesLegacy() && deviceCapability("local_camera") === null) {
+      const destination = await backupGet("/api/camera/config");
+      setLegacyDeviceCapabilities({local_camera:destination.supported, ambient_camera:destination.motion_supported});
+    }
+    const generation = deviceCapabilityGeneration();
+    const skipped = [];
+    await filterRestoreCameraTiles(backup.layout, skipped);
+    const settings = {...backup.settings, reboot:true};
+    if (settings.hardware) settings.hardware = hardwareForDevice(settings.hardware, skipped);
+    const cameras = backup.cameras && cameraEditor.forWrite(backup.cameras);
+    for (const field of Object.keys(backup.cameras?.local || {}))
+      if (!Object.hasOwn(cameras.local || {}, field)) skipped.push("cameras.local." + field);
+    const report = skipped.length ? "\n" + t("settings.backup.skipped", {fields:skipped.join(", ")}) : "";
+    if (!window.confirm(t("settings.backup.confirm") + report)) return;
     if (msg) msg.textContent = t("settings.backup.restoring");
     normalizeLayoutWidgets(backup.layout);
-    if (backup.cameras && (!backup.cameras.local || !Array.isArray(backup.cameras.sources))) throw new Error("Invalid camera backup");
     // Older backups omit KNX. Let the panel reject an invalid registry before any other write.
     if (backup.knx) {
       if (!backup.knx.configuration || typeof backup.knx.enabled !== "boolean") throw new Error("Invalid KNX backup");
@@ -1756,13 +1797,13 @@ async function restoreBackup() {
     if (backup.themes?.active_id) {
       await backupSend("/api/themes/active", "PUT", { id: backup.themes.active_id });
     }
-    if(backup.cameras){
-      await backupSend("/api/camera/config","PUT",{local:backup.cameras.local,sources:backup.cameras.sources});
-    }
+    if (generation !== deviceCapabilityGeneration()) throw new Error(t("settings.capabilities.retry"));
+    if (cameras) await backupSend("/api/camera/config", "PUT", cameras);
     await backupSend("/api/layout", "PUT", backup.layout);
-    await backupSend("/api/settings", "PUT", { ...backup.settings, reboot: true });
+    if (generation !== deviceCapabilityGeneration()) throw new Error(t("settings.capabilities.retry"));
+    await backupSend("/api/settings", "PUT", settings);
     storageSet(RESTORE_NOTICE_KEY, "1");
-    if (msg) msg.textContent = t("settings.backup.restored");
+    if (msg) msg.textContent = t("settings.backup.restored") + report;
   } catch (err) {
     if (msg) {
       msg.textContent = err?.message === "knx.object_limit"
@@ -2038,19 +2079,33 @@ const BOARD_SHORT_LABELS = {
   "betta-ha-panel-tab5": "5\" (Tab5)",
 };
 
-function renderBoardLabel() {
+let boardIoController = null, boardIoProfile = "";
+function renderBoardIo() {
   const io = document.getElementById("panel86Io");
-  if (io) {
-    io.hidden = !/^betta-ha-panel-86-v[13]$/.test(editor.appProject) || !userIsAdmin();
-    io.ontoggle = async () => {
-      if (!io.open || io.hidden) return;
-      const form = io.querySelector(".form");
-      try {
-        const { openBoardIo } = await import("/board/panel86.js");
-        if (io.open && !io.hidden) await openBoardIo(form, editor.i18nLanguage);
-      } catch (error) { form.textContent = error.message; }
-    };
+  if (!io) return;
+  const relayCount = deviceCapability("local_relay") === true ? deviceCapabilityLimit("relay_count") : 0;
+  const rs485 = deviceCapability("rs485") === true;
+  io.hidden = !userAccess.authenticated || !userIsAdmin() || (!relayCount && !rs485);
+  const profile = [capabilityGeneration, relayCount, rs485, io.hidden].join("/");
+  if (profile !== boardIoProfile) {
+    boardIoProfile = profile;
+    io.open = false;
+    boardIoController?.abort();
   }
+  io.ontoggle = async () => {
+    boardIoController?.abort();
+    if (!io.open || io.hidden) return;
+    const controller = new AbortController();
+    boardIoController = controller;
+    const form = io.querySelector(".form");
+    try {
+      const { openBoardIo } = await import("/board/panel86.js");
+      if (!controller.signal.aborted) await openBoardIo(form, editor.i18nLanguage, relayCount, rs485, controller.signal);
+    } catch (error) { if (!controller.signal.aborted) form.textContent = error.message; }
+  };
+}
+
+function renderBoardLabel() {
   if (!el.boardLabel) return;
   const short = BOARD_SHORT_LABELS[editor.appProject] || "";
   if (el.boardLabelValue) el.boardLabelValue.textContent = short;
@@ -2094,7 +2149,8 @@ function syncSaverFields() {
 function syncDisplayFields() {
   const night = el.settingsHardwareNightEnabled?.checked === true;
   if (el.settingsNightFields) el.settingsNightFields.hidden = !night;
-  if (el.settingsPresenceFields) el.settingsPresenceFields.hidden = !el.settingsHardwarePresenceWake?.checked;
+  if (el.settingsPresenceFields) el.settingsPresenceFields.hidden = deviceCapability("presence_detection") !== true ||
+    !el.settingsHardwarePresenceWake?.checked;
   if (el.settingsNightPresenceRow) el.settingsNightPresenceRow.hidden = !night;
   if (!el.settingsHardwareAutoBrightness?.checked && el.settingsCameraBrightnessStatus) {
     el.settingsCameraBrightnessStatus.textContent = "";
@@ -2108,7 +2164,7 @@ function readSoundHardware() {
 }
 
 async function testChime() {
-  if (!el.settingsSoundTestBtn || el.settingsSoundTestBtn.disabled) return;
+  if (!userAccess.authenticated || !userIsAdmin() || deviceCapability("sound") !== true || !el.settingsSoundTestBtn || el.settingsSoundTestBtn.disabled) return;
   el.settingsSoundTestBtn.disabled = true;
   try {
     const response = await fetch("/api/sound/test", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -2135,27 +2191,43 @@ function readSaverHardware() {
   };
 }
 
+function readHardwareSettings() {
+  const hardware = {
+    active_brightness: clamp(Number(el.settingsHardwareActiveBrightness?.value || 100), 1, 100),
+    dim_brightness: clamp(Number(el.settingsHardwareDimBrightness?.value || 50), 1, 100),
+    dim_timeout_seconds: clamp(Number(el.settingsHardwareDimTimeout?.value || 300), 5, 3600),
+    night_enabled: el.settingsHardwareNightEnabled ? el.settingsHardwareNightEnabled.checked : false,
+    night_brightness_percent: clamp(Number(el.settingsHardwareNightBrightness?.value ?? 1), 0, 100),
+    night_start: el.settingsHardwareNightStart?.value || "22:00",
+    night_end: el.settingsHardwareNightEnd?.value || "06:00",
+    ...readSaverHardware(),
+  };
+  const put = (key, control, value) => {
+    if (control && deviceCapability(hardwareSettingFeatures[key]) === true) hardware[key] = value;
+  };
+  put("rotation", el.settingsHardwareRotation, Number(el.settingsHardwareRotation?.value || 0));
+  put("auto_rotation", el.settingsHardwareAutoRotation, el.settingsHardwareAutoRotation?.checked === true);
+  put("auto_brightness", el.settingsHardwareAutoBrightness, el.settingsHardwareAutoBrightness?.checked === true);
+  put("presence_wake", el.settingsHardwarePresenceWake, el.settingsHardwarePresenceWake?.checked === true);
+  put("night_presence_wake", el.settingsHardwareNightPresenceWake, el.settingsHardwareNightPresenceWake?.checked === true);
+  put("presence_sensitivity", el.settingsHardwarePresenceSensitivity,
+    clamp(Number(el.settingsHardwarePresenceSensitivity?.value || 5), 1, 10));
+  const sound = readSoundHardware();
+  put("sound_volume", el.settingsSoundVolume, sound.sound_volume);
+  put("sound_enabled", el.settingsSoundEnabled, sound.sound_enabled);
+  put("sound_night_mute", el.settingsSoundNightMute, sound.sound_night_mute);
+  return hardware;
+}
+
 let hardwareLiveTimer = null;
-function pushHardwareLive() {
+function pushHardwareLive(event) {
+  const requirement = event?.target?.closest?.("[data-requires-capability]")?.dataset.requiresCapability;
+  if (requirement && !requirement.split(" ").some(key => deviceCapability(key) === true)) return;
+  const generation = deviceCapabilityGeneration();
   clearTimeout(hardwareLiveTimer);
   hardwareLiveTimer = setTimeout(async () => {
-    const hardware = {
-      active_brightness: clamp(Number(el.settingsHardwareActiveBrightness?.value || 100), 1, 100),
-      dim_brightness: clamp(Number(el.settingsHardwareDimBrightness?.value || 50), 1, 100),
-      dim_timeout_seconds: clamp(Number(el.settingsHardwareDimTimeout?.value || 300), 5, 3600),
-      night_enabled: el.settingsHardwareNightEnabled ? el.settingsHardwareNightEnabled.checked : false,
-      night_brightness_percent: clamp(Number(el.settingsHardwareNightBrightness?.value ?? 1), 0, 100),
-      rotation: Number(el.settingsHardwareRotation?.value || 0),
-      auto_rotation: el.settingsHardwareAutoRotation ? el.settingsHardwareAutoRotation.checked : false,
-      auto_brightness: el.settingsHardwareAutoBrightness ? el.settingsHardwareAutoBrightness.checked : false,
-      presence_wake: el.settingsHardwarePresenceWake ? el.settingsHardwarePresenceWake.checked : false,
-      night_presence_wake: el.settingsHardwareNightPresenceWake ? el.settingsHardwareNightPresenceWake.checked : false,
-      presence_sensitivity: clamp(Number(el.settingsHardwarePresenceSensitivity?.value || 5), 1, 10),
-      night_start: el.settingsHardwareNightStart?.value || "22:00",
-      night_end: el.settingsHardwareNightEnd?.value || "06:00",
-      ...readSaverHardware(),
-      ...readSoundHardware(),
-    };
+    if (!userAccess.authenticated || !userIsAdmin() || generation !== deviceCapabilityGeneration()) return;
+    const hardware = readHardwareSettings();
     try {
       await putSettings({ hardware, reboot: false });
     } catch (error) {
@@ -2191,7 +2263,8 @@ function pushUiLive() {
 }
 
 function updateRotationFields() {
-  if (el.settingsManualRotationRow) el.settingsManualRotationRow.hidden = el.settingsHardwareAutoRotation?.checked === true;
+  if (el.settingsManualRotationRow) el.settingsManualRotationRow.hidden = deviceCapability("rotation") !== true ||
+    (deviceCapability("auto_rotation") === true && el.settingsHardwareAutoRotation?.checked === true);
 }
 
 function bindHardwareLive() {
@@ -2267,8 +2340,6 @@ function resetDisplayDefaults() {
   if (typeof stopBrightnessTest === "function" && (brightnessTestState.active || brightnessTestBusy)) {
     void stopBrightnessTest();
   }
-  // JC enables camera sensing by default; Tab5 offers it but starts with it off until device calibration.
-  const cameraOnByDefault = editor.appProject === "betta-ha-panel-jc" || editor.appProject === "betta-ha-panel-jc-v2";
   setPercentSlider(el.settingsHardwareActiveBrightness, el.settingsHardwareActiveBrightnessValue, 100);
   setPercentSlider(el.settingsHardwareDimBrightness, el.settingsHardwareDimBrightnessValue, 50);
   setPercentSlider(el.settingsHardwareNightBrightness, el.settingsHardwareNightBrightnessValue, 1, 0);
@@ -2286,11 +2357,11 @@ function resetDisplayDefaults() {
   if (el.settingsHardwareNightEnabled) el.settingsHardwareNightEnabled.checked = true;
   if (el.settingsHardwareNightStart) el.settingsHardwareNightStart.value = "22:00";
   if (el.settingsHardwareNightEnd) el.settingsHardwareNightEnd.value = "06:00";
-  if (el.settingsHardwareAutoRotation) el.settingsHardwareAutoRotation.checked = editor.appProject === "betta-ha-panel-tab5";
+  if (el.settingsHardwareAutoRotation) el.settingsHardwareAutoRotation.checked = deviceCapabilityDefault("auto_rotation");
   if (el.settingsHardwareRotation) el.settingsHardwareRotation.value = "0";
   updateRotationFields();
-  if (el.settingsHardwareAutoBrightness) el.settingsHardwareAutoBrightness.checked = cameraOnByDefault;
-  if (el.settingsHardwarePresenceWake) el.settingsHardwarePresenceWake.checked = cameraOnByDefault;
+  if (el.settingsHardwareAutoBrightness) el.settingsHardwareAutoBrightness.checked = deviceCapabilityDefault("auto_brightness");
+  if (el.settingsHardwarePresenceWake) el.settingsHardwarePresenceWake.checked = deviceCapabilityDefault("presence_wake");
   if (el.settingsHardwareNightPresenceWake) el.settingsHardwareNightPresenceWake.checked = false;
   if (el.settingsHardwarePresenceSensitivity) {
     el.settingsHardwarePresenceSensitivity.value = "5";
@@ -2424,10 +2495,6 @@ async function saveSettings() {
   const topbarLeftSlots = topbarLeftSlotsFromForm();
   const weatherEntity = el.settingsTopbarWeatherEntity?.value.trim() || "";
   const stockEntity = el.settingsTopbarStockEntity?.value.trim() || "";
-  const hardwareActiveBrightness = clamp(Number(el.settingsHardwareActiveBrightness?.value || 100), 1, 100);
-  const hardwareDimBrightness = clamp(Number(el.settingsHardwareDimBrightness?.value || 50), 1, 100);
-  const hardwareNightBrightness = clamp(Number(el.settingsHardwareNightBrightness?.value ?? 1), 0, 100);
-  const hardwareDimTimeout = clamp(Number(el.settingsHardwareDimTimeout?.value || 300), 5, 3600);
   const ntpServer = el.settingsNtpServer.value.trim();
   const language = normalizeUiLanguage(el.settingsLanguage?.value);
 
@@ -2481,23 +2548,7 @@ async function saveSettings() {
       weather_entity_id: weatherEntity || null,
       stock_entity_id: stockEntity || null,
     },
-    hardware: {
-      active_brightness: hardwareActiveBrightness,
-      dim_brightness: hardwareDimBrightness,
-      dim_timeout_seconds: hardwareDimTimeout,
-      night_enabled: el.settingsHardwareNightEnabled ? el.settingsHardwareNightEnabled.checked : false,
-      night_brightness_percent: hardwareNightBrightness,
-      rotation: Number(el.settingsHardwareRotation?.value || 0),
-      auto_rotation: el.settingsHardwareAutoRotation ? el.settingsHardwareAutoRotation.checked : false,
-      auto_brightness: el.settingsHardwareAutoBrightness ? el.settingsHardwareAutoBrightness.checked : false,
-      presence_wake: el.settingsHardwarePresenceWake ? el.settingsHardwarePresenceWake.checked : false,
-      night_presence_wake: el.settingsHardwareNightPresenceWake ? el.settingsHardwareNightPresenceWake.checked : false,
-      presence_sensitivity: clamp(Number(el.settingsHardwarePresenceSensitivity?.value || 5), 1, 10),
-      night_start: el.settingsHardwareNightStart?.value || "22:00",
-      night_end: el.settingsHardwareNightEnd?.value || "06:00",
-      ...readSaverHardware(),
-      ...readSoundHardware(),
-    },
+    hardware: readHardwareSettings(),
     time: {
       ntp_server: ntpServer,
     },

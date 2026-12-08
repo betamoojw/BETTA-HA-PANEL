@@ -19,6 +19,7 @@
 #include "esp_timer.h"
 
 #include "app_config.h"
+#include "device_capabilities.h"
 #include "bsp/display.h"
 #include "drivers/ambient_camera.h"
 #include "drivers/display_orientation.h"
@@ -954,8 +955,7 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
             else
                 settings->hardware_rotation = rotation->valueint;
         }
-        if (display_orientation_auto_supported())
-            (void) update_bool_setting(hardware, "auto_rotation", &settings->hardware_auto_rotation, &invalid_type);
+        (void) update_bool_setting(hardware, "auto_rotation", &settings->hardware_auto_rotation, &invalid_type);
         (void) update_bool_setting(hardware, "presence_wake", &settings->hardware_presence_wake, &invalid_type);
         (void) update_bool_setting(hardware, "night_presence_wake", &settings->hardware_night_presence_wake, &invalid_type);
         (void) update_int_setting(hardware, "presence_sensitivity", &settings->hardware_presence_sensitivity, 1, 10, &invalid_type,
@@ -1043,6 +1043,12 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         return send_json_error(
             req, "400 Bad Request",
             "numbers out of range: brightness 1-100 (night 0-100), dim timeout 5-3600 s, saver minutes 1-120, page interval 1-30, saver brightness 1-30, sensitivity 1-10, volume 0-100, mqtt broker_port 1-65535");
+    }
+    const char *unsupported = device_capabilities_settings_error(&settings[1], settings);
+    if (unsupported != NULL)
+    {
+        free(settings);
+        return send_json_error(req, "400 Bad Request", unsupported);
     }
     if (strcmp(settings->hardware_saver_mode, "disabled") != 0 && strcmp(settings->hardware_saver_mode, "off") != 0 &&
         strcmp(settings->hardware_saver_mode, "weather") != 0 && strcmp(settings->hardware_saver_mode, "pages") != 0 &&

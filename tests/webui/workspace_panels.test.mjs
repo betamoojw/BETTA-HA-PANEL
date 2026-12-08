@@ -22,7 +22,7 @@ function workspace(savedPane = "settings") {
   const actions = section("settingsSidebarActions");
   const run = boundEditor({ bind: false, elements: {
     pageInspectorSection: page, inspectorSection: widget, settingsSidebarActions: actions,
-    remoteTabBtn: { textContent: "Live Display" },
+    remoteTabBtn: { ...section("remoteTabBtn"), textContent: "Live Display" },
   } });
   run("window").sessionStorage = {
     getItem: () => JSON.stringify({ pane: savedPane, section: "settingsHaSection" }),
@@ -92,7 +92,7 @@ test("Settings retains the selected widget while Inspector refreshes stay hidden
 
 test("a late layout render keeps both inspectors hidden throughout Live Display", () => {
   const { run, page, widget, actions } = workspace("layout");
-  run("setActivePane('remote'); renderAll()");
+  run("acceptDeviceVersion({version:'legacy',remote_display_supported:true}); setActivePane('remote'); renderAll()");
   assert.equal(page.classList.contains("hidden"), true);
   assert.equal(widget.classList.contains("hidden"), true);
   assert.equal(run("editor.activePane"), "remote");

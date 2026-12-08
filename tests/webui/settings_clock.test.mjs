@@ -26,6 +26,7 @@ function setup() {
 
 test("manual rotation saves all quarter turns and survives auto mode and reset", () => {
   const run = setup();
+  run("acceptDeviceVersion({capabilities:{schema_version:1,features:{rotation:true,auto_rotation:true}}})");
   for (const degrees of [0,90,180,270]) {
     run(`el.settingsHardwareRotation.value='${degrees}'; el.settingsHardwareRotation.dispatch('change')`);
     assert.equal(run("puts.at(-1).hardware.rotation"), degrees);

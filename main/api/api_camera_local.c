@@ -93,14 +93,12 @@ static esp_err_t config_put(httpd_req_t *req)
     free(text);
     if (!root)
         return error(req, "400 Bad Request", "Invalid camera JSON");
-    const cJSON *local = cJSON_GetObjectItemCaseSensitive(root, "local");
-    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(local, "enabled")) && !camera_output_available())
-    {
-        cJSON_Delete(root);
-        return error(req, "400 Bad Request", "Image output is unavailable on this board");
-    }
     esp_err_t err = camera_store_update(root);
     cJSON_Delete(root);
+    if (err == ESP_ERR_NOT_SUPPORTED)
+    {
+        return error(req, "400 Bad Request", "The requested built-in camera settings are unsupported on this device");
+    }
     if (err != ESP_OK)
         return error(req, err == ESP_ERR_INVALID_ARG ? "400 Bad Request" : "503 Service Unavailable", "Camera configuration was not saved");
     camera_output_invalidate();
@@ -265,8 +263,14 @@ static esp_err_t image_get(httpd_req_t *req)
     }
     if (stream && strcmp(id, "local"))
         return error(req, "400 Bad Request", "This endpoint streams the built-in camera only");
-    if (!strcmp(id, "local") && (!camera_output_available() || !output_enabled(stream)))
+    if (!strcmp(id, "local") && !camera_output_available())
+    {
+        return error(req, "501 Not Implemented", "This device does not support built-in camera output");
+    }
+    if (!strcmp(id, "local") && !output_enabled(stream))
+    {
         return error(req, "403 Forbidden", "Camera image output is disabled");
+    }
     bool expected = false;
     if (!atomic_compare_exchange_strong(&s_image_busy, &expected, true))
         return error(req, "503 Service Unavailable", "Camera image request already active");

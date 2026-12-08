@@ -7,19 +7,10 @@
 #include <math.h>
 #include <stdlib.h>
 #include <sys/time.h>
+#include "esp_err.h"
 
-typedef int esp_err_t;
 typedef void *i2c_master_bus_handle_t;
 typedef int portMUX_TYPE;
-#define ESP_OK 0
-#define ESP_FAIL -1
-#ifndef ESP_ERR_INVALID_STATE
-#define ESP_ERR_INVALID_STATE 0x103
-#endif
-#define ESP_ERR_NOT_SUPPORTED -3
-#ifndef ESP_ERR_NO_MEM
-#define ESP_ERR_NO_MEM 0x101
-#endif
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(p) ((void)(p))
 #define portEXIT_CRITICAL(p) ((void)(p))

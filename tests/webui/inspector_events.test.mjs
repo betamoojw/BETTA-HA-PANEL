@@ -80,7 +80,7 @@ function setupInspector(widgetType = "graph", entityId = "sensor.temperature", s
 
 test("saved camera source uses real Inspector events, persists and can return to a HA entity", async () => {
   const run=setupInspector("camera_tile","camera.front");
-  run('el.fCameraSource.value="local";el.fCameraSource.dispatchEvent(new Event("input"));');
+  run('acceptDeviceVersion({capabilities:{schema_version:1,features:{local_camera:true}}}); el.fCameraSource.value="local";el.fCameraSource.dispatchEvent(new Event("input"));');
   await run("el.saveBtn.onclick()");
   assert.equal(run("savedLayout.pages[0].widgets[0].camera_source"),"local");
   assert.equal(run("savedLayout.pages[0].widgets[0].entity_id"),"");
@@ -994,7 +994,7 @@ for (const [project, camera, rotation] of [
 ]) {
   test(`Display reset uses board defaults and preserves sound for ${project}`, () => {
     const run = setupInspector();
-    run(`editor.appProject = ${JSON.stringify(project)}; pushHardwareLive = () => {};
+    run(`editor.appProject = ${JSON.stringify(project)}; acceptDeviceVersion({project:editor.appProject}); pushHardwareLive = () => {};
       el.settingsSoundVolume.value = '27'; el.settingsSoundEnabled.checked = true;
       el.settingsSoundNightMute.checked = false; el.settingsHardwareResetBtn.onclick()`);
     assert.equal(run("Number(el.settingsSoundVolume.value)"), 27);
@@ -1331,7 +1331,8 @@ test("Display page reset restores every group, saves and reloads without changin
     el.settingsHardwareNightStart.value = "23:30"; el.settingsHardwareNightEnd.value = "05:00";
     el.settingsHardwareNightBrightness.value = "3"; el.settingsHardwareActiveBrightness.value = "30";
     el.settingsHardwareDimBrightness.value = "5"; el.settingsHardwareDimTimeout.value = "12";
-    editor.appProject = 'betta-ha-panel-jc';
+    acceptDeviceVersion({capabilities:{schema_version:1,features:{auto_brightness:true,presence_detection:true,sound:true,rotation:true,auto_rotation:false},
+      defaults:{auto_brightness:true,presence_wake:true,auto_rotation:false}}});
     el.settingsSaverMode.value = "weather"; el.settingsSaverTimeout.value = '20';
     el.settingsSaverWeatherEntity.value = 'weather.example'; el.settingsSaverWeatherMinutes.value = '60';
     el.settingsSaverWeatherBrightness.value = '13'; el.settingsSaverPagesMinutes.value = '45';
@@ -1354,7 +1355,7 @@ test("Display page reset restores every group, saves and reloads without changin
   assert.equal(hardware.saver_weather_entity_id, ''); assert.equal(hardware.saver_weather_minutes, 30);
   assert.equal(hardware.saver_weather_brightness_percent, 5); assert.equal(hardware.saver_pages_minutes, 30);
   assert.equal(hardware.saver_page_interval_minutes, 5); assert.equal(hardware.saver_page_wake_home, true);
-  assert.equal(hardware.saver_pixel_refresh, true); assert.equal(hardware.auto_rotation, false);
+  assert.equal(hardware.saver_pixel_refresh, true); assert.equal(hardware.auto_rotation, undefined);
   assert.equal(hardware.auto_brightness, true); assert.equal(hardware.presence_wake, true);
   assert.equal(hardware.night_presence_wake, false); assert.equal(hardware.presence_sensitivity, 5);
   assert.equal(hardware.sound_enabled, true); assert.equal(hardware.sound_volume, 27);
@@ -1385,6 +1386,7 @@ for (const [control, dependent, property] of [
       globalThis.timerCallback = null;
       setTimeout = callback => { timerCallback = callback; return 1; };
       putSettings = async payload => { sentSettings = payload; editor.settings = payload; };
+      acceptDeviceVersion({capabilities:{schema_version:1,features:{presence_detection:true}}});
       el.settingsHardwareNightStart.value = '23:15'; el.settingsHardwareNightEnd.value = '05:45';
       el.settingsHardwareNightBrightness.value = '7';
       el.settingsHardwarePresenceSensitivity.value = '9';
@@ -1415,6 +1417,7 @@ for (const [control, dependent, property] of [
 
 test("Display dependencies keep night-only waking out of the daytime controls", () => {
   const run = setupInspector("graph", "sensor.temperature", "", true);
+  run("acceptDeviceVersion({capabilities:{schema_version:1,features:{presence_detection:true}}})");
   run("el.settingsHardwareNightEnabled.checked = false; el.settingsHardwarePresenceWake.checked = true; el.settingsHardwareNightEnabled.dispatch('change')");
   assert.equal(run("el.settingsNightPresenceRow.hidden"), true);
   assert.equal(run("el.settingsPresenceFields.hidden"), false);
@@ -1615,7 +1618,7 @@ test("Color popup HEX and native picker events edit the model, save and reload",
 test("LCD-X camera controls save, disable, reload and preserve sensitivity/night wake", async () => {
   const run = setupInspector("graph", "sensor.temperature", "", true);
   run(`
-    editor.appProject = 'betta-ha-panel-10.1';
+    acceptDeviceVersion({capabilities:{schema_version:1, features:{auto_brightness:true,presence_detection:true}}});
     globalThis.sentSettings = null;
     globalThis.timerCallback = null;
     setTimeout = callback => { timerCallback = callback; return 1; };
@@ -1649,6 +1652,7 @@ test("LCD-X camera controls save, disable, reload and preserve sensitivity/night
 test("Camera test distinguishes startup, fresh movement, failure and expiry", async () => {
   const run = setupInspector();
   run(`
+    acceptDeviceVersion({capabilities:{schema_version:1, features:{presence_detection:true}}});
     globalThis.cameraReply = {ready: false, motion_valid: false, test_active: true, test_remaining_s: 30};
     globalThis.cameraStarts = 0;
     globalThis.cleared = 0;

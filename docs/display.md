@@ -36,6 +36,7 @@ New installations start with night mode on from 22:00 to 06:00 at 1 %; saved set
 The Display page uses headings for use, inactivity, night mode and camera settings, with two columns when
 space allows. Disabled features hide their dependent controls without clearing saved values. Camera sensitivity and
 testing, and LCD pixel movement, are under expandable options. Changes apply immediately; this page shows Reload instead of a Save action.
+Camera-based brightness and presence controls appear on builds with ambient sensing. Manual brightness remains available when sensing is absent. Automatic rotation appears on firmware with an orientation sensor.
 One **Reset display settings** button at the bottom restores every group: brightness (100/50 %, 300 s),
 night mode (on, 22:00–06:00, 1 %), protection (brightness only, default timings), camera sensitivity (5), and the
 board's camera/rotation defaults. Sounds and settings on other pages keep their values.

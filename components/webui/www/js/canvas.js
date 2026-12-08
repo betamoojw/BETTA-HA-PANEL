@@ -1144,7 +1144,10 @@ function renderInspector() {
   }
   if (el.cameraOptions) el.cameraOptions.classList.toggle("hidden", widget.type !== "camera_tile");
   if (el.fCameraLive) el.fCameraLive.checked = widget.type === "camera_tile" && widget.camera_live === true;
-  if (el.fCameraSource) el.fCameraSource.value = widget.camera_source || "";
+  if (el.fCameraSource) {
+    el.fCameraSource.value = widget.camera_source || "";
+    el.fCameraSource.placeholder = cameraEditor.sourceSupported("local") ? "local" : "";
+  }
   if (el.lockOptions) el.lockOptions.classList.toggle("hidden", widget.type !== "lock_tile");
   if (el.fLockConfirm) el.fLockConfirm.checked = widget.type === "lock_tile" && widget.lock_confirm === true;
   if (el.parqetOptions) el.parqetOptions.classList.toggle("hidden", widget.type !== "parqet_portfolio");
@@ -1397,6 +1400,10 @@ function addPage() {
 function duplicatePage(page) {
   layoutHistoryBoundary();
   if (!page || isFixedPage(page)) return;
+  if (page.widgets?.some(widget => widget.type === "camera_tile" && !cameraEditor.sourceSupported(widget.camera_source))) {
+    setStatus(t("cam.unavailable"), true);
+    return;
+  }
   if (!requireLayoutCapacity({ pages: 1, widgets: page.widgets?.length || 0 })) return;
   if (editor.layout.pages.length >= maxPages()) {
     setStatus(t("layout.status.max_pages", { max: maxPages() }), true);
@@ -1851,6 +1858,10 @@ function findFreeSpot(page, w, h) {
 }
 
 function addWidget(type, options = {}) {
+  if (type === "camera_tile" && !cameraEditor.sourceSupported(options.cameraSource)) {
+    setStatus(t("cam.unavailable"), true);
+    return null;
+  }
   layoutHistoryBoundary();
   const page = selectedPage();
   if (!page) return;
@@ -2005,6 +2016,10 @@ function duplicateWidget(widgetId = editor.selectedWidgetId) {
   const page = selectedPage();
   const widget = page?.widgets?.find((w) => w.id === widgetId);
   if (!page || !widget || isFixedPage(page)) return null;
+  if (widget.type === "camera_tile" && !cameraEditor.sourceSupported(widget.camera_source)) {
+    setStatus(t("cam.unavailable"), true);
+    return null;
+  }
   if (!requireLayoutCapacity({ widgets: 1, page })) return null;
   if (page.widgets.length >= MAX_WIDGETS_PER_PAGE) {
     setStatus(t("layout.status.max_widgets_page", { max: MAX_WIDGETS_PER_PAGE }), true);
@@ -2070,6 +2085,9 @@ function applyInspector(options = {}) {
 
   const cameraSource=widgetType==="camera_tile"?(el.fCameraSource?.value.trim()||""):"";
   if(cameraSource&&!/^[a-z0-9_-]{1,23}$/.test(cameraSource))return false;
+  if(cameraSource!==widget.camera_source && !cameraEditor.sourceSupported(cameraSource)){
+    setStatus(t("cam.unavailable"),true);return false;
+  }
   const primaryEntityValid = keepKnx || !!cameraSource || entityMatchesWidgetType({ id: nextEntityId }, widgetType, sliderDomain, buttonMode);
   if (!primaryEntityValid && !softEntityValidation) {
     const allowedDomains = allowedEntityDomainsForWidgetType(widgetType, sliderDomain, buttonMode);

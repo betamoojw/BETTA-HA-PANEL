@@ -56,6 +56,9 @@ function transferWidget(sourcePageId, widgetId, targetPageId, mode) {
   if (!original || !target || isFixedPage(source) || isFixedPage(target) || source === target) {
     throw new Error(t("layout.transfer.invalid_target"));
   }
+  if (mode === "copy" && original.type === "camera_tile" && !cameraEditor.sourceSupported(original.camera_source)) {
+    throw new Error(t("cam.unavailable"));
+  }
   const candidate = JSON.parse(JSON.stringify(editor.layout));
   const from = candidate.pages.find((page) => page.id === sourcePageId);
   const to = candidate.pages.find((page) => page.id === targetPageId);

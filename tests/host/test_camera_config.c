@@ -62,6 +62,16 @@ int main(void)
     CHECK(!strstr(text, "synthetic-secret") && strstr(text, "password_set"));
     CHECK(parse(&s, text));
     CHECK(!strcmp(s.sources[0].password, "synthetic-secret"));
+    camera_config_t previous;
+    memcpy(&previous, &s.local, sizeof(previous));
+    CHECK(parse(&s, text)); /* Legacy editors submit the entire redacted document. */
+    CHECK(camera_config_changes_supported(&previous, &s.local, false, false));
+    CHECK(parse(&s, "{\"local\":{\"motion\":{\"enabled\":false}}}"));
+    CHECK(!camera_config_changes_supported(&previous, &s.local, false, false));
+    CHECK(camera_config_changes_supported(&previous, &s.local, false, true));
+    CHECK(parse(&s, "{\"local\":{\"image\":{\"brightness\":10}}}"));
+    CHECK(!camera_config_changes_supported(&previous, &s.local, false, true));
+    CHECK(camera_config_changes_supported(&previous, &s.local, true, true));
     free(text);
     cJSON_Delete(json);
     json = camera_config_json(&s, true);

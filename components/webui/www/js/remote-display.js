@@ -90,6 +90,10 @@
     const replyTimeout = 5000;
     const el = id => document.getElementById(id);
     const canvas = el("remoteCanvas"), ctx = canvas.getContext("2d", {alpha: false});
+    const lifetime = new AbortController();
+    const listen = (target, event, handler, owner = lifetime) => target.addEventListener(event, handler, {signal: owner.signal});
+    const canControl = () => remoteWorkspaceAvailable() && deviceCapability("remote_touch") === true && userIsAdmin();
+    let touchLifetime = null, wantsControl = false;
     let visible = false, wanted = false, socket = null, decoder = null, generation = 0;
     let ticketController = null;
     let timer = 0, heartbeat = 0, reconnect = 0, retries = 0, lastReply = 0, frameProgress = null;
@@ -108,6 +112,7 @@
     }
     function send(type, fields = {}) {
       if (!decoder || socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 16384) return false;
+      if ((type === "control" || type === "pointer") && !canControl()) return false;
       socket.send(JSON.stringify({type, epoch: decoder.epoch, ...fields}));
       return true;
     }
@@ -117,8 +122,9 @@
       if (previous !== null && canvas.hasPointerCapture(previous)) canvas.releasePointerCapture(previous);
     }
     function controlOff() {
-      release(); controlled = false; el("remoteControl").checked = false;
-      send("control", {enabled: false});
+      release();
+      if (controlled || wantsControl) send("control", {enabled: false});
+      controlled = wantsControl = false; el("remoteControl").checked = false;
     }
     function teardown() {
       ++generation;
@@ -146,7 +152,7 @@
     }
     async function connect() {
       teardown();
-      if (!visible || document.hidden) return;
+      if (!visible || document.hidden || !remoteWorkspaceAvailable()) return;
       wanted = true; status(7);
       const current = generation;
       try {
@@ -215,7 +221,7 @@
                 const pixels = decoder.end(message);
                 ctx.putImageData(new ImageData(pixels, decoder.width, decoder.height), 0, 0);
                 hasFrame = true; el("remoteScreenshot").disabled = false;
-                el("remoteControl").disabled = typeof userIsAdmin === "function" && !userIsAdmin();
+                el("remoteControl").disabled = !canControl();
                 el("remoteFrameTime").textContent = new Date().toLocaleTimeString();
                 status(controlled ? 9 : 8);
                 if (!send("ack", {seq: decoder.sequence})) throw new Error("Send failed");
@@ -223,7 +229,8 @@
                 scheduleFrame(); break;
               }
               case "control":
-                controlled = message.enabled === true;
+                controlled = wantsControl && canControl() && message.enabled === true;
+                wantsControl = controlled;
                 el("remoteControl").checked = controlled;
                 if (!controlled) release();
                 status(controlled ? 9 : hasFrame ? 8 : 12); break;
@@ -251,47 +258,79 @@
         if (canvas.hasPointerCapture(previous)) canvas.releasePointerCapture(previous);
       }
     }
-    canvas.addEventListener("pointerdown", e => pointerEvent(e, 0));
-    canvas.addEventListener("pointermove", e => pointerEvent(e, 1));
-    canvas.addEventListener("pointerup", e => pointerEvent(e, 2));
-    canvas.addEventListener("pointercancel", release);
-    canvas.addEventListener("lostpointercapture", release);
-    canvas.addEventListener("contextmenu", e => e.preventDefault());
-    window.addEventListener("blur", controlOff);
-    window.addEventListener("pagehide", teardown);
-    el("remoteConnect").onclick = () => { retries = 0; return connect(); };
-    el("remoteDisconnect").onclick = () => { wanted = false; teardown(); status(6); };
-    el("remoteControl").onchange = e => {
-      release();
-      if (!send("control", {enabled: e.target.checked})) controlOff();
-    };
-    el("remoteActual").onchange = e => canvas.classList.toggle("actual-size", e.target.checked);
-    el("remoteScreenshot").onclick = () => {
+    function syncControl() {
+      const allowed = canControl(), control = el("remoteControl");
+      control.parentElement.classList.toggle("hidden", !allowed);
+      control.disabled = !allowed || !hasFrame;
+      if (!allowed) {
+        touchLifetime?.abort(); touchLifetime = null;
+        // Closing the old socket releases its server-side pointer and any outstanding grant.
+        if (controlled || wantsControl) connect();
+      } else if (!touchLifetime) {
+        touchLifetime = new AbortController();
+        listen(canvas, "pointerdown", e => pointerEvent(e, 0), touchLifetime);
+        listen(canvas, "pointermove", e => pointerEvent(e, 1), touchLifetime);
+        listen(canvas, "pointerup", e => pointerEvent(e, 2), touchLifetime);
+        listen(canvas, "pointercancel", release, touchLifetime);
+        listen(canvas, "lostpointercapture", release, touchLifetime);
+        listen(canvas, "contextmenu", e => e.preventDefault(), touchLifetime);
+        listen(window, "blur", controlOff, touchLifetime);
+        listen(control, "change", () => {
+          if (!canControl() || !hasFrame) return;
+          release();
+          wantsControl = control.checked;
+          if (!send("control", {enabled: wantsControl})) controlOff();
+        }, touchLifetime);
+      }
+    }
+    listen(window, "pagehide", teardown);
+    listen(el("remoteConnect"), "click", () => { retries = 0; return connect(); });
+    listen(el("remoteDisconnect"), "click", () => { wanted = false; teardown(); status(6); });
+    listen(el("remoteActual"), "change", e => canvas.classList.toggle("actual-size", e.target.checked));
+    listen(el("remoteScreenshot"), "click", () => {
       if (!hasFrame) return;
+      const current = generation;
       canvas.toBlob(blob => {
-        if (!blob) return;
+        if (!blob || current !== generation) return;
         const url = URL.createObjectURL(blob), link = document.createElement("a");
         link.href = url; link.download = `lcd-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
         link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       }, "image/png");
-    };
-    document.addEventListener("visibilitychange", () => {
+    });
+    listen(document, "visibilitychange", () => {
       if (document.hidden) { teardown(); status(6); }
       else if (visible && wanted) connect();
     });
-    new MutationObserver(localize).observe(document.documentElement, {attributes: true, attributeFilter: ["lang"]});
-    localize();
-    return {setVisible(value) {
+    const localeObserver = new MutationObserver(localize);
+    localeObserver.observe(document.documentElement, {attributes: true, attributeFilter: ["lang"]});
+    localize(); syncControl();
+    function setVisible(value) {
       if (visible === value) return;
       visible = value;
       el("remotePane").classList.toggle("hidden", !value);
       el("remoteTabBtn").classList.toggle("active", value);
       if (value) { wanted = true; retries = 0; connect(); }
       else { wanted = false; teardown(); status(6); }
+    }
+    return {setVisible, syncControl, dispose() {
+      setVisible(false);
+      lifetime.abort(); touchLifetime?.abort(); localeObserver.disconnect();
+      canvas.width = canvas.width; // Discard pixels from the previous device or account.
+      el("remoteFrameTime").textContent = "";
     }};
   }
   if (typeof module !== "undefined" && module.exports) module.exports = {RemoteFrameDecoder, mapPointer, labels};
   else {
-    root.RemoteDisplay = createController();
+    let controller;
+    function capabilitiesChanged() {
+      if (!remoteWorkspaceAvailable()) {
+        controller?.dispose(); controller = null;
+      } else controller?.syncControl();
+    }
+    root.RemoteDisplay = {setVisible(value) {
+      if (!remoteWorkspaceAvailable()) return capabilitiesChanged();
+      if (value && !controller) controller = createController();
+      controller?.setVisible(value);
+    }, capabilitiesChanged};
   }
 })(typeof window !== "undefined" ? window : globalThis);

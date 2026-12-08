@@ -11,13 +11,15 @@ export function setup(saved = {}, overrides = {}) {
     dialog_voice_opened:!!saved.wake_enabled,silence_remaining_ms:30000,dialog_end_reason:'',...saved};
   const nodes = new Map(), events = {}, requests = [], intervals = new Map();
   function node(id) {
-    if (!nodes.has(id)) nodes.set(id, {listeners:{}, attrs:{}, style:{}, children:[], appendChild(child){this.children.push(child);}, getAttribute(k){return this.attrs[k];}, setAttribute(k,v){this.attrs[k]=v;}, removeAttribute(k){delete this.attrs[k];}, classList:{contains:()=>false}, addEventListener(type, cb){this.listeners[type]=cb;}});
+    if (!nodes.has(id)) nodes.set(id, {listeners:{}, attrs:{}, style:{}, children:[], appendChild(child){this.children.push(child);}, replaceChildren(){this.children=[];}, getAttribute(k){return this.attrs[k];}, setAttribute(k,v){this.attrs[k]=v;}, removeAttribute(k){delete this.attrs[k];}, classList:{contains:()=>false}, addEventListener(type, cb, options){this.listeners[type]=cb;options?.signal.addEventListener('abort',()=>{delete this.listeners[type];});}});
     return nodes.get(id);
   }
   const document = {getElementById:node, createElement:()=>({style:{}}), hidden:false, addEventListener:(type, cb)=>events[type]=cb};
   const context = {document, window:{addEventListener:(type, cb)=>events[type]=cb},
     AbortController, setTimeout, clearTimeout, userAccess:{authenticated:true}, userIsAdmin:()=>true,
-    setInterval:(cb,ms)=>intervals.set(ms,cb), t:key=>key, apiGet:async()=>({...model}),
+    setInterval:(cb,ms)=>{intervals.set(ms,cb);return ms;}, clearInterval:ms=>intervals.delete(ms),
+    deviceCapability:()=>true, deviceCapabilityGeneration:()=>1, deviceCapabilitiesLegacy:()=>false,
+    t:key=>key, apiGet:async()=>({...model}),
     fetch:async(url, options)=>{
       assert.equal(url, '/api/xiaozhi');
       const body = JSON.parse(options.body); requests.push(body);
@@ -42,10 +44,14 @@ export function setup(saved = {}, overrides = {}) {
       return {ok:true};
     }};
   Object.assign(context, overrides);
+  node('xiaozhiFont').hidden=true;
+  node('xiaozhiFontUpload').disabled=true;
   vm.runInNewContext(source, context);
+  context.window.xiaozhiCapabilitiesChanged();
   async function fire(id, type, extra={}) {
-    const target=node(id); await target.listeners[type]({target,type,preventDefault(){},...extra});
+    const target=node(id); await target.listeners[type]?.({target,type,preventDefault(){},...extra});
     await Promise.resolve();
   }
-  return {model,node,events,requests,poll:async()=>{await intervals.get(1000)();await intervals.get(200)();},tick:ms=>intervals.get(ms)(),fire,document};
+  return {model,node,events,requests,intervals,changed:context.window.xiaozhiCapabilitiesChanged,
+    poll:async()=>{await intervals.get(1000)?.();await intervals.get(200)?.();},tick:ms=>intervals.get(ms)?.(),fire,document};
 }

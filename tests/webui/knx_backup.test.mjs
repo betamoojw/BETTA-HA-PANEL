@@ -27,12 +27,13 @@ const oversizedBackup = {format:"betta-panel-backup",layout:{pages:[]},settings:
   languages:{custom:{en:{label:"new"}}},themes:{custom:[{id:"room"}],active_id:"room"},cameras:stored["/api/camera/config"],
   knx:{configuration:registryWithCount(513),enabled:false}};
 
-function setup(backup, {failure, storedRegistry=registry, language="en"}={}) {
+function setup(backup, {failure, storedRegistry=registry, language="en", features={rotation:true,local_camera:true,ambient_camera:true}}={}) {
   const writes=[], message={};
   const restoreButton={addEventListener(type,handler){if(type==="click") this.click=handler;}};
   const nodes={settingsBackupMsg:message,settingsBackupRestore:restoreButton,settingsBackupFile:{files:[{text:async()=>JSON.stringify(backup)}]}};
   let captured, confirmations=0;
   const {run,fn}=loadEditor();
+  run(`acceptDeviceVersion({capabilities:{schema_version:1, features:${JSON.stringify(features)}}})`);
   run(`editor.i18nMap=WEB_I18N_BUILTIN[${JSON.stringify(language)}]`);
   Object.assign(run("globalThis"), {
     document:{getElementById:id=>nodes[id],createElement:()=>({click(){}})},window:{confirm:()=>{confirmations++;return true;}},
@@ -71,6 +72,22 @@ test("full backup includes camera preferences and redacted sources; restore keep
   const restore=setup(backup);await restore.clickRestore();
   assert.deepEqual(restore.writes.find(w=>w.path==='/api/camera/config').body,backup.cameras);
   assert.equal(backup.settings.ui.language,'en');assert.equal(backup.settings.hardware.rotation,180);
+});
+
+test("cross-board restore keeps portable hardware and external cameras and reports skipped fields and tiles",async()=>{
+  const external = {id:"door",type:"camera_tile",camera_source:"door",rect:{x:0,y:0,w:100,h:100}};
+  const backup = {format:"betta-panel-backup",settings:{hardware:{active_brightness:63, future_option:7,
+      auto_brightness:true, presence_wake:true, rotation:0, auto_rotation:false, sound_volume:31}},
+    layout:{pages:[{id:"home",widgets:[external,{...external,id:"inside",camera_source:"local"}]}]},
+    cameras:{local:{enabled:true,motion:{enabled:true}},sources:stored["/api/camera/config"].sources}};
+  const restore=setup(backup,{features:{rotation:true,local_camera:false,ambient_camera:false}});
+  await restore.clickRestore();
+  assert.deepEqual(restore.writes.map(w=>w.path),["/api/camera/config","/api/layout","/api/settings"]);
+  assert.deepEqual(restore.writes[0].body,{sources:backup.cameras.sources});
+  assert.deepEqual(restore.writes[1].body.pages[0].widgets.map(w=>[w.id,w.camera_source]),[["door","door"]]);
+  assert.deepEqual(restore.writes[2].body.hardware,{active_brightness:63, future_option:7, rotation:0});
+  for (const key of ["hardware.presence_wake","hardware.sound_volume","cameras.local.enabled","layout.home.inside"])
+    assert.ok(restore.message.textContent.includes(key), key);
 });
 
 test("a full registry survives panel backup and restore in the same order",async()=>{

@@ -9,6 +9,10 @@
 #settingsKnxSection pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Explicit hiding must beat the form's author-level display:grid rule. */
+.settings-nav-btn[hidden],
+.settings-nav-group[hidden],
+[data-requires-capability][hidden],
+#deviceCapabilityRetry[hidden],
 .form[hidden] {
   display: none;
 }

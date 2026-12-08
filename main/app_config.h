@@ -104,6 +104,18 @@
 #define APP_DISPLAY_DIM_TIMEOUT_MS            (5 * 60 * 1000) /**< Default inactivity delay in milliseconds. */
 #define APP_DISPLAY_NIGHT_BRIGHTNESS_PERCENT  1               /**< Default backlight level during the night schedule. */
 
+/* Factory defaults used by both the settings store and the editor's display reset. */
+#if defined(CONFIG_APP_PANEL_VARIANT_10INCH_JC)
+#  define APP_AMBIENT_DEFAULT_ON 1
+#else
+#  define APP_AMBIENT_DEFAULT_ON 0
+#endif
+#if defined(CONFIG_APP_PANEL_VARIANT_TAB5_1280)
+#  define APP_AUTO_ROTATION_DEFAULT_ON 1
+#else
+#  define APP_AUTO_ROTATION_DEFAULT_ON 0
+#endif
+
 #define APP_EVENT_QUEUE_LENGTH  96 /**< Number of preallocated application event slots. */
 #define APP_EVENT_QUEUE_WAIT_MS 50 /**< Reference event wait budget in milliseconds; the queue API takes ticks. */
 

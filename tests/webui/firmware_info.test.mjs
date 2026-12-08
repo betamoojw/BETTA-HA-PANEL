@@ -17,7 +17,7 @@ test("Live Display stays reachable while the panel is busy and respects older ca
     [{remote_display_supported: false, remote_display: true}, false],
     [{remote_display: true}, true], [{remote_display: false}, false], [{}, false],
   ]) {
-    await run(`apiGet = async () => (${JSON.stringify(version)}); loadAppVersion();`);
+    await run(`apiGet = async () => ({version:"legacy", ...${JSON.stringify(version)}}); loadAppVersion();`);
     assert.equal(run("tabState.hidden"), !visible);
     assert.equal(run("tabState['has-remote']"), visible);
   }

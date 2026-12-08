@@ -1307,6 +1307,8 @@ Object.assign(WEB_I18N_BUILTIN, {
     "settings.backup.invalid": "Das ist keine BETTA-Sicherungsdatei.",
     "settings.backup.confirm": "Diese Sicherung einspielen? Layout, Einstellungen, Themen und Übersetzungen dieses Panels werden ersetzt und das Panel startet neu. Passwörter und Token müssen neu eingegeben werden.",
     "settings.backup.restoring": "Wird eingespielt...",
+    "settings.capabilities.retry": "Hardwareerkennung wiederholen",
+    "settings.backup.skipped": "Auf diesem Panel nicht verfügbare Einstellungen übersprungen: {fields}.",
     "settings.backup.restored": "Eingespielt. Das Panel startet neu; gib danach das WLAN-Passwort und das Home-Assistant-Token ein, falls sie fehlen.",
     "settings.backup.failed": "Sicherung fehlgeschlagen: ",
     "settings.status.heading": "Gerätestatus",

@@ -390,11 +390,15 @@ function bindCrashBanner() {
 
 async function loadAppVersion() {
   const revision = haAccess.revision;
+  const request = ++versionRequest;
+  versionController?.abort();
+  const controller = new AbortController();
+  versionController = controller;
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const payload = await apiGet("/api/version");
-    const supportsRemote = (payload?.remote_display_supported ?? payload?.remote_display) === true;
-    document.getElementById("remoteTabBtn")?.classList.toggle("hidden", !supportsRemote);
-    document.querySelector(".mode-tabs")?.classList.toggle("has-remote", supportsRemote);
+    const payload = await apiGet("/api/version", controller.signal);
+    if (request !== versionRequest || !userAccess.authenticated) return;
+    acceptDeviceVersion(payload);
     editor.appVersion = typeof payload?.version === "string" ? payload.version : "";
     editor.appProject = typeof payload?.project === "string" ? payload.project : "";
     editor.appScreenW = Number(payload?.screen_w) || 0;
@@ -424,6 +428,8 @@ async function loadAppVersion() {
     renderBoardLabel();
     applyCanvasGeometry(payload);
   } catch (_) {
+    if (request !== versionRequest || !userAccess.authenticated) return;
+    acceptDeviceVersion(null);
     editor.appVersion = "";
     editor.appProject = "";
     editor.appScreenW = 0;
@@ -439,6 +445,9 @@ async function loadAppVersion() {
     editor.appFreePsram = 0;
     editor.appPsramTotal = 0;
     renderBoardLabel();
+  } finally {
+    clearTimeout(timeout);
+    if (versionController === controller) versionController = null;
   }
   renderAppVersion();
   renderFirmwareInfo();

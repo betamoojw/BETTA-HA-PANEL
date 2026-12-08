@@ -851,19 +851,9 @@ void runtime_settings_set_defaults(runtime_settings_t *out)
     out->sound_volume = 60; /* the compact speakers are quiet */
     out->sound_night_mute = true;
     out->hardware_night_enabled = true;
-#if defined(CONFIG_APP_PANEL_VARIANT_10INCH_JC)
-    /* Keep the JC defaults; Tab5 camera sensing starts off until device calibration. */
-    out->hardware_auto_brightness = true;
-    out->hardware_presence_wake = true;
-#else
-    out->hardware_auto_brightness = false;
-    out->hardware_presence_wake = false;
-#endif
-#if defined(CONFIG_APP_PANEL_VARIANT_TAB5_1280)
-    out->hardware_auto_rotation = true;
-#else
-    out->hardware_auto_rotation = false;
-#endif
+    out->hardware_auto_brightness = APP_AMBIENT_DEFAULT_ON;
+    out->hardware_presence_wake = APP_AMBIENT_DEFAULT_ON;
+    out->hardware_auto_rotation = APP_AUTO_ROTATION_DEFAULT_ON;
     out->hardware_presence_sensitivity = 5;
     out->hardware_night_presence_wake = false;
     out->hardware_night_brightness_percent = APP_DISPLAY_NIGHT_BRIGHTNESS_PERCENT;

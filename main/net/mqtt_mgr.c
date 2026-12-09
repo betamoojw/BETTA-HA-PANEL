@@ -15,13 +15,10 @@
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
-#include "esp_mac.h"
-#include "esp_wifi.h"
 #include "mqtt_client.h"
 
 #include "app_config.h"
 #include "app_events.h"
-#include "net/wifi_mgr.h"
 #include "net/net_mgr.h"
 #include "settings/device_identity.h"
 #include "util/log_tags.h"
@@ -36,7 +33,7 @@ static char s_online_config_topic[96] = {0};
 static char s_command_topic[96] = {0};
 static char s_ip_config_topic[96] = {0};
 static char s_ip_state_topic[96] = {0};
-/* Station MAC as "aa:bb:cc:dd:ee:ff" for the HA device "connections" list;
+/* Identity MAC as "aa:bb:cc:dd:ee:ff" for the HA device "connections" list;
  * empty if the MAC could not be read. Filled by mqtt_mgr_get_device_id(). */
 static char s_mac_str[18] = {0};
 static char s_device_name[APP_MQTT_DEVICE_NAME_MAX_LEN] = {0};
@@ -63,23 +60,8 @@ static bool s_cmd_drop = false; /* true if the in-flight message is being ignore
 
 static void mqtt_mgr_get_device_id(char *out, size_t out_len)
 {
-    /* On ESP32-P4 + esp_hosted, WiFi runs entirely on the remote C6
-     * coprocessor: this chip's local eFuse MAC table has no WiFi STA/SoftAP
-     * entry at all, so esp_read_mac(..., ESP_MAC_WIFI_*) fails here with
-     * "mac type is incorrect (not found)" regardless of which WiFi mac_type
-     * is requested. esp_wifi_get_mac() goes through esp_wifi_remote's RPC
-     * to the coprocessor's real radio MAC instead, and works identically on
-     * variants with native WiFi. mqtt_mgr_start() always runs after Wi-Fi
-     * has already connected (see app_main.c ordering), so the STA MAC is
-     * guaranteed available here; esp_read_mac() is kept as a fallback only
-     * for robustness against a future call-order change. */
     uint8_t mac[6] = {0};
-    esp_err_t err = esp_wifi_get_mac(WIFI_IF_STA, mac);
-    if (err != ESP_OK)
-    {
-        err = esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    }
-    if (err == ESP_OK)
+    if (device_identity_mac(mac))
     {
         snprintf(out, out_len, "panel-%02X%02X", mac[4], mac[5]);
         snprintf(s_mac_str, sizeof(s_mac_str), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);

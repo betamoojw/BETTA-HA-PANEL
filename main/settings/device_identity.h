@@ -13,6 +13,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define DEVICE_ROOM_MAX_LEN 32 /**< Room name storage capacity in bytes, including the NUL. */
 
@@ -25,5 +26,10 @@ bool device_identity_room_id(char *out, size_t out_len);
 /** @brief Write the room-based display name, or the generic panel name if no room is set. */
 void device_identity_display_name(char *out, size_t out_len);
 
-/** @brief Write the effective ID, preferring the room slug and otherwise using the station MAC. */
+/** @brief Read a unicast MAC for the panel identity, preferring an existing station identity.
+ * @return True if mac holds a usable address. Wired-only ETH-2RO uses its Ethernet interface.
+ */
+bool device_identity_mac(uint8_t mac[6]);
+
+/** @brief Write the room-based or MAC-based ID, falling back to panel-0000 if both are unavailable. */
 void device_identity_effective_id(char *out, size_t out_len);

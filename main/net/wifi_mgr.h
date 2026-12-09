@@ -101,6 +101,8 @@ const char *wifi_mgr_get_setup_ap_ssid(void);
 const char *wifi_mgr_get_setup_ap_password(void);
 /** @brief Format the station IPv4 address into a caller buffer; allow 16 bytes including the NUL. */
 esp_err_t wifi_mgr_get_sta_ip(char *out, size_t out_len);
+/** @brief Read the station MAC from an initialized radio, without starting it or waiting for a busy Wi-Fi lock. */
+esp_err_t wifi_mgr_get_sta_mac(uint8_t mac[6]);
 /** @return True for a station gateway; writes network byte order only on success. */
 bool wifi_mgr_get_sta_gateway(uint32_t *out_addr);
 /** @brief Run any deferred C6 update after the host OTA image is marked valid.

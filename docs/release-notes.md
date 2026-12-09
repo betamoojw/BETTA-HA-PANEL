@@ -49,6 +49,7 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   Both images show Ethernet initialization at startup and identify a Wi-Fi fallback when attempted.
   The [network icon and card](top-bar.md#connection-details) follow Ethernet and Wi-Fi changes
   and show the interface addresses, MAC and physical link details.
+  With an empty room name on a wired-only panel, Settings and MQTT now derive the device ID from the Ethernet MAC.
 
 - Both ETH-2RO images include the optional [AI Assistant](xiaozhi-ai.md) with
   manual Talk, three built-in wake phrases and a separate model for custom Chinese phrases.

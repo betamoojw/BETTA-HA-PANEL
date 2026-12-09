@@ -50,9 +50,12 @@ curl -X POST http://<panel-ip>/api/notifications \
 
 ## MQTT topics and discovery
 
-`<prefix>` is the configured topic prefix (default `betta_ha_panel`) and `<device_id>` is derived from the room set
-in Settings > Device (`Arbeitszimmer` becomes `betta_ha_panel_arbeitszimmer`), or from the Wi-Fi station MAC as
-`panel-XXYY` while no room is set. The Home Assistant device name defaults to `BETTA <room>`; the MQTT "device name"
+`<prefix>` is the configured topic prefix (default `betta_ha_panel`). The room in Settings > Device supplies
+`<device_id>` (`Arbeitszimmer` becomes `betta_ha_panel_arbeitszimmer`). Without a room, the ID is
+`panel-XXYY`, formed from the last two MAC bytes. A known Wi-Fi station MAC takes precedence across route
+changes. A wired-only ETH-2RO uses its Ethernet MAC. If neither address is available, the ID is `panel-0000`.
+For an existing automation that names the old `panel-0000` topic, use the ID now shown in Settings > Device.
+The Home Assistant device name defaults to `BETTA <room>`. The MQTT "device name"
 setting overrides it. Changing the room creates a new device in Home Assistant. The MQTT password is stored in NVS
 only and never echoed back; TLS uses the ESP-IDF certificate bundle.
 
@@ -63,10 +66,10 @@ only and never echoed back; TLS uses the ESP-IDF certificate bundle.
 | `homeassistant/notify/<device_id>/config` | panel → broker | Retained discovery config for a `notify` entity. |
 | `homeassistant/binary_sensor/<device_id>/config` | panel → broker | Retained discovery config for an "Online" connectivity sensor. |
 | `homeassistant/sensor/<device_id>/ip/config` | panel → broker | Retained discovery config for an "IP address" diagnostic sensor. |
-| `<prefix>/<device_id>/ip` | panel → broker | Current station IPv4 address, retained; republished on every connect. |
+| `<prefix>/<device_id>/ip` | panel → broker | IPv4 address of the active Ethernet or Wi-Fi interface. Retained and republished on every connect. |
 
 After the first connection Home Assistant shows a device with the configured name, model = board description,
-software version = firmware version, the Wi-Fi MAC address, a **Visit device** link to the web editor
+software version = firmware version, the identity MAC address when available, a **Visit device** link to the web editor
 (`configuration_url`), a **Notify** entity, an **Online** sensor and an **IP address** diagnostic sensor. The MQTT
 client only starts when MQTT is enabled and a broker host is set; connection changes restart the panel. Home
 Assistant's MQTT `notify` platform forwards only the message text (it renders `command_template` with the variable

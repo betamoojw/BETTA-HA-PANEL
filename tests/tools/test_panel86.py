@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
-"""Exercise ETH-2RO audio, LCD identification, provisioning and pre-write OTA paths on the host."""
+"""Exercise ETH-2RO audio, LCD identification, network identity, provisioning and pre-write OTA paths on the host."""
 import os
 from pathlib import Path
 import re
@@ -57,6 +57,20 @@ class Panel86Tests(unittest.TestCase):
             ("app_main.c", ["app_finish_panel86_provisioning"]),
         ]
         self.run_c("test_panel86_provisioning.c", units)
+
+    def test_device_identity_mac(self):
+        units = [("net/net_mgr.c", ["net_mgr_active_netif"]),
+                 ("net/wifi_mgr.c", ["wifi_mgr_get_sta_mac"]),
+                 ("net/mqtt_mgr.c", ["mqtt_mgr_get_device_id"])]
+        for board, flags in {
+            "eth2ro": ("-DCONFIG_ESP_HOSTED=1", "-DCONFIG_APP_ETHERNET_IP101=1"),
+            "hosted-wifi": ("-DCONFIG_ESP_HOSTED=1",),
+            "native-wifi": ("-DSOC_WIFI_SUPPORTED=1",),
+        }.items():
+            with self.subTest(board=board):
+                self.run_c("test_device_identity_mac.c", units, flags=flags,
+                           stub_headers=("esp_mac.h", "esp_netif.h", "soc/soc_caps.h", "net/wifi_mgr.h"))
+                print(f"Device MAC identity passed ({board})", flush=True)
 
     def test_boot_network_status(self):
         units = [

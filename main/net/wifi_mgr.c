@@ -2015,6 +2015,26 @@ esp_err_t wifi_mgr_get_sta_ip(char *out, size_t out_len)
 #endif
 }
 
+esp_err_t wifi_mgr_get_sta_mac(uint8_t mac[6])
+{
+#if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
+    if (!s_wifi_driver_initialized)
+    {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    if (!wifi_mgr_api_lock(0))
+    {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = esp_wifi_get_mac(WIFI_IF_STA, mac);
+    wifi_mgr_api_unlock();
+    return err;
+#else
+    (void) mac;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 bool wifi_mgr_get_sta_gateway(uint32_t *out_addr)
 {
     esp_netif_ip_info_t ip_info = {0};

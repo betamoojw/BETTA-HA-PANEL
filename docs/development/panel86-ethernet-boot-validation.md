@@ -117,3 +117,48 @@ The LVGL first-frame test passed for both interface labels with one display-lock
 acquisition. The 720 × 720 SDL fixture rendered the Ethernet line without
 clipping in all seven languages. Wi-Fi fallback on hardware and the v3.x board
 are outside the scope of this wired v1.3 trial.
+
+## COM27 flip clock and Ethernet popup on 68644c0f
+
+On 2026-12-09 the same wired P4 v1.3 panel ran `panel86-v1` from clean
+`dev_new` commit `68644c0f`. The Windows ESP-IDF v6.1.1 build produced a
+6,556,080-byte application, leaving 259,664 bytes in each 6,815,744-byte OTA slot.
+
+**Readback and boot.** The 32 MiB pre-write backup matched the device digest.
+Only the application sectors in `ota_0` at `0x20000` were written. Before reset,
+all 6,815,744 bytes read back matched the new BIN, erased sector padding and
+retained slot tail. The whole-Flash digest matched the reconstruction, and the
+device digests for all six other partitions matched the backup.
+
+| Verified artifact | SHA-256 |
+| --- | --- |
+| Application BIN | `9e7de48dfa898dc41a40a08686fa4bedda60e1d26e6f085757e28ab62119c5b0` |
+| Full `ota_0` readback | `783f47817e733927cef006283f0153f8aa84d682d66baa6ad2639f20cff01b47` |
+
+The 130.156 s UART capture contained one application load at `0x20000` and the
+matching ELF prefix `e1c61f139`. Both post-boot API checks reported v0.9.2,
+source `68644c0f`, build time `19:31:56`, running `ota_0`, image state `valid`
+and updater state `idle`. The boot counter advanced from 25 to 26 and stayed
+at 26 through the final check. No rollback was observed.
+
+**Ethernet and display log.** After three LCD identification rounds the driver
+selected JD9365DA. IP101 link-up occurred at 12.908 s and DHCP assigned
+`192.168.71.143` at 13.921 s. The only error-level entry was the `system_api`
+message `0 mac type is incorrect (not found)` at 24.081 s. The preceding
+`7643e16f` image logged the same message at 70.869 s. The editor remained
+reachable over Ethernet after the error. Its cause is unconfirmed.
+
+**Physical LCD and touch.** The operator saw the flip clock advance with the
+Ethernet icon visible in the top bar. Tapping the icon opened **Ethernet** with
+IP `192.168.71.143`, matching the lease. Tapping **×** closed the popup and
+returned to the clock with the wired icon still visible. The physical check
+started at the clock. Only UART recorded the splash handoff on this build.
+
+**Data retention.** The pre-write, post-boot and final exports matched byte for
+byte for the layout, KNX registry, camera configuration, theme, login and user
+state, assistant pairing, and installed Chinese font status. Only the live
+`time.local_time` changed in the settings export. Only the per-boot `instance`
+changed in KNX status. Board I/O continued to report both relay outputs off
+and RS485 at 115200 baud. The saved layout had zero pages and widgets, the
+registry had zero objects, and the backup contained no local graph-history
+files for a sample-by-sample comparison.

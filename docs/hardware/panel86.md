@@ -35,6 +35,9 @@ Ethernet takes priority once it has an IPv4 address. Until then, a connected Wi-
 keeps its icon and address. With neither route, the card shows the setup AP when active
 or the IP101 cable and lease status. Link loss clears the old route's address from the card.
 
+The [COM27 flip clock and Ethernet popup check](../development/panel86-ethernet-boot-validation.md#com27-flip-clock-and-ethernet-popup-on-68644c0f)
+records the address shown on the v1.3 panel and the touch interaction that returns to the clock.
+
 ## AI Assistant and chimes
 
 Both ETH-2RO images include the optional [AI Assistant](../xiaozhi-ai.md).

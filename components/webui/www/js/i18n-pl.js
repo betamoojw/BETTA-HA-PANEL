@@ -1290,6 +1290,8 @@ WEB_I18N_BUILTIN["pl"] = {
   "settings.backup.invalid": "To nie jest plik kopii BETTA.",
   "settings.backup.confirm": "Przywrócić kopię? Układ, ustawienia, motywy i tłumaczenia zostaną zastąpione, a panel uruchomi się ponownie. Hasła i token trzeba wpisać ponownie.",
   "settings.backup.restoring": "Przywracanie...",
+  "settings.capabilities.retry": "Ponów wykrywanie sprzętu",
+  "settings.backup.skipped": "Pominięto ustawienia niedostępne na tym panelu: {fields}.",
   "settings.backup.restored": "Przywrócono. Panel restartuje się; wpisz hasło Wi-Fi i token Home Assistant, jeśli ich brakuje.",
   "settings.backup.failed": "Błąd kopii: ",
   "settings.status.heading": "Stan urządzenia",

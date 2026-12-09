@@ -34,6 +34,8 @@ ZONE_RULES = json.loads((DB / 'zones.json').read_text(encoding='utf8'))
 DATE_PATTERNS = load_date_patterns()
 SIMULATOR_STYLES = ('flat', 'glow', 'glass', 'matte')
 SUPPORT = Path(__file__).resolve().parent / 'editor_local'
+# These builds share the panel4 LVGL geometry, but expose different Web settings.
+PANEL86_PROFILES = ('panel86-v1', 'panel86-v3')
 CSP = "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'"
 
 
@@ -59,7 +61,9 @@ def demo_fixture(variant):
     if variant == 'panels3':
         fixture = json.loads((ROOT / 'tests/simulator/panels3.json').read_text(encoding='utf-8'))
         for kind in ('wallbox_evcc', 'bambu_printer', 'weather_3day'):
-            widget = copy.deepcopy(templates[kind])
+            widget = copy.deepcopy(templates['weather_tile' if kind == 'weather_3day' else kind])
+            if kind == 'weather_3day':
+                widget.update(weather_view='days', forecast_days=3)
             widget['rect'] = {'x': 12, 'y': 12, 'w': 456, 'h': 336}
             fixture['pages'].append({'id': kind, 'title': widget['title'], 'widgets': [widget]})
         fixture['pages'].append(copy.deepcopy(next(p for p in gallery['pages'] if p.get('type') == 'energy_dashboard')))
@@ -91,13 +95,14 @@ def demo_fixture(variant):
 
 
 def demo_responses(variant, fixture_path=None, all_widgets=False):
-    fixture, templates = demo_fixture(variant)
+    geometry_variant = 'panel4' if variant in PANEL86_PROFILES else variant
+    fixture, templates = demo_fixture(geometry_variant)
     templates['empty_tile'] = {'type': 'empty_tile', 'entity_id': '', 'rect': {'x': 0, 'y': 0, 'w': 200, 'h': 120}}
     if all_widgets:
         from editor_local_demo import all_widgets_fixture
         if fixture_path is not None:
             raise ValueError('Choose either --demo all or --fixture')
-        fixture = all_widgets_fixture(variant)
+        fixture = all_widgets_fixture(geometry_variant)
     if fixture_path is not None:
         supplied = json.loads(Path(fixture_path).read_text(encoding='utf-8'))
         if not isinstance(supplied, dict) or not isinstance(supplied.get('pages'), list):
@@ -109,7 +114,7 @@ def demo_responses(variant, fixture_path=None, all_widgets=False):
     for state in fixture['states']:
         # Synthetic picture URLs are unnecessary here; no external resource is fetched.
         if 'entity_picture' in state.get('attributes', {}): state['attributes']['entity_picture'] = ''
-    responses = demo_api(fixture)
+    responses = demo_api(fixture, variant)
     # What the LVGL preview adds around the edited layout: the demo's states and its other simulator inputs.
     responses['__simulator__'] = {key: copy.deepcopy(value) for key, value in fixture.items() if key not in ('pages', 'alerts')}
     # Explicit synthetic integration metadata also makes unbound quote samples searchable.
@@ -126,7 +131,7 @@ def demo_responses(variant, fixture_path=None, all_widgets=False):
             {'id': 'demo_bambu_a1', 'name': 'Demo Bambu A1', 'entities': bindings('bambu_printer')}]}
         responses['/api/ha/evcc'] = {'status': 'ready', 'loadpoints': [
             {'id': 'demo_wallbox', 'name': 'Garage', 'instance': 'Demo evcc', 'entities': bindings('wallbox_evcc')}]}
-    width, height, canvas_height = GEOMETRY[variant]
+    width, height, canvas_height = GEOMETRY[geometry_variant]
     version = responses['/api/version']
     version.update(board=variant, screen_w=width, screen_h=height, canvas_w=width, canvas_h=canvas_height,
                    max_pages=5 if variant == 'panels3' else (8 if width < 1000 else 12),
@@ -136,7 +141,7 @@ def demo_responses(variant, fixture_path=None, all_widgets=False):
                    max_widgets_total=min(224, version['max_pages'] * 32))
     sizes = (16, 20, 24, 28, 32, 36, 42, 48, 56, 64)
     offset = -1 if variant == 'panels3' else (1 if variant == 'tab5' else 0)
-    version['text'].update(board=variant, floor=20 if variant in ('panel4', 'tab5') else 16,
+    version['text'].update(board=geometry_variant, floor=20 if geometry_variant in ('panel4', 'tab5') else 16,
                            sizes=[[sizes[index + offset + step] for index in (1, 2, 3, 5, 6)] for step in range(3)])
     responses['/api/settings']['ui'].update(language='de', text_step=0, page_animations=True)
     responses['/api/settings']['device'] = {'id': 'local-editor', 'room': 'Lokaler Editor'}
@@ -146,8 +151,17 @@ def demo_responses(variant, fixture_path=None, all_widgets=False):
         'media_parameters': {'multicast_address': '224.0.23.12', 'udp_port': 3671,
                              'transport_mode': 'routing', 'interface_identifier': 'Local simulation', 'nat': False},
         'comObjects': []}
+    features = version['capabilities']['features']
+    # The local server has no display transport. Preserve the distinction from compiled support.
+    version['remote_display_supported'] = False
+    if features['local_relay'] or features['rs485']:
+        limits = version['capabilities']['limits']
+        responses['/api/board/io'] = dict(relays=[False] * limits['relay_count'], baud=115200, local_only=True)
     responses['/api/camera/config'] = dict(camera_defaults(), defaults=camera_defaults(),
-                                          supported=variant == 'panel10', motion_supported=True, local_only=True)
+                                          supported=features['local_camera'], motion_supported=features['ambient_camera'], local_only=True)
+    responses['/api/settings']['hardware'] = dict(version['capabilities']['defaults'], sound_supported=features['sound'],
+                                                   rotation_supported=features['rotation'], auto_rotation_supported=features['auto_rotation'])
+    responses['/api/xiaozhi'] = dict(supported=features['voice_assistant'], enabled=False, state='disabled', local_only=True)
     responses['/api/camera/status'] = dict(valid=False, ready=False, trigger_count=0, zones=[], local_only=True)
     return responses, templates
 
@@ -180,6 +194,12 @@ def local_knx_object(obj):
     return dict(obj, valid=False, live_feedback=False, widget_types=types, widget_roles=roles)
 
 
+def built_in_camera_ids(layout):
+    return {widget.get('id') for page in layout.get('pages', []) for widget in page.get('widgets', [])
+            if isinstance(widget, dict) and widget.get('type') == 'camera_tile' and widget.get('camera_source') == 'local'
+            and isinstance(widget.get('id'), str)}
+
+
 class Store:
     def __init__(self, responses, path, reset=False):
         self.responses, self.seed = responses, copy.deepcopy(responses)
@@ -190,6 +210,10 @@ class Store:
             saved = json.loads(self.path.read_text(encoding='utf-8'))
             for key in ('/api/layout', '/api/settings', '/api/knx', '/api/knx/config', '/api/camera/config'):
                 if key in saved: responses[key] = saved[key]
+            for key in ('sound_supported', 'rotation_supported', 'auto_rotation_supported'):
+                responses['/api/settings'].setdefault('hardware', {})[key] = self.seed['/api/settings']['hardware'][key]
+            for key in ('supported', 'motion_supported', 'defaults'):
+                responses['/api/camera/config'][key] = self.seed['/api/camera/config'][key]
         self.knx_instance = secrets.randbits(32)
         self.knx_session = int(responses['/api/knx']['enabled'])
         if reset: self.persist()
@@ -274,6 +298,7 @@ def render_lvgl(variant, layout, base, page_id, style, text_step, language, time
 def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=None, spike_dir=None,
                  default_ui='classic', reset=False, all_widgets=False):
     responses, templates = demo_responses(variant, fixture_path, all_widgets)
+    geometry_variant = 'panel4' if variant in PANEL86_PROFILES else variant
     suffix = 'all-widgets-state' if all_widgets else 'state'
     store = Store(responses, state_path or ROOT / '.local/editor-local' / f'{variant}-{suffix}.json', reset)
     extra = Path(spike_dir).resolve() if spike_dir else None
@@ -343,8 +368,10 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
             if url.path in ('/spike-templates.json', '/__local__/templates.json'): return self.reply(templates)
             if url.path == '/__local__/config.json':
                 return self.reply({'spike': bool(extra), 'ui': default_ui, 'variant': variant, 'lvgl_preview': True,
-                                   'canvas_w': GEOMETRY[variant][0], 'canvas_h': GEOMETRY[variant][2]})
+                                   'canvas_w': GEOMETRY[geometry_variant][0], 'canvas_h': GEOMETRY[geometry_variant][2]})
             if not url.path.startswith('/api/'): return super().do_GET()
+            if url.path == '/api/board/io' and url.path not in responses:
+                return self.reply({'error': 'Board I/O unsupported'}, 404)
             if url.path in ('/api/camera/snapshot', '/api/camera/stream'):
                 return self.reply({'error': 'Local simulation has no camera image'}, 503)
             with store.lock:
@@ -423,7 +450,7 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     base = copy.deepcopy(responses['__simulator__'])
                     timezone = responses['/api/settings'].get('time', {}).get('timezone', '')
                 try:
-                    image = render_lvgl(variant, layout, base, body.get('page_id'), body.get('style'),
+                    image = render_lvgl(geometry_variant, layout, base, body.get('page_id'), body.get('style'),
                                         body.get('text_step'), body.get('language'), timezone)
                 except ValueError as error: return self.reply({'error': str(error)}, 400)
                 except (OSError, subprocess.SubprocessError) as error:
@@ -431,11 +458,26 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                 return self.send(image, 'image/bmp')
             with store.lock:
                 if path == '/api/camera/config' and self.command == 'PUT':
-                    if not isinstance(body.get('local'), dict) or not isinstance(body.get('sources'), list):
-                        return self.reply({'error': 'Invalid local camera configuration'}, 400)
-                    # This editor never opens a camera or connects to saved URLs.
                     value = responses[path]
-                    value.update(local=body['local'], sources=body['sources'])
+                    if (not body or not set(body) <= {'sources', 'local'} or
+                            not isinstance(body.get('local', {}), dict) or not isinstance(body.get('sources', []), list)):
+                        return self.reply({'error': 'Invalid local camera configuration'}, 400)
+                    if any(not isinstance(source, dict) for source in body.get('sources', [])):
+                        return self.reply({'error': 'Invalid camera source'}, 400)
+                    # This editor never opens a camera or connects to saved URLs.
+                    local = copy.deepcopy(value['local'])
+                    for key, entry in body.get('local', {}).items():
+                        if key not in local:
+                            return self.reply({'error': 'Unknown local camera field'}, 400)
+                        if isinstance(local[key], dict):
+                            if not isinstance(entry, dict):
+                                return self.reply({'error': 'Invalid local camera field'}, 400)
+                            entry = {**local[key], **entry}
+                        supported = value['motion_supported'] if key == 'motion' else value['supported']
+                        if not supported and entry != local[key]:
+                            return self.reply({'error': 'Unsupported local camera setting'}, 400)
+                        local[key] = entry
+                    value.update(local=local, sources=body.get('sources', value['sources']))
                     for source in value['sources']:
                         source['password_set'] = bool(source.pop('password', source.get('password_set', False)))
                     store.persist()
@@ -489,6 +531,8 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                         return self.reply({'errors': ['Invalid widget list or too many widgets']}, 400)
                     if sum(len(page.get('widgets', [])) for page in pages) > responses['/api/version']['max_widgets_total']:
                         return self.reply({'errors': ['Too many widgets in layout']}, 400)
+                    if not responses['/api/camera/config']['supported'] and built_in_camera_ids(body) - built_in_camera_ids(responses[path]):
+                        return self.reply({'errors': ['Built-in camera is unsupported on this device']}, 400)
                     responses[path] = body
                     store.persist()
                     return self.reply({'ok': True, 'local_only': True})
@@ -546,7 +590,7 @@ def open_browser_on_enter(url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8766, help='localhost port (default 8766; 0 chooses a free port)')
-    parser.add_argument('--variant', choices=sorted(GEOMETRY), default='paneljc')
+    parser.add_argument('--variant', choices=sorted((*GEOMETRY, *PANEL86_PROFILES)), default='paneljc')
     parser.add_argument('--fixture', type=Path, help='layout JSON; optional synthetic states array')
     parser.add_argument('--demo', choices=('all', 'compact'),
                         help='demo layout (default: all widgets on wide boards, compact on panel4); all requires a wide board')

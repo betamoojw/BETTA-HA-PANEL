@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "device_capabilities.h"
 #include "util/chip_temperature.h"
 #include "ui/display_geometry.h"
 #include "ui/text_font.h"
@@ -243,6 +244,11 @@ esp_err_t api_version_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(root, "project", project_name);
     cJSON_AddStringToObject(root, "version", version);
     cJSON_AddStringToObject(root, "board", APP_BOARD_DESCRIPTION);
+    if (!device_capabilities_add_json(root))
+    {
+        cJSON_Delete(root);
+        return httpd_resp_send_500(req);
+    }
     /* Panel geometry for the web editor canvas (px) - lets the same
      * the editor scale itself for both the 4" 720x720 and 10.1" 1280x800
      * variants without a separate build. */

@@ -7,6 +7,7 @@ import { loadEditor } from "./load_editor.mjs";
 function setup() {
   const editor = loadEditor();
   editor.run(`
+    acceptDeviceVersion({capabilities:{schema_version:1, features:{hosted_c6:true}}});
     var c6Nodes = Object.fromEntries([
       "settingsStatusC6", "settingsStatusC6Dma", "settingsStatusC6Error", "settingsStatusC6Incident",
       "settingsStatusC6Label", "settingsStatusC6Row"

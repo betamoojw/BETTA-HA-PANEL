@@ -11,6 +11,8 @@
 
 /** Maximum number of bytes in one HTTP read or write. */
 #define PANEL86_RS485_MAX_BYTES 64
+#define PANEL86_RELAY_COUNT      2 /**< Number of physical relay outputs on the bottom board. */
+#define PANEL86_RS485_PORT_COUNT 1 /**< Number of raw RS485 ports. */
 
 /** Preload both outputs off, then enable them. Later calls preserve the levels. */
 esp_err_t panel86_relays_init(void);

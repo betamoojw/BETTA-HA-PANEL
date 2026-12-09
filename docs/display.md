@@ -22,6 +22,7 @@ the dim delay and the behavior afterwards belong together under **When idle**.
 or automatic room-light adjustment. The dashboard stays visible. Adjusting the slider updates the running test and
 saves the chosen setting normally; it does not extend the test. **Stop test**, a touch on the panel, or the timeout
 returns to brightness for use. The first touch only ends the test, including at 0 %, and operates no widget.
+After reopening Settings, you can adjust the slider immediately. A quick drag saves the last percentage you chose.
 The night schedule is unchanged. The panel ends the test even if the browser disconnects.
 
 
@@ -36,6 +37,7 @@ New installations start with night mode on from 22:00 to 06:00 at 1 %; saved set
 The Display page uses headings for use, inactivity, night mode and camera settings, with two columns when
 space allows. Disabled features hide their dependent controls without clearing saved values. Camera sensitivity and
 testing, and LCD pixel movement, are under expandable options. Changes apply immediately; this page shows Reload instead of a Save action.
+Camera-based brightness and presence controls appear on builds with ambient sensing. Manual brightness remains available when sensing is absent. Automatic rotation appears on firmware with an orientation sensor.
 One **Reset display settings** button at the bottom restores every group: brightness (100/50 %, 300 s),
 night mode (on, 22:00–06:00, 1 %), protection (brightness only, default timings), camera sensitivity (5), and the
 board's camera/rotation defaults. Sounds and settings on other pages keep their values.

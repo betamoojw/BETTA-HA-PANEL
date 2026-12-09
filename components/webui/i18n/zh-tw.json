@@ -1286,6 +1286,8 @@
   "settings.backup.invalid": "這不是 BETTA 備份檔案。",
   "settings.backup.confirm": "恢復此備份？面板的佈局、設定、主題和翻譯將被替換，隨後重啟。密碼和令牌需重新輸入。",
   "settings.backup.restoring": "正在恢復…",
+  "settings.capabilities.retry": "重新偵測硬體",
+  "settings.backup.skipped": "已略過此面板不支援的設定：{fields}。",
   "settings.backup.restored": "已恢復，面板正在重啟。若缺少 Wi-Fi 密碼或 Home Assistant 令牌，請重新輸入。",
   "settings.backup.failed": "備份失敗：",
   "settings.status.heading": "裝置狀態",

@@ -9,6 +9,9 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- The [web editor](editor.md) shows hardware-specific settings for the connected firmware. Panels without built-in image output can still configure external camera tiles. Saving display settings preserves unsupported hardware fields.
+  [Brightness](display.md#brightness) keeps the last slider value when Settings is reopened or Save is pressed immediately.
+
 - [Enable Home Assistant](home-assistant.md#turn-home-assistant-on-or-off) in the editor
   switches the HA connection, widget source and LCD icon together without a restart.
   Switching off retains credentials, bindings and local graph history. MQTT and KNX stay independent.
@@ -46,6 +49,7 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   Both images show Ethernet initialization at startup and identify a Wi-Fi fallback when attempted.
   The [network icon and card](top-bar.md#connection-details) follow Ethernet and Wi-Fi changes
   and show the interface addresses, MAC and physical link details.
+  With an empty room name on a wired-only panel, Settings and MQTT now derive the device ID from the Ethernet MAC.
 
 - Both ETH-2RO images include the optional [AI Assistant](xiaozhi-ai.md) with
   manual Talk, three built-in wake phrases and a separate model for custom Chinese phrases.

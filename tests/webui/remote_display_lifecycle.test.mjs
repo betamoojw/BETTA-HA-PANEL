@@ -14,22 +14,28 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../../components/webui/www/js/remote-display.js'), 'utf8');
 
 function harness(fetchImpl = async () => ({ok: true, json: async () => ({token: 'example'})})) {
-  const elements = new Map(), timers = new Map(), windows = {}, documents = {}, sockets = [];
+  const elements = new Map(), timers = new Map(), windows = {}, documents = {}, sockets = [], observers = new Set();
   let nextTimer = 0, downloads = 0, now = 1000, paints = 0;
+  function listen(list, key, fn, options) {
+    assert.equal(list[key], undefined, 'duplicate listener for ' + key);
+    list[key] = fn;
+    options?.signal?.addEventListener('abort', () => { delete list[key]; }, {once:true});
+  }
   function element(id) {
     if (!elements.has(id)) {
       const classes = new Set(), listeners = {}, captured = new Set();
       elements.set(id, {id, listeners, disabled: false, checked: false, style: {setProperty() {}},
         classList: {toggle(k, value) { if (value) classes.add(k); else classes.delete(k); }, contains: k => classes.has(k)},
         getContext: () => ({putImageData() { paints++; }}), getBoundingClientRect: () => ({left: 0, top: 0, width: 480, height: 480}),
-        addEventListener(k, fn) { listeners[k] = fn; },
+        addEventListener(k, fn, options) { listen(listeners, k, fn, options); },
+        parentElement: id === 'remoteControl' ? element('remoteControlRow') : null,
         setPointerCapture(k) { captured.add(k); }, hasPointerCapture: k => captured.has(k),
         releasePointerCapture(k) { captured.delete(k); listeners.lostpointercapture?.(); },
         toBlob(fn) { fn({}); }, click() {
           if (id === 'download') downloads++;
-          listeners.click?.();
-          return this.onclick?.();
+          return listeners.click?.() ?? this.onclick?.();
         },
+        change(checked) { this.checked = checked; listeners.change?.({target:this}); },
       });
     }
     return elements.get(id);
@@ -42,19 +48,22 @@ function harness(fetchImpl = async () => ({ok: true, json: async () => ({token: 
     receive(message) { this.onmessage({data: message instanceof ArrayBuffer ? message : JSON.stringify(message)}); }
   }
   const document = {hidden: false, documentElement: {lang: 'en'}, getElementById: element,
-    createElement: () => element('download'), addEventListener(k, fn) { documents[k] = fn; }};
-  const context = {document, fetch: fetchImpl, WebSocket: Socket, AbortController, ArrayBuffer, DataView, Uint8ClampedArray,
+    createElement: () => element('download'), addEventListener(k, fn, options) { listen(documents, k, fn, options); }};
+  const context = {document, deviceCapability:()=>true, userIsAdmin:()=>true,
+    remoteWorkspaceAvailable:()=>context.deviceCapability('remote_display') === true,
+    fetch: fetchImpl, WebSocket: Socket, AbortController, ArrayBuffer, DataView, Uint8ClampedArray,
     location: {protocol: 'http:', host: 'panel.local'}, performance: {now: () => now},
     Date: class extends Date { static now() { return now; } },
-    ImageData: class {constructor(data) { this.data = data; }}, MutationObserver: class {observe() {}},
+    ImageData: class {constructor(data) { this.data = data; }},
+    MutationObserver: class {observe() { observers.add(this); } disconnect() { observers.delete(this); }},
     URL: {createObjectURL: () => 'blob:test', revokeObjectURL() {}},
     setTimeout(fn, ms) { timers.set(++nextTimer, {fn, ms}); return nextTimer; }, clearTimeout(id) { timers.delete(id); },
     setInterval(fn, ms) { timers.set(++nextTimer, {fn, ms, interval: true}); return nextTimer; }, clearInterval(id) { timers.delete(id); },
-    addEventListener(k, fn) { windows[k] = fn; },
+    addEventListener(k, fn, options) { listen(windows, k, fn, options); },
   };
   context.window = context;
   vm.runInNewContext(source, context);
-  return {context, element, sockets, timers, windows, documents, downloads: () => downloads,
+  return {context, element, sockets, timers, windows, documents, observers, downloads: () => downloads,
     paints: () => paints, advance(ms) { now += ms; }};
 }
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
@@ -66,10 +75,24 @@ function deferred() {
   return { promise, resolve };
 }
 
+test('an unsupported live display never acquires a session or creates its controller',async()=>{
+  let tickets=0;
+  const h=harness(async()=>{tickets++;return {ok:true,json:async()=>({token:'fixture'})};});
+  for(const support of [null,false]) {
+    h.context.deviceCapability=()=>support;
+    h.context.RemoteDisplay.setVisible(true);await settle();
+    assert.equal(tickets,0);assert.equal(h.sockets.length,0);assert.equal(h.timers.size,0);
+    assert.equal(h.element('remoteConnect').listeners.click,undefined);
+  }
+});
+
 function startWorkspace(h) {
   const tab = h.element('remoteTabBtn');
   tab.classList.toggle('hidden', true);
   const run = boundEditor({ elements: { remoteTabBtn: tab }, bind: false });
+  h.context.remoteWorkspaceAvailable = () => run('remoteWorkspaceAvailable()');
+  h.context.deviceCapability = key => run('deviceCapability(' + JSON.stringify(key) + ')');
+  h.context.userIsAdmin = () => run('userIsAdmin()');
   const settings = deferred(), diagnostics = deferred();
   const readingSettings = deferred(), readingDiagnostics = deferred();
   let saved = JSON.stringify({pane: 'settings', section: 'settingsHardwareSection'});
@@ -218,7 +241,7 @@ test('low panel memory explains the refusal and Connect can retry after recovery
   assert.equal(h.timers.size, 0);
   assert.equal(h.sockets.length, 0);
   low = false;
-  await h.element('remoteConnect').onclick();
+  await h.element('remoteConnect').click();
   hello(h.sockets[0]); paint(h.sockets[0]);
   assert.equal(h.element('remoteStatus').textContent, 'Viewing');
 });
@@ -325,6 +348,67 @@ function paint(socket, epoch = 42, seq = 1) {
   socket.receive({type: 'end', seq});
 }
 
+for (const revoke of ['unsupported', 'unauthorized']) {
+  test('an inactive live pane disposes every callback when ' + revoke + ' and can open once after recovery', async () => {
+    const h = harness(), boot = startWorkspace(h);
+    await boot.readingSettings;
+    boot.finishSettings(); boot.finishDiagnostics(); await boot.done;
+    boot.tab.click(); await settle();
+    const first = h.sockets[0];
+    boot.run('setActivePane("layout")');
+    assert.equal(first.readyState, 3);
+    assert.equal(h.observers.size, 1, 'ordinary tab navigation preserves the controller');
+    if (revoke === 'unauthorized') boot.run('userAccess.role = "operator"; applyCapabilityVisibility()');
+    else boot.run('acceptDeviceVersion({version:"changed",remote_display_supported:false})');
+    assert.equal(h.observers.size, 0);
+    assert.deepEqual(Object.keys(h.windows), []);
+    assert.deepEqual(Object.keys(h.documents), []);
+    for (const id of ['remoteCanvas','remoteControl','remoteConnect','remoteDisconnect','remoteActual','remoteScreenshot'])
+      assert.deepEqual(Object.keys(h.element(id).listeners), [], id);
+    h.context.RemoteDisplay.setVisible(true); h.element('remoteConnect').click(); await settle();
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.sockets.length, 1);
+    boot.run('userAccess.role="administrator"; acceptDeviceVersion({version:"ready",remote_display_supported:true})');
+    assert.equal(h.observers.size, 0);
+    boot.tab.click(); boot.run('applyCapabilityVisibility()'); await settle();
+    assert.equal(h.observers.size, 1);
+    assert.equal(h.sockets.length, 2);
+    hello(h.sockets[1]); paint(h.sockets[1]); assert.equal(h.paints(), 1);
+  });
+}
+
+test('view-only support installs no touch handlers and sends only viewing messages', async () => {
+  const h = harness();
+  h.context.deviceCapability = key => key !== 'remote_touch';
+  h.context.RemoteDisplay.setVisible(true); await settle();
+  const ws = h.sockets[0]; hello(ws); paint(ws);
+  const control = h.element('remoteControl');
+  assert.equal(control.disabled, true);
+  assert.equal(control.parentElement.classList.contains('hidden'), true);
+  assert.equal(h.element('remoteCanvas').listeners.pointerdown, undefined);
+  control.change(true);
+  ws.receive({type:'control',enabled:true});
+  assert.equal(control.checked, false);
+  h.context.RemoteDisplay.setVisible(false);
+  assert.equal(ws.sent.some(m => m.type === 'control' || m.type === 'pointer'), false);
+});
+
+test('removing touch permission from a controlled session closes its pointer and resumes viewing', async () => {
+  const h = harness(); h.context.RemoteDisplay.setVisible(true); await settle();
+  const first = h.sockets[0]; hello(first); paint(first);
+  h.element('remoteControl').change(true);
+  first.receive({type:'control',enabled:true});
+  assert.equal(h.element('remoteControl').checked,true);
+  const sent = first.sent.length;
+  h.context.userIsAdmin = () => false;
+  h.context.RemoteDisplay.capabilitiesChanged(); await settle();
+  assert.equal(first.readyState,3);
+  assert.equal(first.sent.length, sent);
+  const fresh = h.sockets[1]; hello(fresh); paint(fresh);
+  assert.equal(h.element('remoteControl').disabled,true);
+  assert.equal(h.element('remoteStatus').textContent,'Viewing');
+});
+
 for (const [stop, pongs] of [[119, false], [70, true]]) {
   test(`a first frame stalled after ${stop}/225 tiles times out and reconnects cleanly`, async () => {
     const h = harness();
@@ -414,7 +498,7 @@ test('leaving the pane cancels control, closes its socket and clears its timers'
   const h = harness();
   h.context.RemoteDisplay.setVisible(true); await settle();
   const ws = h.sockets[0]; hello(ws); paint(ws);
-  h.element('remoteControl').onchange({target: {checked: true}});
+  h.element('remoteControl').change(true);
   ws.receive({type: 'control', enabled: true});
   h.element('remoteCanvas').listeners.pointerdown({isPrimary: true, button: 0, pointerId: 1, clientX: 120, clientY: 80, preventDefault() {}});
   assert.equal(ws.sent.at(-1).kind, 0);
@@ -430,7 +514,7 @@ test('leaving the pane cancels control, closes its socket and clears its timers'
 test('hiding and showing the page reconnects with control disabled and no stale screenshot', async () => {
   const h = harness(); h.context.RemoteDisplay.setVisible(true); await settle();
   hello(h.sockets[0]); paint(h.sockets[0]);
-  h.element('remoteScreenshot').onclick(); assert.equal(h.downloads(), 1);
+  h.element('remoteScreenshot').click(); assert.equal(h.downloads(), 1);
   h.context.document.hidden = true; h.documents.visibilitychange();
   assert.equal(h.sockets[0].readyState, 3);
   h.context.document.hidden = false; h.documents.visibilitychange(); await settle();
@@ -460,7 +544,8 @@ test('incomplete frame never enables controls or screenshot download', async () 
 
 test('window blur cancels a held remote pointer and revokes control', async () => {
   const h = harness(); h.context.RemoteDisplay.setVisible(true); await settle();
-  const ws = h.sockets[0]; hello(ws); paint(ws); ws.receive({type: 'control', enabled: true});
+  const ws = h.sockets[0]; hello(ws); paint(ws);
+  h.element('remoteControl').change(true); ws.receive({type: 'control', enabled: true});
   h.element('remoteCanvas').listeners.pointerdown({isPrimary: true, button: 0, pointerId: 7, clientX: 479, clientY: 479, preventDefault() {}});
   h.windows.blur();
   assert.equal(ws.sent.at(-2).kind, 3); assert.equal(ws.sent.at(-1).enabled, false);

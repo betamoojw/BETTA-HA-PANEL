@@ -20,9 +20,14 @@ esp_err_t api_camera_test_post_handler(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (!ambient_camera_available())
+    {
+        httpd_resp_set_status(req, "501 Not Implemented");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Ambient sensing is unsupported on this device\"}");
+    }
     ambient_camera_reading_t reading = {0};
     (void) ambient_camera_get(&reading);
-    if (!ambient_camera_available() || (!reading.ready && reading.failed))
+    if (!reading.ready && reading.failed)
     {
         httpd_resp_set_status(req, "503 Service Unavailable");
         return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Camera unavailable\"}");

@@ -11,7 +11,9 @@
 #include <string.h>
 
 #include "esp_mac.h"
-#include "esp_wifi.h"
+#include "esp_netif.h"
+#include "net/wifi_mgr.h"
+#include "soc/soc_caps.h"
 
 #define DEVICE_SLUG_MAX 16
 
@@ -108,6 +110,38 @@ void device_identity_display_name(char *out, size_t out_len)
     }
 }
 
+static bool usable_mac(const uint8_t mac[6])
+{
+    return !(mac[0] & 1) && memcmp(mac, (const uint8_t[6]) {0}, 6) != 0;
+}
+
+static bool netif_mac(const char *key, uint8_t mac[6])
+{
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey(key);
+    return netif && esp_netif_get_mac(netif, mac) == ESP_OK && usable_mac(mac);
+}
+
+bool device_identity_mac(uint8_t mac[6])
+{
+    /* Keep an established station identity across route changes. In AP-only
+     * mode the radio can have a station MAC without a station netif. */
+    if (netif_mac("WIFI_STA_DEF", mac) || (wifi_mgr_get_sta_mac(mac) == ESP_OK && usable_mac(mac)))
+    {
+        return true;
+    }
+#if CONFIG_APP_ETHERNET_IP101
+    if (netif_mac("ETH_DEF", mac))
+    {
+        return true;
+    }
+#endif
+#if SOC_WIFI_SUPPORTED
+    return esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK && usable_mac(mac);
+#else
+    return false;
+#endif
+}
+
 void device_identity_effective_id(char *out, size_t out_len)
 {
     if (device_identity_room_id(out, out_len))
@@ -115,7 +149,7 @@ void device_identity_effective_id(char *out, size_t out_len)
         return;
     }
     uint8_t mac[6] = {0};
-    if (esp_wifi_get_mac(WIFI_IF_STA, mac) != ESP_OK && esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK)
+    if (!device_identity_mac(mac))
     {
         snprintf(out, out_len, "panel-0000");
         return;

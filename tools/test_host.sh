@@ -84,6 +84,12 @@ cc -std=c11 -Wall -Wextra -Werror -I main "${cjson_flags[@]}" \
   tests/host/test_camera_config.c main/camera/camera_config.c main/camera/camera_motion.c main/camera/camera_image.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_camera_config"
 "$out/test_camera_config"
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/stubs -I tests/host/screenshot_stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
+  tests/host/test_device_capabilities.c main/device_capabilities.c "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_device_capabilities"
+"$out/test_device_capabilities"
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/camera_stubs "${cjson_flags[@]}" \
+  tests/host/test_camera_store_capabilities.c main/camera/camera_config.c "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_camera_store_capabilities"
+"$out/test_camera_store_capabilities"
 cc -std=gnu11 -Wall -Wextra -Werror -I main tests/host/test_http_socket_budget.c -o "$out/test_http_socket_budget"
 "$out/test_http_socket_budget"
 cc -std=gnu11 -Wall -Wextra -Werror -I main -I tests/host/remote_display_stubs -I tests/host/auth_stubs -I tests/host/storage_stubs \

@@ -6,6 +6,8 @@
  * never publishes the candidate, and startup never overwrites a damaged file.
  */
 #include "camera/camera_store.h"
+#include "camera/camera_output.h"
+#include "drivers/ambient_camera.h"
 
 #include "cJSON.h"
 #include "esp_heap_caps.h"
@@ -96,6 +98,19 @@ bool camera_store_local(camera_config_t *out)
     }
     *out = s_settings.local;
     xSemaphoreGive(s_mutex);
+    /* Keep historical values in the exported/stored document. Runtime consumers see only
+     * the active policies, including the mirroring used to align motion zones to local pictures. */
+    if (!camera_output_available())
+    {
+        out->enabled = false;
+        out->stream_enabled = false;
+        out->hflip = false;
+        out->vflip = false;
+    }
+    if (!ambient_camera_available())
+    {
+        out->motion.enabled = false;
+    }
     return true;
 }
 
@@ -160,10 +175,15 @@ esp_err_t camera_store_update(const cJSON *root)
     {
         goto done;
     }
-    *candidate = s_settings;
+    memcpy(candidate, &s_settings, sizeof(*candidate));
     if (!camera_config_parse(root, candidate))
     {
         err = ESP_ERR_INVALID_ARG;
+        goto done;
+    }
+    if (!camera_config_changes_supported(&s_settings.local, &candidate->local, camera_output_available(), ambient_camera_available()))
+    {
+        err = ESP_ERR_NOT_SUPPORTED;
         goto done;
     }
     cJSON *json = camera_config_json(candidate, true);
@@ -206,7 +226,7 @@ bool camera_store_output_allowed(const char *id)
     bool enabled = false;
     if (!strcmp(id, "local"))
     {
-        enabled = s_settings.local.enabled;
+        enabled = camera_output_available() && s_settings.local.enabled;
     }
     else
     {

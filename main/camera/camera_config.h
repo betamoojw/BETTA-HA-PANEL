@@ -116,6 +116,11 @@ void camera_config_defaults(camera_settings_t *out);
  */
 bool camera_config_parse(const cJSON *root, camera_settings_t *out);
 
+/** @brief Check a validated candidate before persistence. Older clients can echo unchanged local values
+ * while updating saved sources. The caller initialized the candidate from the current settings.
+ */
+bool camera_config_changes_supported(const camera_config_t *previous, const camera_config_t *next, bool output, bool motion);
+
 /** @brief Serialize camera settings for persistence or export.
  * @param config Borrowed settings to serialize.
  * @param secrets True for local persistence; false omits passwords and emits password_set instead.

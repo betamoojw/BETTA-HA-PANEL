@@ -5,6 +5,8 @@ Open `http://<panel-ip>` in a browser once the panel has joined your network. Th
 edits its saved layout and settings. Network setup and the optional Home Assistant connection are in
 [Install and set up](getting-started.md).
 
+**Settings** shows the options supported by the connected firmware and your account. A supported feature keeps its setup entry while switched off or offline. A panel without a built-in camera can still save external camera sources and add them to its layout. Manual brightness and night mode remain available on every display.
+
 ## Live Display
 
 Select **Live Display** as soon as its tab appears to view the panel's screen,

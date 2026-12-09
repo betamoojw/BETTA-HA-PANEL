@@ -27,6 +27,7 @@ function userTranslate() {
 
 function userShowLogin(message = "") {
   userAccess.authenticated = false;
+  invalidateDeviceCapabilities();
   closeEntitySearchDialogs();
   userElement("userLogin").hidden = false;
   userElement("userAccountBar").hidden = true;
@@ -290,6 +291,7 @@ async function userBootstrap() {
       try {
         const session = await userRequest("/api/auth/session");
         if (!session.authenticated && userAccess.authenticated) { userAccess.authenticated = false; userShowLogin(t("users.expired")); }
+        else if (session.authenticated && session.role !== userAccess.role) { invalidateDeviceCapabilities(); window.location.reload(); }
       } catch (_) { /* Network errors are not authentication results. */ }
     }, 60000);
   } catch (error) { userShowLogin(error.message); }

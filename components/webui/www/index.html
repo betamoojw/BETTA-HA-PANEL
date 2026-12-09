@@ -149,6 +149,7 @@
       <header class="sidebar-header">
         <h1 id="sidebarTitle"><span id="sidebarTitleText">BETTA Editor</span><small id="appVersionLabel" class="app-version"></small></h1>
         <p id="sidebarSubtitle">Layout source of truth: JSON</p>
+        <button id="deviceCapabilityRetry" class="btn small" type="button" hidden>Retry hardware detection</button>
         <p id="deviceIdLabel" class="device-id" title="">
           <span class="sidebar-meta-label" id="deviceIdMetaLabel">Device:</span>
           <span id="deviceIdValue"></span>
@@ -263,8 +264,7 @@
       <div id="settingsPane" class="pane hidden">
         <section class="display-settings">
           <h2 id="settingsCameraHeading" data-i18n-key="cam.title">Cameras</h2>
-          <p class="meta" data-i18n-key="cam.privacy">Image output is off by default. Enable it to allow snapshots and preview; streaming has a separate switch. Images stay in RAM and are not recorded. Display automation works independently.</p>
-          <p id="camOutputUnavailable" class="meta" data-i18n-key="cam.unavailable" hidden>Built-in image output is unavailable on this board.</p>
+          <p id="camPrivacy" class="meta" data-i18n-key="cam.privacy" hidden>Image output is off by default. Enable it to allow snapshots and preview; streaming has a separate switch. Images stay in RAM and are not recorded. Display automation works independently.</p>
           <div id="camForm"></div>
           <div class="row">
             <button id="camSave" class="btn primary" type="button" data-i18n-key="cam.save" disabled>Save camera settings</button>
@@ -272,15 +272,15 @@
             <button id="camReset" class="btn small" type="button" data-i18n-key="cam.reset" disabled>Reset this page to defaults</button>
           </div>
           <p id="camMessage" role="status" aria-live="polite"></p>
-          <h3 data-i18n-key="cam.preview_heading">Preview and motion test</h3>
+          <h3 id="camPreviewHeading" data-i18n-key="cam.preview_heading" hidden>Preview and motion test</h3>
           <div class="row">
-            <button id="camPreview" class="btn small" type="button" data-i18n-key="cam.preview" disabled>Preview (30s)</button>
-            <button id="camPreviewStop" class="btn small" type="button" data-i18n-key="cam.stop" disabled>Stop preview</button>
-            <button id="camMotionTest" class="btn small" type="button" data-i18n-key="cam.test" disabled>Test motion (30s)</button>
-            <button id="camLocalTile" class="btn small" type="button" data-i18n-key="cam.add_local_tile">Add built-in camera tile</button>
+            <button id="camPreview" class="btn small" type="button" data-i18n-key="cam.preview" hidden disabled>Preview (30s)</button>
+            <button id="camPreviewStop" class="btn small" type="button" data-i18n-key="cam.stop" hidden disabled>Stop preview</button>
+            <button id="camMotionTest" class="btn small" type="button" data-i18n-key="cam.test" hidden disabled>Test motion (30s)</button>
+            <button id="camLocalTile" class="btn small" type="button" data-i18n-key="cam.add_local_tile" hidden disabled>Add built-in camera tile</button>
           </div>
           <p id="camStatus" role="status"></p><p id="camZoneStatus" class="meta"></p>
-          <div id="camPreviewFrame" class="cam-image-frame"><img id="camPreviewImage" alt="Camera preview" hidden /><div id="camZoneOverlay"></div></div>
+          <div id="camPreviewFrame" class="cam-image-frame" hidden><img id="camPreviewImage" alt="Camera preview" hidden /><div id="camZoneOverlay"></div></div>
           <p id="camStreamAddress" class="meta" hidden></p>
           <h3 data-i18n-key="cam.sources">IP / Home Assistant cameras</h3>
           <p class="meta" data-i18n-key="cam.sources_hint">Up to four saved JPEG sources. Credentials go only to the configured server; redirects are rejected. HTTP Basic authentication is unencrypted over HTTP. Backups omit passwords.</p>
@@ -318,7 +318,7 @@
             <pre id="knxCache" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
           </div>
         </section>
-        <section class="display-settings">
+        <section class="display-settings" data-requires-capability="voice_assistant" hidden>
           <h2 id="settingsXiaozhiHeading" data-i18n-key="xiaozhi.title">AI Assistant</h2>
           <div class="form">
           <p class="meta" id="xiaozhiPrivacy" data-i18n-key="xiaozhi.privacy">Off by default. Optional wake-word detection stays on the panel. After wake-up or Talk, conversation audio is sent to the paired voice service. Pairing shares device identity.</p>
@@ -432,8 +432,8 @@
                   <div class="mem-bar-fill" id="settingsStatusPsramBarFill"></div>
                 </div>
               </dd>
-              <dt id="settingsStatusC6Label">Wi-Fi processor (ESP32-C6)</dt>
-              <dd id="settingsStatusC6Row" class="c6-memory-status">
+              <dt id="settingsStatusC6Label" hidden>Wi-Fi processor (ESP32-C6)</dt>
+              <dd id="settingsStatusC6Row" hidden class="c6-memory-status">
                 <span id="settingsStatusC6">--</span>
                 <details class="restart-history">
                   <summary id="settingsStatusC6DetailsLabel">Memory details</summary>
@@ -754,14 +754,14 @@
                 </div>
               </details>
             </div>
-            <div class="display-settings-group form">
-              <h3 id="settingsCameraHeading" class="settings-subheading">Camera automation</h3>
-              <label class="row">
+            <div class="display-settings-group form" data-requires-capability="auto_brightness presence_detection" hidden>
+              <h3 id="settingsAmbientHeading" class="settings-subheading">Camera automation</h3>
+              <label class="row" data-requires-capability="auto_brightness" hidden>
                 <input id="settingsHardwareAutoBrightness" type="checkbox" />
                 <span id="settingsHardwareAutoBrightnessLabel">Automatic brightness (built-in camera)</span>
               </label>
-              <div class="meta" id="settingsCameraBrightnessStatus"></div>
-              <label class="row">
+              <div class="meta" id="settingsCameraBrightnessStatus" data-requires-capability="auto_brightness" hidden></div>
+              <label class="row" data-requires-capability="presence_detection" hidden>
                 <input id="settingsHardwarePresenceWake" type="checkbox" />
                 <span id="settingsHardwarePresenceWakeLabel">Wake the display when someone approaches (built-in camera)</span>
               </label>
@@ -786,13 +786,13 @@
               </div>
               <div class="meta" id="settingsHardwareCameraHint"></div>
             </div>
-            <div id="settingsRotationGroup" class="display-settings-group form" hidden>
+            <div id="settingsRotationGroup" data-requires-capability="rotation auto_rotation" class="display-settings-group form" hidden>
               <h3 id="settingsRotationHeading" class="settings-subheading">Orientation</h3>
               <label id="settingsManualRotationRow"><span id="settingsHardwareRotationLabel">Display rotation</span>
                 <select id="settingsHardwareRotation" aria-labelledby="settingsHardwareRotationLabel"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
               </label>
               <p id="settingsRotationHint" class="hint">0° keeps the board default. After rotating, reload the layout to edit its new orientation.</p>
-              <label class="row" id="settingsRotationRow" hidden>
+              <label class="row" id="settingsRotationRow" data-requires-capability="auto_rotation" hidden>
                 <input id="settingsHardwareAutoRotation" type="checkbox" />
                 <span id="settingsHardwareAutoRotationLabel">Rotate automatically (Tab5)</span>
               </label>
@@ -974,7 +974,7 @@
           </div>
         </section>
 
-        <section>
+        <section data-requires-capability="sound" hidden>
           <h2 id="settingsSoundHeading">Sound</h2>
           <div class="form" id="settingsSoundControls">
             <label class="row"><input id="settingsSoundEnabled" type="checkbox" /><span id="settingsSoundEnabledLabel">Play alert and notification sounds</span></label>
@@ -2417,6 +2417,7 @@
   <script src="/js/i18n-users.js"></script>
   <script src="/js/i18n-license.js"></script>
   <script src="/js/state.js"></script>
+  <script src="/js/capabilities.js"></script>
   <script src="/js/util.js"></script>
   <script src="/js/panel-dates.js"></script>
   <script src="/js/ui-basics.js"></script>

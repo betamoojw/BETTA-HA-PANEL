@@ -229,7 +229,24 @@ def render_panels(wide, compact, devices, output, appearance_only=False, setup_o
             print(f"Rendered {name} ({variant}, {style})")
 
 
-def demo_api(fixture):
+def demo_capabilities(variant):
+    """Synthetic default-build responses for editor exercises; never used by firmware or the web bundle."""
+    panel86 = variant in ("panel86-v1", "panel86-v3")
+    jc = variant in ("paneljc", "paneljc-v2")
+    voice = panel86 or variant == "panel10"
+    ambient = jc or variant in ("panel10", "tab5")
+    features = dict(wifi=True, ethernet=panel86, sound=panel86 or variant in ("tab5", "panel4"),
+                    local_camera=variant == "panel10", ambient_camera=ambient, auto_brightness=ambient,
+                    presence_detection=ambient, rotation=True, auto_rotation=variant == "tab5",
+                    voice_assistant=voice, wake_word=voice, microphone=voice,
+                    local_relay=panel86, rs485=panel86, remote_display=True, remote_touch=True,
+                    hosted_c6=variant != "panels3")
+    return dict(schema_version=1, features=features,
+                limits=dict(relay_count=2 if panel86 else 0, rs485_port_count=int(panel86)),
+                defaults=dict(auto_brightness=jc, presence_wake=jc, auto_rotation=variant == "tab5"))
+
+
+def demo_api(fixture, variant="panel4"):
     """Only public synthetic responses; no credentials, proxy or external calls."""
     layout = {k: v for k, v in fixture.items() if k in ("version", "alerts", "pages")}
     states = []
@@ -287,7 +304,8 @@ def demo_api(fixture):
     theme = {"id": "dark_v2", "name": "Dark", "builtin": True, "colors": palette}
     return {
         "/api/display/test": {"active": False},
-        "/api/version": {"version": "0.9.0", "project": "BETTA HA Panel", "board": "panel4",
+        "/api/version": {"version": "0.9.0", "project": "BETTA HA Panel", "board": variant,
+                         "capabilities": demo_capabilities(variant),
                          "screen_w": 720, "screen_h": 720, "canvas_w": 720, "canvas_h": 600,
                          "max_pages": 8, "full_nav_pages": 5, "layout_max_bytes": 32768,
                          "text": {"board": "panel4", "floor": 20,
@@ -320,7 +338,7 @@ def demo_api(fixture):
 def capture_editor(fixture, output, executable, setup_only=False, hero=False, first_light=False):
     from playwright.sync_api import sync_playwright
 
-    responses = demo_api(fixture)
+    responses = demo_api(fixture, "paneljc" if hero else "panel4")
     if hero:
         # The wide 10-inch dashboard of the home page, shown as it looks in the editor.
         responses["/api/version"].update(board="paneljc", screen_w=1280, screen_h=800, canvas_w=1280, canvas_h=680,

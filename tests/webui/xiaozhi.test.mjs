@@ -29,6 +29,39 @@ test('unsupported board disables enable and hides dependent controls',async()=>{
   const s=setup({supported:false});await s.poll();
   assert.equal(s.node('xiaozhiEnabled').disabled,true);assert.equal(s.node('xiaozhiFields').hidden,true);
 });
+
+test('unknown and unsupported builds bind no controls or timers; revocation cancels a supported status read',async()=>{
+  let support=null,gets=0,signal,finish;
+  const s=setup({}, {deviceCapability:()=>support, apiGet:(_path,sig)=>{
+    gets++;signal=sig;return new Promise(resolve=>finish=resolve);
+  }});
+  for(support of [null,false]){
+    s.changed();await s.poll();await s.fire('xiaozhiEnabled','change');await s.fire('xiaozhiFontRefresh','click');
+    assert.equal(s.intervals.size,0);assert.equal(gets,0);assert.deepEqual(s.requests,[]);
+    assert.equal(s.node('xiaozhiSpectrum').children.length,0);
+  }
+  support=true;s.changed();const read=s.poll();assert.equal(gets,1);
+  support=false;s.changed();assert.equal(signal.aborted,true);
+  finish({...s.model,enabled:true,reply:'old device'});await read;
+  await s.fire('xiaozhiPair','click');assert.deepEqual(s.requests,[]);assert.equal(s.intervals.size,0);
+  assert.equal(s.node('xiaozhiConversation').hidden,true);
+});
+
+test('legacy voice discovery retries failures and ignores late replies from a previous device',async()=>{
+  let generation=1,support=null;
+  const pending=[],applied=[];
+  const s=setup({}, {deviceCapabilityGeneration:()=>generation,deviceCapabilitiesLegacy:()=>true,
+    deviceCapability:()=>support,setLegacyDeviceCapabilities:({voice_assistant})=>{support=voice_assistant;applied.push(support);},
+    apiGet:(_path,signal)=>new Promise((resolve,reject)=>pending.push({signal,resolve,reject}))});
+  s.changed();assert.equal(pending.length,1);
+  pending[0].reject(new Error('offline'));await new Promise(resolve=>setImmediate(resolve));
+  s.changed();assert.equal(pending.length,2);
+  generation++;s.changed();assert.equal(pending[1].signal.aborted,true);assert.equal(pending.length,3);
+  pending[1].resolve({supported:true});pending[2].resolve({supported:false});
+  await new Promise(resolve=>setImmediate(resolve));
+  s.changed();await s.poll();assert.deepEqual(applied,[false]);
+  assert.equal(pending.length,3);assert.equal(s.intervals.size,0);
+});
 test('reset is scoped to AI Assistant and preserves cloud pairing',async()=>{
   const s=setup({enabled:true,paired:true,volume:70});await s.fire('xiaozhiReset','click');await s.poll();
   assert.equal(s.model.enabled,false);assert.equal(s.model.volume,50);assert.equal(s.model.paired,true);
@@ -75,7 +108,7 @@ for (const leave of ['tab', 'section', 'pagehide']) test(`${leave}: return befor
     spectrum:{microphone:Array(24).fill(255),mic_active:true}},
     {apiGet:(_path,requestSignal)=>{signal=requestSignal;return new Promise(r=>resolve=r);}});
   const first=s.tick(1000);
-  if (leave==='tab') { s.document.hidden=true;s.events.visibilitychange();s.document.hidden=false; }
+  if (leave==='tab') { s.document.hidden=true;s.events.visibilitychange();s.document.hidden=false;s.events.visibilitychange(); }
   else if (leave==='pagehide') s.events.pagehide?.();
   else {
     s.node('settingsXiaozhiSection').classList.contains=()=>true;s.tick(100);

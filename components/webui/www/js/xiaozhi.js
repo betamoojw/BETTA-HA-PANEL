@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 andre68723
  */
-(() => {
+function createXiaozhiView() {
+  const lifetime = new AbortController();
+  const requests = new Set();
+  const listen = (target, event, handler) => target.addEventListener(event, handler, {signal:lifetime.signal});
+  const allowed = () => !lifetime.signal.aborted && deviceCapability("voice_assistant") === true &&
+    userAccess.authenticated && userIsAdmin();
   const node = (id) => document.getElementById(id);
   const setText = (id, value) => {
     const element = node(id), text = String(value ?? "");
@@ -24,7 +29,8 @@
   }
   function pageVisible() {
     const section = node("settingsXiaozhiSection");
-    return !document.hidden && section && !section.classList.contains("hidden") &&
+    return allowed() && !document.hidden && section && !section.classList.contains("hidden") &&
+      !node("settingsPane")?.classList.contains("hidden") &&
       (!section.checkVisibility || section.checkVisibility());
   }
   function clearSpectrum() {
@@ -211,6 +217,7 @@
     voiceActive = false; clearSpectrum(); stop(); node("xiaozhiOtto").removeAttribute("src");
   }
   function command(action, value = 0, epoch = null) {
+    if (!allowed()) return Promise.resolve(false);
     revision++;
     busy++;
     clearSpectrum();
@@ -224,15 +231,18 @@
     // Keep rapid edits and start/release in order; never silently discard an edit.
     pending = pending.then(async () => {
       const controller = new AbortController();
+      requests.add(controller);
       const deadline = setTimeout(() => controller.abort(), 10000);
       try {
+        if (!allowed()) return false;
         const body = epoch === null ? {action, value} : {action, value, epoch};
         const response = await fetch("/api/xiaozhi", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: controller.signal});
+        if (!allowed()) return false;
         if (!response.ok) throw new Error(t("xiaozhi.failed"));
         if (closing && dialogSeq === closingSeq && dialogEpoch === closingEpoch) endedSeq = closingSeq;
         return true;
-      } catch (_) { node("xiaozhiStatus").textContent = t("xiaozhi.failed"); return false; }
-      finally { clearTimeout(deadline); busy--; }
+      } catch (_) { if (allowed()) node("xiaozhiStatus").textContent = t("xiaozhi.failed"); return false; }
+      finally { clearTimeout(deadline); requests.delete(controller); busy--; }
     });
     return pending;
   }
@@ -264,9 +274,9 @@
     }
     if (capture === held && talking) await refresh();
   }
-  node("xiaozhiWakeWord").addEventListener("change", () => { wakeDirty = true; revision++; wakeFields(); });
-  node("xiaozhiWakePhrase").addEventListener("input", () => { wakeDirty = true; revision++; });
-  node("xiaozhiWakeSave").addEventListener("click", async () => {
+  listen(node("xiaozhiWakeWord"), "change", () => { wakeDirty = true; revision++; wakeFields(); });
+  listen(node("xiaozhiWakePhrase"), "input", () => { wakeDirty = true; revision++; });
+  listen(node("xiaozhiWakeSave"), "click", async () => {
     let phrase = normalizePhrase(node("xiaozhiWakePhrase").value);
     const word = Number(node("xiaozhiWakeWord").value);
     if (!Number.isInteger(word) || word < 0 || word > 3 || (word === 3 && !validPhrase(phrase))) {
@@ -279,24 +289,28 @@
     node("xiaozhiWakeWord").disabled = node("xiaozhiWakePhrase").disabled = true;
     node("xiaozhiWakeSave").disabled = true;
     node("xiaozhiWakeResult").textContent = t("xiaozhi.wake_saving");
-    if (!await command("wake_config", wakePending)) {
+    if (!await command("wake_config", wakePending) && allowed()) {
       wakePending = null; node("xiaozhiWakeSave").disabled = false;
       node("xiaozhiWakeWord").disabled = node("xiaozhiWakePhrase").disabled = false;
       node("xiaozhiWakeResult").textContent = t("xiaozhi.state.wake_config_error");
     }
   });
   async function resourceRequest(path, options = {}, timeout = 20000) {
+    if (!allowed()) throw new Error("permission");
     const controller = new AbortController();
+    requests.add(controller);
     const deadline = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await fetch(path, {...options, signal: controller.signal, cache: "no-store"});
       if (!response.ok) throw new Error(response.status === 507 ? "storage" : "upload");
-      return await response.json();
-    } finally { clearTimeout(deadline); }
+      const data=await response.json();
+      if(!allowed())throw new Error("permission");
+      return data;
+    } finally { clearTimeout(deadline); requests.delete(controller); }
   }
   const modelRequest = (options) => resourceRequest("/api/xiaozhi/wake-model", options);
   const fontPath = "/api/xiaozhi/font";
-  const fontAdmin = () => typeof userAccess !== "undefined" && userAccess.authenticated && userIsAdmin();
+  const fontAdmin = () => allowed();
   const fontState = m => m.ready ? "installed" : m.present ? "invalid" : m.partial ? "partial" : "absent";
   const removable = m => m?.can_remove === true && fontState(m) !== "absent";
   const byteCount = n => Number.isSafeInteger(n) && n >= 0;
@@ -370,7 +384,7 @@
     }
     return data;
   }
-  node("xiaozhiFontFile").addEventListener("change", () => {
+  listen(node("xiaozhiFontFile"), "change", () => {
     renderFont();
     setText("xiaozhiFontProgress", "");
   });
@@ -418,6 +432,7 @@
       if (action !== "refresh") input.value = "";
       setText("xiaozhiFontProgress", action === "remove" ? t("xiaozhi.font_removed") : "");
     } catch (err) {
+      if (!allowed()) return;
       fontMeta = null;
       // A lost response may follow a successful write. Recheck once without
       // repeating a mutation or silently discarding a partial file.
@@ -431,16 +446,16 @@
       revision++; // A late voice poll cannot undo a newer font status.
       if (fontMeta) fontReady = fontMeta.ready;
       fontBusy = false;
-      renderFont();
+      if (allowed()) renderFont();
     }
   }
-  node("xiaozhiFont").addEventListener("toggle", () => {
+  listen(node("xiaozhiFont"), "toggle", () => {
     if (node("xiaozhiFont").open) return fontAction("refresh");
   });
-  node("xiaozhiFontUpload").addEventListener("click", () => fontAction("install"));
-  node("xiaozhiFontRemove").addEventListener("click", () => fontAction("remove"));
-  node("xiaozhiFontRefresh").addEventListener("click", () => fontAction("refresh"));
-  node("xiaozhiModelFile").addEventListener("change", async (event) => {
+  listen(node("xiaozhiFontUpload"), "click", () => fontAction("install"));
+  listen(node("xiaozhiFontRemove"), "click", () => fontAction("remove"));
+  listen(node("xiaozhiFontRefresh"), "click", () => fontAction("refresh"));
+  listen(node("xiaozhiModelFile"), "change", async (event) => {
     const file = event.target.files?.[0]; if (!file) return;
     busy++; revision++; event.target.disabled = true;
     try {
@@ -452,41 +467,93 @@
         node("xiaozhiWakeResult").textContent = `${Math.min(100, Math.round((offset + 32768) * 100 / file.size))}%`;
         await new Promise(resolve => setTimeout(resolve, 150));
       }
-      node("xiaozhiWakeResult").textContent = t("xiaozhi.model_ready");
-    } catch (_) { node("xiaozhiWakeResult").textContent = t("xiaozhi.model_failed"); }
-    finally { busy--; event.target.disabled = false; event.target.value = ""; }
+      if (allowed()) node("xiaozhiWakeResult").textContent = t("xiaozhi.model_ready");
+    } catch (_) { if (allowed()) node("xiaozhiWakeResult").textContent = t("xiaozhi.model_failed"); }
+    finally { busy--; if (allowed()) { event.target.disabled = false; event.target.value = ""; } }
   });
-  node("xiaozhiEnabled").addEventListener("change", (e) => command(e.target.checked ? "enable" : "disable"));
-  node("xiaozhiWake").addEventListener("change", (e) => command("wake", e.target.checked ? 1 : 0));
-  node("xiaozhiDuplex").addEventListener("change", (e) => command("duplex", e.target.checked ? 1 : 0));
-  node("xiaozhiEmoji").addEventListener("change", (e) => {
+  listen(node("xiaozhiEnabled"), "change", (e) => command(e.target.checked ? "enable" : "disable"));
+  listen(node("xiaozhiWake"), "change", (e) => command("wake", e.target.checked ? 1 : 0));
+  listen(node("xiaozhiDuplex"), "change", (e) => command("duplex", e.target.checked ? 1 : 0));
+  listen(node("xiaozhiEmoji"), "change", (e) => {
     const value = Number(e.target.value);
     if (value === 0 || value === 1) return command("emoji", value);
   });
-  node("xiaozhiPair").addEventListener("click", () => command("pair"));
-  node("xiaozhiReset").addEventListener("click", async () => { if (await command("reset")) { wakeDirty = false; wakePending = null; node("xiaozhiWakeResult").textContent = ""; } });
-  node("xiaozhiStop").addEventListener("click", () => {
+  listen(node("xiaozhiPair"), "click", () => command("pair"));
+  listen(node("xiaozhiReset"), "click", async () => { if (await command("reset")) { wakeDirty = false; wakePending = null; node("xiaozhiWakeResult").textContent = ""; } });
+  listen(node("xiaozhiStop"), "click", () => {
     if (!statusReady) return;
     talking = false;
     return command(dialogSeq === null ? "disconnect" : "dismiss", dialogSeq ?? 0, dialogEpoch);
   });
-  node("xiaozhiVolume").addEventListener("change", (e) => command("volume", Number(e.target.value)));
-  node("xiaozhiTalk").addEventListener("pointerdown", start);
-  node("xiaozhiTalk").addEventListener("keydown", start);
-  node("xiaozhiTalk").addEventListener("keyup", stop);
-  window.addEventListener("pointerup", stop);
-  window.addEventListener("pointercancel", stop);
-  window.addEventListener("blur", stop);
-  window.addEventListener("pagehide", leaveView);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) leaveView();
-  });
+  listen(node("xiaozhiVolume"), "change", (e) => command("volume", Number(e.target.value)));
+  listen(node("xiaozhiTalk"), "pointerdown", start);
+  listen(node("xiaozhiTalk"), "keydown", start);
+  listen(node("xiaozhiTalk"), "keyup", stop);
+  listen(window, "pointerup", stop);
+  listen(window, "pointercancel", stop);
+  listen(window, "blur", stop);
+  listen(window, "pagehide", leaveView);
+  listen(document, "visibilitychange", viewChanged);
   // Idle settings poll slowly. Active conversations share the same bounded,
   // single-flight status request; no additional audio or WebSocket connection.
-  setInterval(() => { if (!voiceActive) return refresh(); }, 1000);
-  setInterval(() => { if (voiceActive) return refresh(); }, 200);
-  setInterval(() => {
-    if (!pageVisible()) { leaveView(); return; }
-    if (spectrumVisible && spectrumNow() - spectrumAt >= 350) clearSpectrum();
-  }, 100);
+  let timers = [];
+  function viewChanged() {
+    if (!pageVisible()) {
+      for (const id of timers) clearInterval(id);
+      timers = [];
+      leaveView(); return;
+    }
+    if (timers.length) return;
+    timers.push(setInterval(() => { if (!voiceActive) return refresh(); }, 1000));
+    timers.push(setInterval(() => { if (voiceActive) return refresh(); }, 200));
+    timers.push(setInterval(() => {
+      if (!pageVisible()) { leaveView(); return; }
+      if (spectrumVisible && spectrumNow() - spectrumAt >= 350) clearSpectrum();
+    }, 100));
+  }
+  return {viewChanged, dispose() {
+    lifetime.abort(); revision++;
+    for (const controller of requests) controller.abort();
+    viewChanged(); hideConversation(); showFontState(undefined);
+    node("xiaozhiFields").hidden = true;
+    node("xiaozhiWakeResult").textContent = node("xiaozhiCode").textContent = "";
+    node("xiaozhiFontFile").value = node("xiaozhiModelFile").value = "";
+    node("xiaozhiModelFile").disabled = false;
+    spectrum?.replaceChildren();
+  }};
+}
+
+// Old images report voice support only through the assistant status endpoint.
+// Discover it once per device, without polling an unknown or unsupported build.
+(() => {
+  let view, generation, probe;
+  window.xiaozhiCapabilitiesChanged = () => {
+    const current = deviceCapabilityGeneration();
+    const admin = userAccess.authenticated && userIsAdmin();
+    const support = deviceCapability("voice_assistant");
+    if (current !== generation || !admin || support !== true) {
+      view?.dispose(); view = null;
+    }
+    if (current !== generation || !admin || !deviceCapabilitiesLegacy()) {
+      probe?.abort(); probe = null;
+    }
+    generation = current;
+    if (!admin) return;
+    if (support === true) {
+      const section = document.getElementById("settingsXiaozhiSection");
+      if (!view && section && !section.classList.contains("hidden") &&
+          !document.getElementById("settingsPane")?.classList.contains("hidden")) view = createXiaozhiView();
+      view?.viewChanged();
+    } else if (support === null && deviceCapabilitiesLegacy() && !probe) {
+      const controller = new AbortController();
+      probe = controller;
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      apiGet("/api/xiaozhi", controller.signal).then(data => {
+        if (!controller.signal.aborted && current === deviceCapabilityGeneration() && userAccess.authenticated && userIsAdmin())
+          setLegacyDeviceCapabilities({voice_assistant:data.supported});
+      }).catch(() => {}).finally(() => {
+        clearTimeout(timeout); if (probe === controller) probe = null;
+      });
+    }
+  };
 })();

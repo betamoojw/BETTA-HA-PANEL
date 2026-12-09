@@ -10,6 +10,7 @@
 static httpd_uri_t routes[3];
 static unsigned route_count, calls, guard_calls, request_count;
 static int last_value, response_code;
+static esp_err_t command_result = ESP_OK;
 static char last_action[16], response[4096];
 static xiaozhi_status_t snapshot;
 
@@ -19,7 +20,7 @@ esp_err_t xiaozhi_command(const char *action, int value)
     ++calls;
     snprintf(last_action, sizeof(last_action), "%s", action);
     last_value = value;
-    return ESP_OK;
+    return command_result;
 }
 esp_err_t xiaozhi_configure_wake(int word, const char *phrase)
 { (void)word; (void)phrase; assert(!"Unexpected wake command"); return ESP_FAIL; }
@@ -67,6 +68,11 @@ int main(void)
     assert(routes[0].method == HTTP_GET && routes[1].method == HTTP_POST);
     assert(!strcmp(routes[1].uri, "/api/xiaozhi"));
     snapshot.dialog_epoch = 7;
+    command_result = ESP_ERR_NOT_SUPPORTED;
+    request("{\"action\":\"dialog\"}", 404, 1);
+    command_result = ESP_ERR_TIMEOUT;
+    request("{\"action\":\"dialog\"}", 503, 1);
+    command_result = ESP_OK;
     request("{\"action\":\"dialog\"}", 202, 1);
     assert(!strcmp(last_action, "dialog"));
     request("{\"action\":\"dismiss\",\"epoch\":7,\"value\":42}", 202, 1);

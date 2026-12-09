@@ -38,7 +38,7 @@ const NOT_BACKED_UP = new Set([
   "mqtt.password_set", "mqtt.configured", "mqtt.connected", "mqtt.command_topic",
   "device.id", "device.name", // the id and name derive from the room
   "security.password_set", "security.user",
-  "hardware.sound_supported", "hardware.rotation_supported", // capabilities of the board, not choices
+  "hardware.sound_supported", "hardware.rotation_supported", "hardware.auto_rotation_supported", // capabilities of the board, not choices
 ]);
 
 test("the firmware's settings reply was parsed", () => {
@@ -49,6 +49,7 @@ test("the firmware's settings reply was parsed", () => {
 
 test("every setting the panel reports comes back through the backup", () => {
   const { run } = loadEditor();
+  run("acceptDeviceVersion({capabilities:{schema_version:1,features:{sound:true,auto_brightness:true,presence_detection:true,rotation:true,auto_rotation:true}}})");
   const reported = reportedKeys();
   const settings = {};
   for (const key of reported) {

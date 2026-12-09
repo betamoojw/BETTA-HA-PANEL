@@ -190,6 +190,15 @@ static esp_err_t command(httpd_req_t *req)
         err = xiaozhi_command(a->valuestring, cJSON_IsNumber(v) ? v->valueint : 0);
     }
     cJSON_Delete(j);
+    if (err == ESP_ERR_NOT_SUPPORTED)
+    {
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Voice assistant command unsupported");
+    }
+    if (err == ESP_ERR_TIMEOUT || err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_STATE)
+    {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "Voice assistant temporarily unavailable");
+    }
     if (err != ESP_OK)
     {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Command unavailable or invalid");

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 andre68723
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { loadEditor } from "./load_editor.mjs";
 
 function setup() {
@@ -20,7 +20,11 @@ function setup() {
         closest(selector) { return this.matches(selector) ? this : this.parentElement?.closest(selector) || null; },
         querySelectorAll(selector) { return this.children.flatMap(c => [ ...(c.matches(selector) ? [c] : []), ...c.querySelectorAll(selector)]); },
         querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
-        append(...children) { for (const child of children) { child.remove(); child.parentElement=this; this.children.push(child); } },
+        append(...children) { for (let child of children) {
+          if(typeof child==="string"){const text=node("#text");text.textContent=child;child=text;}
+          child.remove(); child.parentElement=this; this.children.push(child);
+        } },
+        get firstElementChild(){return this.children.find(c=>c.tagName!=="#TEXT") || null;},
         before(other) { if(this.parentElement) { const p=this.parentElement; p.children.splice(p.children.indexOf(this),0,other); other.parentElement=p; } },
         remove() { if(this.parentElement) { const p=this.parentElement; p.children=p.children.filter(c=>c!==this); this.parentElement=null; } },
         addEventListener(type,fn) { this.listeners[type]=fn; },
@@ -40,6 +44,44 @@ function setup() {
   `);
   return run;
 }
+
+test("camera headings, action labels and expanded or collapsed hints follow live language changes", async () => {
+  const html = readFileSync(new URL("../../components/webui/www/index.html", import.meta.url), "utf8");
+  const camera = html.split('<h2 id="settingsCameraHeading"')[1].split('</section>')[0];
+  const keys = [...camera.matchAll(/data-i18n-key="(cam\.[^"]+)"/g)].map(match => match[1]);
+  assert.ok(keys.includes('cam.title') && keys.includes('cam.sources_hint') && keys.includes('cam.privacy'));
+  const run = setup();
+  run(`
+    root.id='settingsCameraSection';
+    const keys=${JSON.stringify(keys)};
+    const marked=Object.fromEntries(keys.map(key=>{
+      const el=node('p');el.dataset.i18nKey=key;el.textContent=t(key);root.append(el);return [key,el];
+    }));
+    const protectedLabel=node('label'), input=node('input');protectedLabel.append(input);
+    protectedLabel.dataset.i18nKey='cam.title';
+    document.querySelectorAll=selector=>selector==='[data-i18n-key]'?[...Object.values(marked),protectedLabel]:[];
+    editor.languageCatalog=[{code:'de'},{code:'en'}];loadEffectiveTranslation=async()=>({});
+    const privacy=marked['cam.privacy'], sources=marked['cam.sources_hint'];
+    shortenHint(privacy);shortenHint(sources);
+    const toggle=privacy.querySelector('button');toggle.listeners.click(click);
+  `);
+  for (const language of ["de","en"]) {
+    await run(`loadI18nLanguage('${language}')`);
+    assert.equal(run("marked['cam.title'].textContent"),language === "de" ? "Kameras" : "Cameras");
+    assert.equal(run("privacy.querySelector('button')===toggle"),true);
+    assert.equal(run("hintTextSpan(privacy).textContent"),run("t('cam.privacy')"));
+    assert.equal(run("toggle.attributes['aria-expanded']"),"true");
+    assert.equal(run("toggle.attributes['aria-label']"),run("t('inspector.hint_more')"));
+    assert.equal(run("sources.dataset.hintFull"),run("t('cam.sources_hint')"));
+    assert.equal(run("hintTextSpan(sources).textContent"),run("hintFirstSentence(t('cam.sources_hint'),sources)"));
+    assert.equal(run("sources.querySelector('button').attributes['aria-expanded']"),"false");
+    assert.ok(run("keys.every(key=>(marked[key].dataset.hintFull ?? marked[key].textContent)===t(key))"));
+    assert.ok(run("protectedLabel.firstElementChild===input"));
+  }
+  await run("loadEffectiveTranslation=async()=>({web:{cam:{privacy:'Short override'}}});loadI18nLanguage('de')");
+  assert.equal(run("privacy.textContent"),"Short override");
+  assert.equal(run("privacy.querySelector('button')"),null);
+});
 
 for (const open of ["0", "1"]) {
   test(`Inspector help opens the complete legacy text directly in a popup (${open})`, () => {

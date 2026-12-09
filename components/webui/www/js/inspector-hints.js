@@ -48,15 +48,15 @@ function setHintOpen(el, open) {
   if (button) button.setAttribute("aria-expanded", open ? "true" : "false");
 }
 
-function shortenHint(el) {
+function shortenHint(el, translatedText) {
   if (el.closest("#inspectorSection") || el.closest("#pageInspectorSection")) {
     presentInspectorHint(el);
     return;
   }
   const span = hintTextSpan(el);
-  if (span && el.dataset.hintShown !== undefined && span.textContent === el.dataset.hintShown) return; // our own text
+  if (translatedText === undefined && span && el.dataset.hintShown !== undefined && span.textContent === el.dataset.hintShown) return; // our own text
   // Text set from outside replaces our span and button, so what is left is the new full text.
-  const full = (span ? span.textContent : el.textContent).trim();
+  const full = (translatedText ?? (span ? span.textContent : el.textContent)).trim();
   if (!hintShortenable(el, full)) {
     if (span) el.textContent = full;
     delete el.dataset.hintShown;
@@ -66,21 +66,24 @@ function shortenHint(el) {
   }
   const open = el.dataset.hintOpen === "1";
   el.dataset.hintFull = full;
-  el.textContent = "";
-  const textSpan = document.createElement("span");
-  textSpan.className = "hint-text";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "hint-toggle";
-  button.textContent = "ℹ️";
+  let button = span && el.querySelector(":scope > .hint-toggle");
+  if (!button) {
+    el.textContent = "";
+    const textSpan = document.createElement("span");
+    textSpan.className = "hint-text";
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "hint-toggle";
+    button.textContent = "ℹ️";
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setHintOpen(el, el.dataset.hintOpen !== "1");
+    });
+    el.append(textSpan, " ", button);
+  }
   button.title = t("inspector.hint_more");
   button.setAttribute("aria-label", t("inspector.hint_more"));
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setHintOpen(el, el.dataset.hintOpen !== "1");
-  });
-  el.append(textSpan, " ", button);
   setHintOpen(el, open);
 }
 

@@ -17,9 +17,9 @@ export function hexBytes(input) {
   return digits.match(/../g).map(pair => parseInt(pair, 16));
 }
 
-async function request(path, method = "GET", body) {
+async function request(signal, path, method = "GET", body) {
   const response = await fetch("/api/board/" + path, {
-    method, cache: "no-store",
+    method, signal, cache: "no-store",
     headers: body && { "Content-Type": "application/json", "X-Betta-Request": "1" },
     body: body && JSON.stringify(body),
   });
@@ -31,49 +31,53 @@ async function request(path, method = "GET", body) {
   return result;
 }
 
-export async function openBoardIo(form, language) {
+export async function openBoardIo(form, language, relayCount, rs485, signal) {
   const [relay, on, off, refresh, apply, send, read, empty, invalid] = labels[String(language).toLowerCase()] || labels.en;
   const panel = document.createElement("fieldset");
   const row = channel => `<div>${relay} ${channel} <output id="relay${channel}">—</output>
     <button type="button" data-channel="${channel}" data-level="1" disabled>${on}</button>
     <button type="button" data-channel="${channel}" data-level="0" disabled>${off}</button></div>`;
-  panel.innerHTML = `<legend>ETH-2RO</legend>${row(1)}${row(2)}
-    <button type="button" data-action="refresh">${refresh}</button>
-    <label>RS485 · 8N1 <input type="number" min="1200" max="115200" step="1" value="115200" aria-label="Baud"></label>
+  const channels = Array.from({length:Math.min(relayCount, 2)}, (_, i) => i + 1);
+  const serial = rs485 ? `<label>RS485 · 8N1 <input type="number" min="1200" max="115200" step="1" value="115200" aria-label="Baud"></label>
     <button type="button" data-action="baud" disabled>${apply}</button>
     <label>TX (hex)<input type="text" maxlength="191" placeholder="01 03 00 00" spellcheck="false"></label>
     <button type="button" data-action="tx" disabled>${send}</button>
-    <button type="button" data-action="rx" disabled>RX · ${read}</button>
+    <button type="button" data-action="rx" disabled>RX · ${read}</button>` : "";
+  panel.innerHTML = `<legend>ETH-2RO</legend>${channels.map(row).join("")}
+    <button type="button" data-action="refresh">${refresh}</button>${serial}
     <output role="status"></output>`;
   form.replaceChildren(panel);
   const status = panel.querySelector('[role="status"]');
   const rate = panel.querySelector('input[type="number"]');
   function showState(state) {
-    for (const channel of [1, 2]) {
+    for (const channel of channels) {
       const value = state.relays?.[channel - 1];
       panel.querySelector("#relay" + channel).textContent = typeof value === "boolean" ? (value ? on : off) : "—";
       for (const button of panel.querySelectorAll(`[data-channel="${channel}"]`)) button.disabled = typeof value !== "boolean";
     }
-    for (const action of ["baud", "rx", "tx"]) panel.querySelector(`[data-action="${action}"]`).disabled = !state.baud;
-    rate.value = state.baud || "";
+    if (rs485) {
+      for (const action of ["baud", "rx", "tx"]) panel.querySelector(`[data-action="${action}"]`).disabled = !state.baud;
+      rate.value = state.baud || "";
+    }
   }
   async function run(button) {
+    if (signal.aborted) return;
     panel.disabled = true;
     status.textContent = "";
     try {
-      if (!button || button.dataset.action === "refresh") showState(await request("io"));
+      if (!button || button.dataset.action === "refresh") showState(await request(signal, "io"));
       else if (button.dataset.channel) {
-        showState(await request("relay", "PUT", { channel: Number(button.dataset.channel), on: button.dataset.level === "1" }));
+        showState(await request(signal, "relay", "PUT", { channel: Number(button.dataset.channel), on: button.dataset.level === "1" }));
       } else if (button.dataset.action === "baud") {
         if (!rate.value || !rate.reportValidity()) return;
-        showState(await request("rs485", "POST", { baud: Number(rate.value) }));
+        showState(await request(signal, "rs485", "POST", { baud: Number(rate.value) }));
       } else if (button.dataset.action === "rx") {
-        const { rx } = await request("rs485", "POST", { read: true });
+        const { rx } = await request(signal, "rs485", "POST", { read: true });
         status.textContent = rx ? "RX: " + rx.match(/../g).join(" ") : empty;
       } else if (button.dataset.action === "tx") {
         const bytes = hexBytes(panel.querySelector('input[type="text"]').value);
         if (!bytes) throw new Error(invalid);
-        const { sent } = await request("rs485", "POST", { tx: bytes });
+        const { sent } = await request(signal, "rs485", "POST", { tx: bytes });
         status.textContent = `TX: ${sent} B`;
       }
     } catch (error) { status.textContent = error.message; }

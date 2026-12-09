@@ -1334,6 +1334,8 @@ const WEB_I18N_BUILTIN = {
     "settings.backup.invalid": "This is not a BETTA backup file.",
     "settings.backup.confirm": "Restore this backup? The layout, settings, themes and translations of this panel are replaced and the panel restarts. Passwords and the token have to be entered again.",
     "settings.backup.restoring": "Restoring...",
+    "settings.capabilities.retry": "Retry hardware detection",
+    "settings.backup.skipped": "Skipped settings unavailable on this panel: {fields}.",
     "settings.backup.restored": "Restored. The panel restarts; enter the Wi-Fi password and the Home Assistant token if they are missing.",
     "settings.backup.failed": "Backup failed: ",
     "settings.status.heading": "Device status",

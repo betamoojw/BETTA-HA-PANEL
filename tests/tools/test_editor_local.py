@@ -42,6 +42,42 @@ class LocalCapacityHandlerTest(unittest.TestCase):
         handler.rfile = io.BytesIO(raw)
         return handler.do_GET() if method == 'GET' else handler.mutation()
 
+    def test_default_board_capabilities_and_external_camera_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for variant in ('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3'):
+                with self.subTest(variant=variant):
+                    handler = self.handler(variant, directory)
+                    manifest = self.request(handler, '/api/version')[1]['capabilities']
+                    self.assertEqual(manifest['schema_version'], 1)
+                    self.assertEqual(manifest['limits']['relay_count'], 2 if variant.startswith('panel86-') else 0)
+                    path = '/api/camera/config'
+                    io_status, io = self.request(handler, '/api/board/io')
+                    self.assertEqual(io_status, 200 if variant.startswith('panel86-') else 404)
+                    if io_status == 200:
+                        self.assertEqual(io['relays'], [False, False])
+                        self.assertEqual(io['baud'], 115200)
+                    config = self.request(handler, path)[1]
+                    self.assertEqual(config['motion_supported'], manifest['features']['ambient_camera'])
+                    self.assertEqual(config['supported'], variant == 'panel10')
+                    sources = [{'id': 'entry', 'name': 'Entry', 'source': 'http',
+                                'snapshot_url': 'http://example.invalid/still.jpg'}]
+                    self.assertEqual(self.request(handler, path, 'PUT', {'sources': sources})[0], 200)
+                    restored = self.request(self.handler(variant, directory), path)[1]
+                    self.assertEqual(restored['sources'][0]['id'], 'entry')
+                    self.assertEqual(restored['local'], config['local'])
+                    if not config['supported']:
+                        self.assertEqual(self.request(handler, path, 'PUT', {'sources': [], 'local': {'enabled': True}})[0], 400)
+                        self.assertEqual(self.request(handler, path)[1], restored)
+                    layout_path = '/api/layout'
+                    tile = {'id': 'preview', 'type': 'camera_tile', 'camera_source': 'entry'}
+                    layout = {'pages': [{'id': 'p1', 'widgets': [tile]}]}
+                    self.assertEqual(self.request(handler, layout_path, 'PUT', layout)[0], 200)
+                    tile['camera_source'] = 'local'
+                    expected_status = 200 if config['supported'] else 400
+                    self.assertEqual(self.request(handler, layout_path, 'PUT', layout)[0], expected_status)
+                    loaded = self.request(self.handler(variant, directory), layout_path)[1]
+                    self.assertEqual(loaded['pages'][0]['widgets'][0]['camera_source'], 'local' if config['supported'] else 'entry')
+
     def test_ha_choice_persists_and_hides_synthetic_readings_without_saving_tokens(self):
         with tempfile.TemporaryDirectory() as directory:
             handler = self.handler('panel10', directory)

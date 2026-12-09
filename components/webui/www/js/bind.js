@@ -26,9 +26,13 @@ function bindUi() {
   document.getElementById("remoteTabBtn")?.addEventListener("click", () => setActivePane("remote"));
   el.settingsTabBtn.onclick = async () => {
     setActivePane("settings");
+    await loadAppVersion();
     await loadSettings(true);
-    await loadOtaStatus(true);
   };
+  document.getElementById("deviceCapabilityRetry")?.addEventListener("click", async () => {
+    await loadAppVersion();
+    if (deviceCapabilitiesLegacy()) await loadSettings(true);
+  });
   el.addPageBtn.onclick = addPage;
   if (el.addEnergyPageBtn) {
     el.addEnergyPageBtn.onclick = addEnergyPage;
@@ -587,13 +591,13 @@ if (el.addBambuPrinterBtn) {
   }
   refreshBrightnessNow();
   setInterval(refreshBrightnessNow, 5000);
-  refreshCameraBrightnessStatus();
-  setInterval(refreshCameraBrightnessStatus, 5000);
   if (el.settingsHardwareAutoBrightness) {
-    el.settingsHardwareAutoBrightness.addEventListener("change", refreshCameraBrightnessStatus);
+    el.settingsHardwareAutoBrightness.addEventListener("change", refreshBrightnessNow);
   }
   if (el.settingsCameraTestBtn) {
     el.settingsCameraTestBtn.onclick = startCameraTest;
+    window.addEventListener("pagehide", () => stopCameraTest());
+    document.addEventListener("visibilitychange", () => { if (document.hidden) stopCameraTest(); });
   }
   bindHardwareLive();
   bindBrightnessTests();
@@ -850,6 +854,14 @@ async function bootstrap() {
     showBootError();
     return;
   }
+  const refreshDevice = async () => {
+    if (!userAccess.authenticated) return;
+    const generation = deviceCapabilityGeneration();
+    await loadAppVersion();
+    if (generation !== deviceCapabilityGeneration() && userAccess.authenticated) await loadSettings(true);
+  };
+  window.addEventListener("online", refreshDevice);
+  window.addEventListener("pageshow", event => { if (event.persisted) void refreshDevice(); });
   const stage = userIsAdmin() ? provisioningStageForSettings(settings) : null;
   // A panel that has no Wi-Fi yet and still has the default language: follow the browser and store it
   // together with the Wi-Fi settings, so the panel screens speak the same language afterwards.

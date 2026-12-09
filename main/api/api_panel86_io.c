@@ -122,7 +122,7 @@ static esp_err_t io_command(httpd_req_t *req)
     cJSON *root = memchr(text, 0, length) ? NULL : cJSON_ParseWithLengthOpts(text, length + 1, NULL, true);
     esp_err_t result;
     if (req->method == HTTP_PUT && cJSON_IsObject(root) && cJSON_GetArraySize(root) == 2 &&
-        integer_in_range(cJSON_GetObjectItemCaseSensitive(root, "channel"), 1, 2) &&
+        integer_in_range(cJSON_GetObjectItemCaseSensitive(root, "channel"), 1, PANEL86_RELAY_COUNT) &&
         cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(root, "on")))
     {
         int channel = cJSON_GetObjectItemCaseSensitive(root, "channel")->valueint;

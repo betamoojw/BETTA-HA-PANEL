@@ -16,6 +16,8 @@
 
 #include "app_events.h"
 #include "app_config.h"
+#include "camera/camera_output.h"
+#include "device_capabilities.h"
 #include "ha/ha_client.h"
 #include "layout/layout_store.h"
 #include "layout/layout_validate.h"
@@ -185,6 +187,27 @@ esp_err_t api_layout_put_handler(httpd_req_t *req)
                                    "Too many pages for the current display width. Reduce pages or rotate back before saving.");
     }
     free(buf);
+    if (!camera_output_available() && device_layout_adds_local_camera(edited, NULL))
+    {
+        /* A layout from an earlier build can retain dormant local bindings. Only consult storage
+         * when such a binding is present, and never replace a layout we failed to read. */
+        char *stored = NULL;
+        esp_err_t loaded = layout_store_load(&stored);
+        cJSON *previous = loaded == ESP_OK ? cJSON_Parse(stored) : NULL;
+        free(stored);
+        if (loaded != ESP_ERR_NOT_FOUND && !previous)
+        {
+            cJSON_Delete(edited);
+            return httpd_resp_send_500(req);
+        }
+        bool adds_local = device_layout_adds_local_camera(edited, previous);
+        cJSON_Delete(previous);
+        if (adds_local)
+        {
+            cJSON_Delete(edited);
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Built-in camera widgets are unsupported on this device");
+        }
+    }
     buf = cJSON_PrintUnformatted(edited);
     cJSON_Delete(edited);
     if (!buf)

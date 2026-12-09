@@ -22,6 +22,7 @@ the dim delay and the behavior afterwards belong together under **When idle**.
 or automatic room-light adjustment. The dashboard stays visible. Adjusting the slider updates the running test and
 saves the chosen setting normally; it does not extend the test. **Stop test**, a touch on the panel, or the timeout
 returns to brightness for use. The first touch only ends the test, including at 0 %, and operates no widget.
+After reopening Settings, you can adjust the slider immediately. A quick drag saves the last percentage you chose.
 The night schedule is unchanged. The panel ends the test even if the browser disconnects.
 
 

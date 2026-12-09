@@ -1,7 +1,60 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 -->
 # Hardware-aware editor validation
 
-The comparison uses the Windows checkout of `dev_new` at `e2d8a959` and the local capability changes. All browser sessions used loopback and synthetic device responses. See the [capability contract and default board profiles](hardware-capabilities.md) for the build selectors and the distinction between support and current availability.
+The offline comparison uses the Windows checkout of `dev_new` at `e2d8a959` and the local capability changes. Its browser sessions used loopback and synthetic device responses. The COM26 check below uses the editor served by a Guition panel. See the [capability contract and default board profiles](hardware-capabilities.md) for the build selectors and the distinction between support and current availability.
+
+## Guition COM26 board check, 2026-12-09
+
+The Windows `panels3` build used clean commit `936d7e32fe2aeba96ce0576a1a76b590712628d1` and ESP-IDF 6.1.1. The application was 4,609,616 bytes, leaving 2,206,128 bytes in each 6,815,744-byte OTA slot. Its SHA-256 was `fe056a595d38b4713b34dd1f06d2573314f3b7a547d1064dbd967754e08828ad`. The linked ELF SHA-256 was `11e4180b8f568e9740596b908a29aeb45cdb8ee46ac8f2f3d0bb8bc36e31a13f`.
+
+The authenticated editor and serial ROM identified the same ESP32-S3-4848S040, ESP32-S3 revision 0.2. Before programming, the device reported `622b2ec7` running from valid `ota_1`. The 16 MiB flash backup matched the chip digest, the original application matched the previous archived BIN, and the stored layout matched the HTTP export. The backup held five pages, 13 widgets, zero graph widgets, zero local graph history files and zero retained crash reports. There were no local history samples for a record-by-record comparison.
+
+Only the application sectors starting at `0x6a0000` were written. The complete `ota_1` readback matched the new BIN followed by the original slot tail. Its SHA-256 was `9d3b9692cb7d0f68aee69989688f12a75c9a0c5b2a7ef09161edf59de6eb8816`. Before reset, both ranges outside the slot and the individual data partitions matched their pre-write digests. Serial showed an application load from `0x6a0000` and ELF prefix `11e4180b8`. The running API reported `936d7e32`, project build stamp `2026-12-09 05:29:22`, valid `ota_1` and idle OTA. The separate ESP-IDF application descriptor contained `2026-12-07 21:36:05` in both the BIN and the boot log. The boot counter advanced from 174 to 175 and stayed there through the editor tests. The JavaScript served by the device matched the archived firmware bundle byte for byte.
+
+| Check on the running panel | Evidence |
+| --- | --- |
+| Manual brightness | Chrome moved the slider from 100% to 70%. The operator saw the screen dim and brighten again. The device preview reported 100% and 70%, and 70% persisted through explicit Save and editor reload. The final live and explicit saves both sent 100%, and the device returned 100%. No optical brightness measurement was taken. |
+| Settings request contents | All five settings PUTs (three live, two explicit saves) returned HTTP 200. All omitted `auto_brightness`, `auto_rotation`, `presence_wake`, `night_presence_wake`, `presence_sensitivity`, `sound_enabled`, `sound_volume` and `sound_night_mute`. They retained the supported manual rotation field. |
+
+An immediate attempt to restore brightness just after reopening Settings sent 100% to the temporary preview, but the following live settings PUT still carried 70%. The test detected the missing 100% save. After letting the settings form finish loading, the live write and explicit Save both carried 100%. The brightness change visible on the glass alone did not establish persistence.
+
+The HTTP layout, camera configuration, KNX registry, user list, themes and language catalog were byte-identical to their pre-flash exports. Login protection returned HTTP 401 for anonymous layout access. Between the first and last snapshots on the new firmware, only the live clock and signal strength changed in the settings response. The new API also exposes the HA enable flag and connection epoch that were absent from the previous firmware.
+
+## Guition brightness save order, offline follow-up
+
+On COM26 running `936d7e32`, Chrome sent the 100% preview at 40,615 ms and the 70% settings write at 40,850 ms relative to the start of the recorded session. Both returned HTTP 200. The recording captured the writes. The order of the settings read and the form repaint was reproduced separately on loopback.
+
+Chrome 158 loaded the actual compressed editor files embedded in each Windows BIN. The local S3 API started at 70%. On reopening Settings, the test held the GET response, moved the slider through 78%, 92% and 100%, then delivered the old 70% response between the 80 ms preview and 300 ms autosave timers. The browser clock controlled those deadlines.
+
+| Embedded editor | Preview POST | Automatic settings PUT | API readback | Slider after full browser reload |
+| --- | ---: | ---: | ---: | ---: |
+| COM26 baseline bundle `090d3e3fc063b207`, run locally | 100% | 70% | 70% | 70% |
+| Fixed bundle `72c2d97494ed9ecd`, run locally | 100% | 100% | 100% | 100% |
+
+The original timer sampled the form after the GET had repainted it. The fix captures the supported hardware settings at the edit, protects overlapping reads and orders automatic writes with explicit Save. In a second sequence, Chrome held a 75% write in flight and pressed Save immediately after dragging back to 100%. Exactly two settings writes reached the local API, first 75% and then 100%. The API and the reloaded slider both returned 100%. All recorded settings writes omitted the eight unsupported S3 fields listed above.
+
+Seven event regressions cover late reads before preview, between timers and after acknowledgement, rapid input, delayed language rendering, immediate Save, failed-write recovery and a device change. A fresh read can still display a change from another client. All 770 Web tests and all 22 local editor API tests passed. The COM26 retest below used the same fixed editor.
+
+The Windows ESP-IDF 6.1.1 `panels3` candidate reports source `936d7e32-dirty` and project build time `2026-12-09 06:12:19`. Its 4,609,984-byte BIN is 368 bytes larger than the COM26 baseline and leaves 2,205,760 bytes in each OTA slot. SHA-256 is `37078d7d2b60d6aee9c129fcb57283eafb2a5d0efa1d3db53e91d6a395ead440`. The application descriptor matched the archived ELF digest. The partition table, effective `sdkconfig` and S3 dependency lock matched the baseline byte for byte.
+
+## Guition COM26 brightness save order, 2026-12-09
+
+Before programming, the serial ROM and authenticated editor identified the same Guition ESP32-S3 revision 0.2. The 16 MiB flash backup matched the chip digest. Its `ota_1` matched the previous archived slot (`9d3b9692…`), and its stored layout matched the web export. Only application sectors in `ota_1` were programmed. All 6,815,744 bytes read back matched the `37078d7d` BIN and the original slot tail. The full slot SHA-256 was `5c02b811d4cb85f92cd0b30d14e1affa8a4c84b5d5693afdfde267c5b093eb53`. Both ranges outside the slot and each other partition matched before reset.
+
+Serial recorded the boot from `0x6a0000` with ELF prefix `b2a897838`. The running API reported `936d7e32-dirty`, build `06:12:19`, valid `ota_1` and idle OTA. The boot count advanced from 175 to 176 and stayed at 176 through both tests. The HTML and JavaScript served by the panel matched the archived build byte for byte.
+
+Chrome opened the editor directly from the panel. In each trial, it started the active brightness preview at 100%, saved 70% and verified 70% through a separate settings read. It then left Settings, reopened it and immediately dragged to 100%. All times below were measured in the browser with ordinary network delivery.
+
+| Save path | Reopen to final slider input | Device preview | Settings PUT after reopen | API and slider after full reload |
+| --- | ---: | ---: | --- | ---: |
+| Automatic | 112 ms | 100% | One PUT with 100%, about 309 ms after input | 100% |
+| Immediate Save | 113 ms | 100% | Save clicked 50 ms after input, one PUT with 100% | 100% |
+
+The operator watched both trials on the physical LCD. In each trial the screen visibly dimmed at the 70% step and brightened again at the 100% step. The percentages came from the preview and settings readbacks. Luminance was not measured.
+
+Both settings reads issued on reopening returned the saved 70%. The browser finished recording their response bodies 8 ms and 23 ms after the respective final slider inputs. These timestamps describe HTTP observation. The earlier loopback test controlled exactly when an old response could repaint the form. Across the two board trials, all four settings PUTs returned HTTP 200, retained manual rotation and omitted the eight unsupported fields enumerated in the first board check, including `auto_brightness`. The manual Save produced no duplicate autosave. Both previews ended and the original active brightness of 100% was restored through the editor.
+
+Final exports matched the pre-flash layout (five pages, 13 widgets), KNX registry (enabled, zero objects), camera configuration, users, themes and language catalog byte for byte. The settings responses differed only in live time and Wi-Fi signal strength. Dim and night brightness remained 50% and 1%. Anonymous layout access returned HTTP 401. The flash backup contained no graph widgets or local history files for sample-by-sample comparison, and no retained crash reports were present.
 
 ## Browser and API evidence
 

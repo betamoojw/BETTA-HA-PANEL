@@ -908,6 +908,8 @@ async function scanWifiNetworks(scope = "settings") {
 
 async function loadSettings(silent = false) {
   const generation = deviceCapabilityGeneration();
+  // Only a read started after the latest write settled can replace its hardware values.
+  const settledEdit = hardwareEdit?.pending ? null : hardwareEdit;
   if (!silent) {
     setStatus(t("status.loading_settings"));
   }
@@ -925,6 +927,9 @@ async function loadSettings(silent = false) {
       settings.ha = { ...settings.ha, enabled: settings.time.ha_enabled, epoch: settings.time.ha_epoch };
     }
     const previous = editor.settings?.ha;
+    if (userIsAdmin() && hardwareEdit && hardwareEdit !== settledEdit && hardwareEdit.generation === generation) {
+      settings.hardware = { ...settings.hardware, ...hardwareEdit.values };
+    }
     editor.settings = settings;
     haAccess.applied = haRequest;
     haStateChanged(previous);
@@ -2220,16 +2225,40 @@ function readHardwareSettings() {
 }
 
 let hardwareLiveTimer = null;
+let hardwareEdit = null;
+let hardwareWrites = Promise.resolve();
+
+function rememberHardwareEdit(values) {
+  clearTimeout(hardwareLiveTimer);
+  hardwareEdit = { values, generation: deviceCapabilityGeneration(), pending: true };
+  // A settings read may already be awaiting translations before it renders the form.
+  if (editor.settings) editor.settings.hardware = { ...editor.settings.hardware, ...values };
+  return hardwareEdit;
+}
+
+function writeHardwareSettings(edit, fullSettings) {
+  const send = async () => {
+    if (!userAccess.authenticated || !userIsAdmin() || edit.generation !== deviceCapabilityGeneration()) {
+      if (fullSettings) throw new Error(t("common.request_failed"));
+      return;
+    }
+    if (!fullSettings && edit !== hardwareEdit) return;
+    return putSettings(fullSettings || { hardware: edit.values, reboot: false });
+  };
+  // Explicit Save and debounced writes must reach the same endpoint in edit order.
+  const write = hardwareWrites.then(send, send);
+  hardwareWrites = write;
+  return write.finally(() => { edit.pending = false; });
+}
+
 function pushHardwareLive(event) {
   const requirement = event?.target?.closest?.("[data-requires-capability]")?.dataset.requiresCapability;
   if (requirement && !requirement.split(" ").some(key => deviceCapability(key) === true)) return;
-  const generation = deviceCapabilityGeneration();
-  clearTimeout(hardwareLiveTimer);
+  if (!userAccess.authenticated || !userIsAdmin()) return;
+  const edit = rememberHardwareEdit(readHardwareSettings());
   hardwareLiveTimer = setTimeout(async () => {
-    if (!userAccess.authenticated || !userIsAdmin() || generation !== deviceCapabilityGeneration()) return;
-    const hardware = readHardwareSettings();
     try {
-      await putSettings({ hardware, reboot: false });
+      await writeHardwareSettings(edit);
     } catch (error) {
       setStatus(t("status.settings_save_failed", { error: t("common.request_failed") }), true);
     }
@@ -2570,7 +2599,7 @@ async function saveSettings() {
   }
 
   setStatus(t("status.saving_settings"));
-  const result = await putSettings(payload);
+  const result = await writeHardwareSettings(rememberHardwareEdit(payload.hardware), payload);
   resetSettingsDirty();
   setStatus(t(result?.rebooting === false ? "status.settings_saved" : "status.settings_saved_reboot"));
 }

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 -->
 # Panel86 Ethernet startup prompt validation
 
-This check targets a wired [Waveshare ETH-2RO](../hardware/panel86.md#wired-network)
+The startup-prompt check targets a wired [Waveshare ETH-2RO](../hardware/panel86.md#wired-network)
 with ESP32-P4 v1.3 and no saved Wi-Fi station credentials. The physical acceptance
 criterion covers the entire boot sequence: the network initialization line names
 Ethernet in the selected language, and the dashboard or flip clock appears
@@ -248,3 +248,45 @@ After capture, the editor still returned HTTP 200, the image was valid and the b
 **Data retention.** Layout, KNX registry, theme, camera, authentication, assistant, font and board I/O exports matched byte for byte.
 Only `device.id` and `time.local_time` changed in settings. KNX acquired a new runtime `instance`. The layout and registry were empty.
 The backup contained no graph-history samples. Wi-Fi fallback and MQTT discovery retain the host coverage above.
+
+## COM27 dual-interface MAC identity on c8061eb4
+
+On 2026-12-09 the same P4 v1.3 had an empty room name and a saved, connected Wi-Fi station.
+Ethernet was the active route. The owner kept both interfaces online for this test.
+The preceding `fe7e24e3` firmware already returned `panel-BF6C` with both interfaces online.
+In its [earlier wired-only run](#com27-wired-mac-identity-on-fe7e24e3), the same firmware returned `panel-64A9` with Wi-Fi inactive.
+
+**Build and readback.** A clean checkout of `c8061eb4bac41d4c647d84bf228ef32f4ab0f2cc` used ESP-IDF 6.1.1.
+The effective sdkconfig, dependency lock and partition table matched the preceding build.
+The first local build omitted the separately distributed C6 image and stayed on the host.
+The flashed build included the verified C6 3.1.0 image. Its BIN was 6,556,512 bytes, leaving 259,232 bytes per OTA slot,
+with SHA-256 `67baa018fe416c8bbe1265ebf3e9ba0e3a24ebd40a32c77abe94ec2778bcd6ab`.
+The 32 MiB backup matched the device digest. The saved layout, KNX registry and 53 stored settings fields matched the HTTP exports.
+All 23 written NVS entries passed CRC checks.
+
+Only `ota_0` was written. The complete 6,815,744-byte slot matched the expected bytes,
+with SHA-256 `824935fffbbf8d3eceb84ad3eb337a456f243cec82975c602844a5ce9e3a4358`.
+The six other partition digests and whole-Flash reconstruction matched before reset.
+UART recorded one app load from `0x20000` and the matching ELF prefix `3b77f75bc`.
+`/api/version` reported v0.9.2, source `c8061eb4`, build time `22:01:37` and image state `valid`.
+The final check at 161.958 s found the same source and valid state, boot count 31 (30 before flashing), and editor HTTP 200.
+No rollback was observed.
+
+**Request order and identity.** Times below use the host monotonic clock from reset.
+Ethernet acquired `192.168.71.143` at 11.530 s. The station acquired `192.168.71.135` at 17.361 s.
+After reset, the test client sent one GET to each endpoint through Ethernet. It waited 10 s after the OTA response before requesting settings.
+The final comparison reused the two captured response bodies. Their SHA-256 digests matched the request log.
+
+| GET | Request to response | HTTP | Observed result |
+| --- | --- | ---: | --- |
+| `/api/ota/status` | 23.445–23.605 s | 200 | Running `ota_0`, updater `idle` |
+| `/api/settings` | 33.606–33.673 s | 200 | Empty room, `device.id = panel-BF6C` |
+
+Windows ARP lookups of the two DHCP addresses confirmed the station MAC suffix `BF:6C` and Ethernet suffix `64:A9` before and after flashing.
+The ID retained the station suffix while the editor used Ethernet. UART recorded zero type-0 MAC errors over 140.040 s,
+and the panel RAM log also contained zero. The ESP-Hosted host and coprocessor both reported 3.1.0.
+
+**Data retention.** Layout, KNX registry, theme, cameras, users, login state, board I/O, assistant and font exports matched byte for byte.
+Only local time and Wi-Fi signal strength differed in the settings responses. KNX was running with zero objects before and after reboot.
+Its runtime instance changed and its routing epoch restarted at 1 (previously 3). The backup contained no local graph-history samples.
+Cable failover and MQTT discovery were outside this run.

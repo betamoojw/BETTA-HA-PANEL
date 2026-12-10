@@ -31,12 +31,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [panel4, panel86-v1, panel86-v3, panel10, paneljc, paneljc-v2, tab5]
+        variant: [panel4, panel86-v1, panel86-v3, panel10, paneljc, paneljc-v2, tab5, panels3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
       - name: ESP-Hosted C6 firmware
+        if: matrix.variant != 'panels3'
         run: |
           curl -L --fail https://github.com/esphome/esp-hosted-firmware/releases/download/v3.1.0/network_adapter_esp32c6.bin \
             -o release/network_adapter_esp32c6_3.1.0.bin
@@ -45,10 +46,24 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "$VARIANT" = panels3 ]; then
+            idf.py --version
+            xtensa-esp32s3-elf-gcc --version
+          fi
           # The first configure fetches the managed components and patches them afterwards (tools/apply_component_patches.py),
           # too late for that run's component requirements. A second configure sees the patched files.
           scripts/build.sh "$VARIANT" reconfigure
           scripts/build.sh "$VARIANT" reconfigure build
+          if [ "$VARIANT" = panels3 ]; then
+            git diff --exit-code -- dependencies.lock.panels3
+            grep -Fx 'CONFIG_IDF_TARGET="esp32s3"' build/panels3/sdkconfig
+            grep -Fx 'CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y' build/panels3/sdkconfig
+            grep -Fx 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="config/partitions.panels3.csv"' build/panels3/sdkconfig
+            if grep -En '^CONFIG_(ESP_HOSTED|APP_FEATURE_VOICE_ASSISTANT)=y$' build/panels3/sdkconfig; then
+              echo 'panels3 must not include ESP-Hosted or the voice assistant' >&2
+              exit 1
+            fi
+          fi
       - name: Package
         run: |
           . "$IDF_PATH/export.sh"
@@ -69,15 +84,20 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           pattern: images-*
           merge-multiple: true
           path: dist
-      - run: |
-          cd dist
-          sha256sum *.bin chinese-font.zip > SHA256SUMS
-          cat SHA256SUMS
+      - name: Verify complete release assets
+        run: |
+          version=$(sed -n 's/^set(BETTAOS_RELEASE_VERSION "\(.*\)")$/\1/p' CMakeLists.txt)
+          (cd dist && sha256sum *.bin chinese-font.zip > SHA256SUMS)
+          python3 tools/check_release_assets.py "$version" dist
+          cat dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: release-images
@@ -110,14 +130,6 @@ jobs:
           echo "Version $version, commit $GITHUB_SHA"
           ls -l dist
           (cd dist && sha256sum -c SHA256SUMS)
-          if gh release view "$version" >/dev/null 2>&1; then
-            echo "Release $version already exists: nothing to publish. Raise BETTAOS_RELEASE_VERSION for the next release."
-            exit 0
-          fi
-          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version" --jq .object.sha 2>/dev/null) && [ "$tag_sha" != "$GITHUB_SHA" ]; then
-            echo "Tag $version exists on $tag_sha, not on this commit: refusing to publish."
-            exit 1
-          fi
           flag=""
           case "$version" in *-*) flag="--prerelease" ;; esac
           scripts/release_body.sh "$version" "${GITHUB_SHA::7}" > notes.md
@@ -127,6 +139,14 @@ jobs:
             ls "${assets[@]}"
             cat notes.md
             exit 0
+          fi
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "Release $version already exists: nothing to publish. Raise BETTAOS_RELEASE_VERSION for the next release."
+            exit 0
+          fi
+          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version" --jq .object.sha 2>/dev/null) && [ "$tag_sha" != "$GITHUB_SHA" ]; then
+            echo "Tag $version exists on $tag_sha, not on this commit: refusing to publish."
+            exit 1
           fi
           gh release create "$version" --target "$GITHUB_SHA" --title "BETTA HA Panel $version" \
             --notes-file notes.md --generate-notes $flag "${assets[@]}"

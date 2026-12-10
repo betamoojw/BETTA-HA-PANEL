@@ -40,20 +40,84 @@ daily check now.
 
 ## Publish a release
 
-Merging a pull request into `main` publishes the release; nothing is pushed or released without the owner's request. The
-`release` job of `.github/workflows/build.yml` runs after all seven P4 variants are built and packaged.
+Merging a pull request into `main` publishes the release; nothing is pushed or released without the owner's request.
+The build workflow packages the seven ESP32-P4 defaults and `panels3`. The latter uses the ESP32-S3
+toolchain, its own dependency lock and 16 MiB partition table. The S3 job checks the compiler and
+effective build configuration, rejects changes to its lock, and skips ESP-Hosted C6 and voice resources.
 
 1. It reads `BETTAOS_RELEASE_VERSION` from the root `CMakeLists.txt`. Raise it in the pull request that is meant to release
    (`v0.9.2-rc2` for a test version, `v0.9.2` for a release) and describe it in `docs/release-notes.md`.
 2. If a release with that name exists it does nothing, so merges without a version change publish nothing.
-3. Otherwise it creates the tag on the merged commit and the GitHub release with the images, `chinese-font.zip`, `SHA256SUMS`, the text of
+3. Before publication, the workflow verifies the merged set: 16 factory/OTA images, three wake models, one
+   `chinese-font.zip` and `SHA256SUMS`. Names and hashes must match exactly. Each pair must have the
+   expected chip, app project and version; the factory image must contain the correct flash layout and the
+   same app as the OTA image.
+4. It creates the tag on the merged commit and the GitHub release with those assets, the text of
    `scripts/release_body.sh` and GitHub's list of merged work. A version with a suffix (`-rc1`) is a pre-release.
 
-`workflow_dispatch` prints the proposed release and stops before publication on branches other than `main` or with `dry_run`.
+`workflow_dispatch` builds and checks the artifacts, then prints the proposed release on branches other than `main`
+or with `dry_run: true`, without querying or changing releases or tags. For an authorized CI check, select
+the ref with this workflow, set `dry_run: true`, and check `images-panels3` for the two S3 images and
+`release-images` for the checked bundle. The release log must show `Dry run, would publish`.
 For a manual release, set the version and run `scripts/build.sh <variant> reconfigure build` for each board, then
-`scripts/package_release.sh <version> <variant>...`. Review the files in `release/out/<version>/`,
-verify `SHA256SUMS` and attach the listed assets plus the checksum file with
+package and preview the complete release locally (Bash, ESP-IDF active):
+
+```bash
+version=v0.9.2  # use the version reported by all eight builds
+scripts/package_release.sh "$version" panel4 panel86-v1 panel86-v3 panel10 paneljc paneljc-v2 tab5 panels3
+python3 tools/check_release_assets.py "$version" "release/out/$version"
+case "$version" in *-*) echo 'Pre-release (--prerelease)' ;; *) echo 'Stable release' ;; esac
+scripts/release_body.sh "$version" "$(git rev-parse --short=7 HEAD)"
+```
+
+These commands do not contact GitHub. For an authorized manual publication, attach the checked assets with
 `gh release create <version> --target <commit> --notes-file <notes> <assets>...`. Use the commit that produced the images.
+
+The offline packaging regression (`python -m unittest discover -s tests/tools -p test_package_wake_resource.py`)
+requires Bash but not ESP-IDF. It uses synthetic build outputs, so a pass is not a firmware build.
+The [S3 host test](testing.md) checks OTA asset selection against example release metadata, not real downloads.
+
+### Guition S3 on Windows
+
+Build in an activated ESP-IDF 6.1.1 PowerShell terminal with the S3 tools installed. Use a clean
+`build/panels3` configuration for release packaging; follow the [S3 build guide](build.md#guition-esp32-s3)
+if you have an older build directory. No C6 or wake-model download is needed.
+
+```powershell
+idf.py --version
+xtensa-esp32s3-elf-gcc --version
+.\scripts\build.ps1 panels3 reconfigure
+if ($LASTEXITCODE -ne 0) { throw 'panels3 configure failed' }
+.\scripts\build.ps1 panels3 reconfigure build
+if ($LASTEXITCODE -ne 0) { throw 'panels3 build failed' }
+git diff --exit-code HEAD -- dependencies.lock.panels3
+if ($LASTEXITCODE -ne 0) { throw 'panels3 dependency lock changed' }
+& 'C:\Program Files\Git\bin\bash.exe'  # use the installed Git Bash path
+```
+
+Use Git Bash only for packaging. Launching it from that terminal keeps the IDF environment:
+
+```bash
+idf_scripts="$(cygpath -u "$IDF_PYTHON_ENV_PATH")/Scripts"
+export PATH="$idf_scripts:$PATH" PYTHON="$idf_scripts/python.exe"
+version=v0.9.2  # use the version reported by the completed build
+bash scripts/package_release.sh "$version" panels3
+(cd "release/out/$version" && sha256sum -c SHA256SUMS)
+```
+
+The single-variant command replaces the output directory for that version. It writes only
+`betta86-ha-panel-<version>-panels3.factory.bin`, `betta86-ha-panel-<version>-panels3.ota.bin`
+and `SHA256SUMS`. The Factory places the bootloader at `0x0`, the table at `0x8000` and the
+matching app at `0x20000`. It ends at the end of this app. Each OTA slot is `0x680000` bytes;
+`ota_1` starts at `0x6A0000` and LittleFS at `0xD60000`.
+
+Upstream v0.8.2 S3 has 4 MiB app slots and LittleFS at `0xC20000`. Back up the panel
+and migrate that table by USB before using OTA. The merged Factory overwrites credentials;
+see [S3 installation](../hardware/panels3.md#installation) and [Changing the partition table](build.md#changing-the-partition-table).
+A [Guition device trial](hardware-capabilities-validation.md#guition-com26-brightness-save-order-2026-12-09)
+checked application-slot writes and brightness persistence, not GitHub-hosted OTA download or rollback.
+
+### Shared voice resources
 
 Including `panel10`, `panel86-v1` or `panel86-v3` adds one shared font ZIP. Packaging verifies the source
 and firmware identity, then archives the original `noto_cjk_reply.ttf.gz` and `NOTO_CJK-OFL.txt`. The font stays outside

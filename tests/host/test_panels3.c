@@ -10,6 +10,25 @@
 #include "ui/nav_layout.h"
 #include "ui/text_scale.h"
 
+static void test_panels3_release_asset(const char *variant)
+{
+    const char *releases =
+        "[{\"tag_name\":\"v0.9.3\",\"assets\":["
+        "{\"name\":\"betta86-ha-panel-v0.9.3-panels3.factory.bin\","
+        "\"browser_download_url\":\"https://example.invalid/guition.factory.bin\"},"
+        "{\"name\":\"betta86-ha-panel-v0.9.3-panel4.ota.bin\","
+        "\"browser_download_url\":\"https://example.invalid/p4.ota.bin\"}]},"
+        "{\"tag_name\":\"v0.9.2\",\"assets\":["
+        "{\"name\":\"betta86-ha-panel-v0.9.2-panels3.ota.bin\","
+        "\"browser_download_url\":\"https://example.invalid/betta86-ha-panel-v0.9.2-panels3.ota.bin\","
+        "\"digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}]}]";
+    update_check_release_t release;
+    assert(update_check_parse_releases(releases, strlen(releases), variant, false, "v0.9.1", 0, &release));
+    assert(release.found && release.newer && strcmp(release.tag, "v0.9.2") == 0);
+    assert(strcmp(release.asset_url, "https://example.invalid/betta86-ha-panel-v0.9.2-panels3.ota.bin") == 0);
+    assert(strcmp(release.asset_sha256, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") == 0);
+}
+
 int main(void)
 {
     _Static_assert(APP_SCREEN_WIDTH == 480 && APP_SCREEN_HEIGHT == 480, "S3 display");
@@ -17,7 +36,9 @@ int main(void)
     _Static_assert(APP_MAX_PAGES == 5, "S3 page policy");
     _Static_assert(APP_HA_MAX_ENTITIES == 512 && APP_HA_MAX_STATES == 512, "S3 memory policy");
     assert(strcmp(APP_NAME, "betta-ha-panel-s3") == 0);
-    assert(strcmp(update_check_variant_for_project(APP_NAME), "panels3") == 0);
+    const char *variant = update_check_variant_for_project(APP_NAME);
+    assert(variant && strcmp(variant, "panels3") == 0);
+    test_panels3_release_asset(variant);
     assert(text_scale_build_board() == TEXT_BOARD_S3);
     assert(text_scale_floor_px(TEXT_BOARD_S3) == 16);
     assert(nav_layout_max_pages(480) == APP_MAX_PAGES);

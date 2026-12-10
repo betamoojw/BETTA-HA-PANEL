@@ -22,6 +22,7 @@ tools/*
 !tools/generate_component_versions.py
 !tools/vendor_cam_sensor.py
 !tools/check_component_updates.py
+!tools/check_release_assets.py
 !tools/build.ps1
 !tools/flash_storage_check.py
 !tools/pack_c6_image.py

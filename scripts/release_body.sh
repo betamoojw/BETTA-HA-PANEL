@@ -32,9 +32,16 @@ The changes are listed in the [release notes]($site/release-notes.html); install
 | \`tab5\` | M5Stack Tab5 | maintainer device |
 | \`panel10\` | Waveshare 10.1-inch | **compile-checked only, testers wanted** |
 | \`paneljc-v2\` | Guition JC8012P4A1 V2 | **compile-checked only, testers wanted** |
+| \`panels3\` | Guition ESP32-S3-4848S040 (16 MiB flash, GT911) | ESP32-S3 rev 0.2: brightness persistence and external camera binding checked |
 
 Use \`*.factory.bin\` for a first USB installation and \`*.ota.bin\` for an update from the panel. Verify downloads with
 \`SHA256SUMS\`.
+
+For Guition S3, use \`betta86-ha-panel-$version-panels3.factory.bin\` at USB offset \`0x0\` or
+\`betta86-ha-panel-$version-panels3.ota.bin\` on an existing installation with the matching S3 partition table.
+Back up settings and layout and use USB to migrate from the [older S3 partition layout]($site/hardware/panels3.html#installation);
+OTA cannot change the table. The merged factory image overwrites stored Wi-Fi credentials. Do not use a P4 image.
+The cited S3 device checks did not qualify GitHub OTA download or rollback for these release images.
 
 For a custom Chinese wake phrase on ETH-2RO or LCD-X, install your variant's \`*.wake-model.bin\`
 under **Settings → AI Assistant**. The built-in wake phrases work without this upload.
@@ -44,5 +51,5 @@ for your panel's firmware version. Extract only the ZIP. In **Settings → AI As
 \`noto_cjk_reply.ttf.gz\` and click
 **Install on this panel**. Panel10 and both Panel86 versions use the same optional font.
 
-All images were built by the release workflow from commit \`$commit\` with ESP-IDF 6.1.
+All images were built by the release workflow from commit \`$commit\` with ESP-IDF 6.1.1.
 BODY

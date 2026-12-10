@@ -6,9 +6,9 @@ install a published GitHub release, or build the correct variant from source.
 The guide covers display device/revision selection, factory versus OTA files, USB flashing
 and Wi-Fi/Home Assistant setup.
 
-The maintainer's [GitHub Releases](https://github.com/andre68723/BETTA-HA-PANEL/releases)
-provide images for `panel4`, `paneljc`, `tab5`, `panel10` and `paneljc-v2`. `panel10` and `paneljc-v2` are only
-compile-checked (the maintainer has no such hardware) and need testers.
+Check the asset list of the [release](https://github.com/betamoojw/BETTA-HA-PANEL/releases)
+for your exact variant. Use `panels3` images for the 16 MiB Guition ESP32-S3-4848S040,
+not an earlier P4 image. An older S3 partition table needs USB migration before OTA.
 
 | File | Use |
 | --- | --- |
@@ -36,8 +36,8 @@ Previous versions used: v3.0.10, v2.12.13, v2.12.12, v2.12.11, v2.11.7 (https://
 
 Important:
 
-- The C6 `network_adapter` firmware is already embedded into the generated factory image `betta86-ha-panel-<version>.factory.bin`.
-- `scripts/package_release.sh <version> <variant>...` (macOS/Linux) creates the factory and OTA images from finished builds into `release/out/<version>/` (see [Releases](../docs/development/release.md#publish-a-release)). The former PowerShell packaging script was removed; Windows is not supported.
+- The C6 `network_adapter` firmware is embedded in P4 apps when available at build time. `panels3` uses native Wi-Fi and does not need it.
+- `scripts/package_release.sh <version> <variant>...` packages finished builds. On Windows, build in PowerShell and [package in Git Bash](../docs/development/release.md#guition-s3-on-windows).
 - For flashing/distribution, the factory image is sufficient.
 - For in-app OTA updates, use the packaged `release/out/<version>/betta86-ha-panel-<version>-<variant>.ota.bin`.
 - Keeping `network_adapter_esp32c6*.bin` in the repo is optional and not required for release delivery.

@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
-"""Release packaging uses each finished wake model and one verified shared font."""
+"""Offline release packaging regressions with synthetic ESP-IDF build outputs."""
+import csv
+from functools import reduce
 import gzip
 import hashlib
 import json
+from operator import xor
 from pathlib import Path
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,21 +19,86 @@ from zipfile import ZIP_STORED, ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 BASH = shutil.which('bash')
 VOICE_VARIANTS = ('panel10', 'panel86-v1', 'panel86-v3')
+PROJECTS = {
+    'panel4': 'betta-ha-panel',
+    'panel86-v1': 'betta-ha-panel-86-v1',
+    'panel86-v3': 'betta-ha-panel-86-v3',
+    'panel10': 'betta-ha-panel-10.1',
+    'paneljc': 'betta-ha-panel-jc',
+    'paneljc-v2': 'betta-ha-panel-jc-v2',
+    'tab5': 'betta-ha-panel-tab5',
+    'panels3': 'betta-ha-panel-s3',
+}
+PARTITIONS = {'paneljc': '.paneljc', 'paneljc-v2': '.paneljc', 'tab5': '.tab5', 'panels3': '.panels3'}
+VERSION = 'v0.9.2'
 FONT_ZIP = 'chinese-font.zip'
 FONT_NAME = 'noto_cjk_reply.ttf.gz'
 
 
+def esp_image(chip, project=None, *, version=VERSION, flash_mb=16):
+    header = bytearray(24)
+    header[0:2] = b'\xe9\x01'
+    header[3] = (4 if flash_mb == 16 else 5) << 4
+    header[12:14] = chip.to_bytes(2, 'little')
+    header[23] = 1
+    data = (struct.pack('<I12x32s32s176x', 0xABCD5432, version.encode(), project.encode())
+            if project else bytes(32))
+    image = header + struct.pack('<II', 0x3C000020 if chip == 9 else 0x40000020, len(data)) + data
+    image += bytes(15 - len(image) % 16) + bytes([reduce(xor, data, 0xEF)])
+    return bytes(image) + hashlib.sha256(image).digest()
+
+
+def partition_table(variant, *, legacy=False):
+    types = {'app': 0, 'data': 1}
+    subtypes = {'ota_0': 0x10, 'ota_1': 0x11, 'ota': 0, 'factory': 0, 'phy': 1, 'nvs': 2, 'coredump': 3, 'littlefs': 0x83}
+    config = ROOT / 'config' / f'partitions{PARTITIONS.get(variant, "")}.csv'
+    with config.open(encoding='utf-8') as f:
+        rows = list(csv.reader(line for line in f if not line.startswith('#')))
+    if legacy:
+        # Upstream v0.8.2 (420df764), partitions.s3.csv.
+        rows = rows[:3] + list(csv.reader([
+            'factory,app,factory,0x20000,0x400000,',
+            'ota_0,app,ota_0,0x420000,0x400000,',
+            'ota_1,app,ota_1,0x820000,0x400000,',
+            'storage,data,littlefs,0xC20000,0x3E0000,',
+        ]))
+    entries = b''.join(
+        struct.pack('<HBBII16sI', 0x50AA, types[kind.strip()], subtypes[subtype.strip()],
+                    int(offset, 0), int(size, 0), name.strip().encode(), 0)
+        for name, kind, subtype, offset, size, _ in rows
+    )
+    return (entries + b'\xeb\xeb' + b'\xff' * 14 +
+            hashlib.md5(entries, usedforsecurity=False).digest()).ljust(0xC00, b'\xff')
+
+
+MERGE_STUB = """#!/usr/bin/env python3
+from pathlib import Path
+import sys
+
+args = Path('flash_args').read_text().splitlines()[1:]
+files = {int(offset, 0): Path(name).read_bytes() for offset, name in (line.split() for line in args)}
+chip = sys.argv[sys.argv.index('--chip') + 1]
+assert min(files) == {'esp32p4': 0x2000, 'esp32s3': 0}[chip]
+image = bytearray()
+for offset, contents in sorted(files.items()):
+    assert len(image) <= offset
+    image.extend(b'\\xff' * (offset - len(image)) + contents)
+Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(image)
+"""
+
+
 @unittest.skipUnless(BASH, 'Release packaging requires Bash')
-class VoiceResourcePackagingTests(unittest.TestCase):
-    def package(self, models, *, corrupt_font=False, corrupt_header=False):
+class ReleasePackagingTests(unittest.TestCase):
+    def package(self, models, *, corrupt_font=False, corrupt_header=False, inspect=None):
         with tempfile.TemporaryDirectory(prefix='betta-package-test-') as tmp:
             root = Path(tmp).resolve()
             scripts = root / 'scripts'; scripts.mkdir()
             script = scripts / 'package_release.sh'
             script.write_bytes((ROOT / 'scripts/package_release.sh').read_bytes())
+            (root / 'tools').mkdir()
+            shutil.copy(ROOT / 'tools/check_release_assets.py', root / 'tools')
             has_voice = any(v in VOICE_VARIANTS for v in models)
             if has_voice:
-                (root / 'tools').mkdir()
                 shutil.copy(ROOT / 'tools/prepare_reply_font.py', root / 'tools')
                 fonts = root / 'main/ui/fonts'
                 fonts.mkdir(parents=True)
@@ -42,9 +111,20 @@ class VoiceResourcePackagingTests(unittest.TestCase):
                     header.write_text(header.read_text().replace('CJK_REPLY_BYTES ', 'CJK_REPLY_BYTES 1'))
             for variant, model in models.items():
                 build = root / 'build' / variant; build.mkdir(parents=True)
-                (build / 'project_description.json').write_text(json.dumps({'project_version': 'test', 'target': 'esp32p4'}))
-                (build / 'flash_args').write_text('0x20000 app.bin\n')
-                (build / 'app.bin').write_bytes(b'app')
+                project = PROJECTS[variant]
+                chip, boot_offset = (9, '0x0') if variant == 'panels3' else (18, '0x2000')
+                flash_mb = 16 if variant in PARTITIONS else 32
+                (build / 'project_description.json').write_text(json.dumps({
+                    'project_version': VERSION, 'target': 'esp32s3' if chip == 9 else 'esp32p4',
+                    'project_name': project, 'app_bin': f'{project}.bin',
+                }))
+                (build / 'flash_args').write_text(f'--flash-mode dio --flash-freq 80m --flash-size {flash_mb}MB\n'
+                                                  f'{boot_offset} bootloader.bin\n0x8000 partitions.bin\n'
+                                                  f'0x20000 {project}.bin\n0xf000 ota-data.bin\n')
+                (build / f'{project}.bin').write_bytes(esp_image(chip, project, flash_mb=flash_mb))
+                (build / 'bootloader.bin').write_bytes(esp_image(chip, flash_mb=flash_mb))
+                (build / 'partitions.bin').write_bytes(partition_table(variant))
+                (build / 'ota-data.bin').write_bytes(b'\xff' * 0x2000)
                 if model is not None:
                     (build / 'xiaozhi-custom-wake.bin').write_bytes(model)
             # There are deliberately no managed_components or model generator.
@@ -52,20 +132,20 @@ class VoiceResourcePackagingTests(unittest.TestCase):
             bin_dir = root / 'bin'; bin_dir.mkdir()
             helpers = {
                 'python3': '#!/bin/sh\nexec ' + shlex.quote(Path(sys.executable).as_posix()) + ' "$@"\n',
-                'esptool': '#!/usr/bin/env python3\nfrom pathlib import Path\nimport sys\nPath(sys.argv[sys.argv.index("-o")+1]).write_bytes(b"factory")\n',
-                'shasum': '#!/usr/bin/env python3\nimport hashlib,sys\nfrom pathlib import Path\nfor p in sys.argv[3:]: print(hashlib.sha256(Path(p).read_bytes()).hexdigest()+"  "+p)\n',
+                'esptool': MERGE_STUB,
+                'shasum': '#!/usr/bin/env python3\nimport hashlib,sys\nfrom pathlib import Path\nfor p in sys.argv[3:]: print(hashlib.sha256(Path(p).read_bytes()).hexdigest()+" *"+p)\n',
             }
             for name, contents in helpers.items():
                 helper = bin_dir / name
                 helper.write_text(contents, encoding='utf-8', newline='\n'); helper.chmod(0o755)
-            out = root / 'release/out/test'
+            out = root / 'release/out' / VERSION
             self.assertTrue(out.resolve().is_relative_to(root))
             # Set PATH after Bash starts: Git Bash can reorder an inherited
             # Windows PATH and otherwise find an installed esptool first.
             launch = ('helpers=$1; '
                       'if command -v cygpath >/dev/null 2>&1; then helpers=$(cygpath -u "$helpers"); fi; '
-                      'export PATH="$helpers:$PATH"; shift; exec bash "$@"')
-            result = subprocess.run([BASH, '-c', launch, 'package-test', str(bin_dir), str(script), 'test', *models],
+                      'export PATH="$helpers:$PATH" PYTHON="$helpers/python3"; shift; exec bash "$@"')
+            result = subprocess.run([BASH, '-c', launch, 'package-test', str(bin_dir), str(script), VERSION, *models],
                                     capture_output=True, text=True, timeout=30)
             missing = next((v for v in models if v in VOICE_VARIANTS and models[v] is None), None)
             if missing:
@@ -80,15 +160,17 @@ class VoiceResourcePackagingTests(unittest.TestCase):
                 return
             self.assertEqual(result.returncode, 0, result.stderr)
             sums = (out / 'SHA256SUMS').read_text().splitlines()
-            self.assertCountEqual(sums, [f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}'
+            self.assertCountEqual(sums, [f'{hashlib.sha256(p.read_bytes()).hexdigest()} *{p.name}'
                                          for p in out.iterdir() if p.name != 'SHA256SUMS'])
             for variant, model in models.items():
-                artifact = out / f'betta86-ha-panel-test-{variant}.wake-model.bin'
+                artifact = out / f'betta86-ha-panel-{VERSION}-{variant}.wake-model.bin'
                 if variant not in VOICE_VARIANTS:
                     self.assertFalse(artifact.exists())
                     continue
                 self.assertEqual(artifact.read_bytes(), model)
             self.assertEqual([p.name for p in out.glob('*.zip')], [FONT_ZIP] if has_voice else [])
+            if inspect:
+                inspect(out)
             if has_voice:
                 with ZipFile(out / FONT_ZIP) as archive:
                     self.assertEqual(archive.namelist(), [FONT_NAME, 'NOTO_CJK-OFL.txt'])
@@ -108,8 +190,58 @@ class VoiceResourcePackagingTests(unittest.TestCase):
         shared = self.package({**{v: v.encode() for v in VOICE_VARIANTS}, 'panel4': b'stale resource'})
         self.assertEqual(shared, self.package({'panel86-v3': b'current model'}))
 
+    def test_complete_release_and_rejection_of_mislabeled_assets(self):
+        def inspect(out):
+            def verify():
+                return subprocess.run([sys.executable, str(ROOT / 'tools/check_release_assets.py'), VERSION, str(out)],
+                                      capture_output=True, text=True, timeout=10)
+
+            result = verify()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('16 firmware images, 3 wake models, 1 font ZIP', result.stdout)
+            manifest = out / 'SHA256SUMS'
+            sums = manifest.read_text()
+            ota = out / f'betta86-ha-panel-{VERSION}-panels3.ota.bin'
+            factory = out / f'betta86-ha-panel-{VERSION}-panels3.factory.bin'
+            p4 = out / f'betta86-ha-panel-{VERSION}-panel4.ota.bin'
+            factory_bytes = factory.read_bytes()
+            ota.rename(ota.with_suffix('.wrong'))
+            self.assertIn('asset set mismatch', verify().stderr)
+            ota.with_suffix('.wrong').rename(ota)
+            manifest.write_text(sums + sums.splitlines()[0] + '\n')
+            self.assertIn('SHA256SUMS does not match', verify().stderr)
+
+            for path, replacement, error in (
+                (ota, p4.read_bytes(), 'wrong application chip ID'),
+                (ota, factory_bytes, 'expected a standalone ESP application'),
+                (ota, ota.read_bytes()[:-1], 'invalid application image digest'),
+                (ota, esp_image(9, PROJECTS['panels3'], version='v0.9.1'), 'application must report'),
+                (p4, esp_image(18, PROJECTS['panel10'], flash_mb=32), 'application must report'),
+                (factory, esp_image(18) + factory_bytes[len(esp_image(18)):], 'expected chip ID 9 bootloader'),
+                (factory, factory_bytes[:0x8000] + partition_table('panel4') + factory_bytes[0x8C00:],
+                 'partition layout'),
+                (factory, factory_bytes[:0x8000] + partition_table('panels3', legacy=True) + factory_bytes[0x8C00:],
+                 'partition layout'),
+                (factory, factory_bytes[:0x20000] + esp_image(9, PROJECTS['panels3'], version='v0.9.1'),
+                 'ota_0 does not contain the matching OTA image'),
+                (factory, factory_bytes + b'\xff', 'unexpected data after the ota_0 application'),
+                (factory, factory_bytes.ljust(0x1000001, b'\xff'), 'image exceeds 16 MB flash'),
+            ):
+                with self.subTest(error=error):
+                    original = path.read_bytes()
+                    path.write_bytes(replacement)
+                    manifest.write_text(sums.replace(hashlib.sha256(original).hexdigest(),
+                                                     hashlib.sha256(replacement).hexdigest()))
+                    result = verify()
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error, result.stderr)
+                    path.write_bytes(original)
+            manifest.write_text(sums)
+
+        self.package({v: v.encode() if v in VOICE_VARIANTS else None for v in PROJECTS}, inspect=inspect)
+
     def test_non_voice_build_needs_no_font_resources(self):
-        self.package({'panel4': b'stale resource'})
+        self.package({'panels3': b'stale resource'})
 
     def test_corrupt_shared_font_is_rejected(self):
         self.package({'panel10': b'current model'}, corrupt_font=True)

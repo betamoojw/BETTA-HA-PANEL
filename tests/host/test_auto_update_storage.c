@@ -47,7 +47,7 @@ esp_err_t esp_efuse_mac_get_default(uint8_t *mac) { memset(mac,0,6); return ESP_
 int64_t esp_timer_get_time(void) { return 1000000000; }
 int64_t user_activity_idle_s(uint32_t now) { (void)now; return 1000; }
 api_ota_phase_t api_ota_phase(void) { return installs ? API_OTA_PHASE_REBOOTING : API_OTA_PHASE_IDLE; }
-esp_err_t api_ota_start_url(const char *url) { (void)url; assert(has_state && durable.attempt_tag[0]); assert(s_storage_ok); ++installs; return ESP_OK; }
+esp_err_t api_ota_start_auto_url(const char *url) { (void)url; assert(has_state && durable.attempt_tag[0]); assert(s_storage_ok); ++installs; return ESP_OK; }
 void vTaskDelay(TickType_t t) { (void)t; }
 BaseType_t xTaskCreate(void (*f)(void *),const char *n,unsigned st,void *p,unsigned pr,TaskHandle_t *out) { (void)f; (void)n; (void)st; (void)p; (void)pr; *out=(void *)1; return pdPASS; }
 unsigned ulTaskNotifyTake(BaseType_t b,TickType_t t) { (void)b; (void)t; return 0; }

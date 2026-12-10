@@ -114,6 +114,8 @@ WEB_I18N_BUILTIN["es"] = {
   "settings.ota.failure.write": "No se pudo escribir el firmware. Reintente.",
   "settings.ota.failure.busy": "Ya hay una actualización en curso. Espere.",
   "settings.ota.failure.network": "Transferencia fallida. Compruebe la URL y la conexión.",
+  "settings.ota.failure.capability": "La imagen elimina funciones del firmware o no se puede comprobar. Confirme el cambio manual de perfil solo si es intencional.",
+  "settings.ota.allow_capability_change": "Permitir un perfil de firmware diferente o desconocido para la próxima instalación manual",
   "common.request_failed": "Solicitud fallida. Compruebe la conexión e inténtelo de nuevo.",
   "settings.theme.builtin": "Integrado",
   "settings.theme.custom": "Personalizado",

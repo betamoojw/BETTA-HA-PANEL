@@ -11,6 +11,9 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
 
 - The [web editor](editor.md) shows hardware-specific settings for the connected firmware. Panels without built-in image output can still configure external camera tiles. Saving display settings preserves unsupported hardware fields.
   [Brightness](display.md#brightness) keeps the last slider value when Settings is reopened or Save is pressed immediately.
+- [Firmware updates](editor.md#firmware-updates) protect compiled Ethernet, camera sensing and output,
+  Live Display and voice from unintentional removal. A deliberate profile change or unverified legacy image
+  requires confirmation for that manual install; a wrong-board image is still refused.
 
 - [Enable Home Assistant](home-assistant.md#turn-home-assistant-on-or-off) in the editor
   switches the HA connection, widget source and LCD icon together without a restart.

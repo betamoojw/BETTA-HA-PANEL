@@ -330,7 +330,7 @@ static void evaluate(void)
     }
 
     ESP_LOGW(TAG, "installing %s automatically (idle, in the update window)", tag);
-    esp_err_t err = api_ota_start_url(url);
+    esp_err_t err = api_ota_start_auto_url(url);
     bool restart_pending = false;
     for (int waited = 0; err == ESP_OK && waited < AUTO_UPDATE_INSTALL_WATCH_MS; waited += 2000)
     {

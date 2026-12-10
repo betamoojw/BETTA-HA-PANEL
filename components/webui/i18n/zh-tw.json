@@ -110,6 +110,8 @@
   "settings.ota.failure.write": "無法寫入韌體，請重試更新。",
   "settings.ota.failure.busy": "更新正在進行，請等待完成。",
   "settings.ota.failure.network": "傳輸失敗，請檢查韌體網址及網路連線後重試。",
+  "settings.ota.failure.capability": "此映像會移除韌體功能，或其能力無法核實。僅在確定要切換設定時，請確認手動安裝。",
+  "settings.ota.allow_capability_change": "允許下一次手動安裝使用不同或未知的韌體設定",
   "common.request_failed": "請求失敗，請檢查連線後重試。",
   "settings.theme.builtin": "內建",
   "settings.theme.custom": "自訂",

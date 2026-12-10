@@ -72,6 +72,8 @@ Object.assign(WEB_I18N_BUILTIN, {
     "settings.ota.failure.write": "Firmware konnte nicht geschrieben werden. Update wiederholen.",
     "settings.ota.failure.busy": "Ein Update läuft bereits. Bitte warten.",
     "settings.ota.failure.network": "Übertragung fehlgeschlagen. Firmware-URL und Verbindung prüfen.",
+    "settings.ota.failure.capability": "Dieses Image entfernt Firmware-Funktionen oder ist nicht prüfbar. Einen manuellen Profilwechsel nur bewusst bestätigen.",
+    "settings.ota.allow_capability_change": "Anderes oder unbekanntes Firmware-Profil für die nächste manuelle Installation erlauben",
     "common.request_failed": "Anfrage fehlgeschlagen. Verbindung prüfen und erneut versuchen.",
     "settings.theme.builtin": "Mitgeliefert",
     "settings.theme.custom": "Eigenes",

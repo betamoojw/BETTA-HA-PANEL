@@ -110,6 +110,8 @@
   "settings.ota.failure.write": "无法写入固件，请重试更新。",
   "settings.ota.failure.busy": "更新正在进行，请等待完成。",
   "settings.ota.failure.network": "传输失败，请检查固件网址和网络连接后重试。",
+  "settings.ota.failure.capability": "此镜像会移除固件功能，或其能力无法核实。仅在确定要切换配置时，请确认手动安装。",
+  "settings.ota.allow_capability_change": "允许下一次手动安装使用不同或未知的固件配置",
   "common.request_failed": "请求失败，请检查连接后重试。",
   "settings.theme.builtin": "内置",
   "settings.theme.custom": "自定义",

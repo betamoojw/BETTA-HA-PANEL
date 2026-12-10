@@ -110,6 +110,8 @@
   "settings.ota.failure.write": "Nie można zapisać oprogramowania. Spróbuj ponownie.",
   "settings.ota.failure.busy": "Aktualizacja już trwa. Poczekaj na zakończenie.",
   "settings.ota.failure.network": "Transfer nie powiódł się. Sprawdź adres i połączenie.",
+  "settings.ota.failure.capability": "Obraz usuwa funkcje oprogramowania lub nie można go sprawdzić. Potwierdź ręczną zmianę profilu tylko wtedy, gdy jest zamierzona.",
+  "settings.ota.allow_capability_change": "Zezwól na inny lub nieznany profil oprogramowania przy następnej ręcznej instalacji",
   "common.request_failed": "Żądanie nie powiodło się. Sprawdź połączenie i spróbuj ponownie.",
   "settings.theme.builtin": "Wbudowany",
   "settings.theme.custom": "Własny",

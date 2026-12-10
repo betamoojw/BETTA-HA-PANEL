@@ -217,8 +217,10 @@ upload an image or enter an OTA URL, always for the exact variant of your displa
 [upgrade notes](release-notes.md#upgrading-from-upstream-v082) first: bootloader and partition-table changes
 need USB, see [Install and set up](getting-started.md#update-later).
 
-
-
+If an image removes a built-in feature or its capabilities cannot be verified,
+automatic installation stops. To switch profiles deliberately, select **Allow a different or unknown firmware
+profile for the next manual install** before uploading the file or starting its URL. This confirmation applies
+only to that attempt. It does not permit an image for a different board or chip.
 ## Restart and crash reports
 
 **Settings → Device → Restart panel** restarts the device without clearing layout or settings; the page also

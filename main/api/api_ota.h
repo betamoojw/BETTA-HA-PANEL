@@ -28,5 +28,7 @@ typedef enum
  * @return Other errors indicate failure to start the worker.
  */
 esp_err_t api_ota_start_url(const char *url);
+/** @brief Start an unattended install; the selected URL must still have a cached release digest. */
+esp_err_t api_ota_start_auto_url(const char *url);
 /** @brief Read the current installation phase without starting a download or update check. */
 api_ota_phase_t api_ota_phase(void);

@@ -6,13 +6,15 @@
  * @brief Shared OTA transfer state and bounded request body reads.
  */
 #pragma once
-#include "esp_ota_ops.h"
-#include "esp_app_format.h"
 #include "esp_app_desc.h"
+#include "esp_app_format.h"
 #include "esp_http_server.h"
+#include "esp_ota_ops.h"
+#include "util/ota_capabilities.h"
 #include "util/sha256_soft.h"
 #define OTA_APP_DESC_OFFSET  (sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t)) /**< App descriptor offset in bytes. */
-#define OTA_HEADER_CHECK_LEN (OTA_APP_DESC_OFFSET + sizeof(esp_app_desc_t)) /**< Complete prefix required before the first write. */
+#define OTA_CAP_DESC_OFFSET  (OTA_APP_DESC_OFFSET + sizeof(esp_app_desc_t))                    /**< Optional capability record offset. */
+#define OTA_HEADER_CHECK_LEN (OTA_CAP_DESC_OFFSET + sizeof(ota_capability_record_t)) /**< Prefix required before the first write. */
 
 /** @brief Per-install stream state owned by the upload handler or URL worker. */
 typedef struct
@@ -21,6 +23,7 @@ typedef struct
     esp_ota_handle_t handle;                  /**< Open OTA writer while begun is true. */
     bool begun;                               /**< The writer must still be finalized or aborted by its owner. */
     bool header_checked;                      /**< The buffered app header passed its compatibility checks. */
+    bool allow_capability_change;             /**< Explicit override for one authorized manual install only. */
     uint8_t header_buf[OTA_HEADER_CHECK_LEN]; /**< Prefix retained until validation permits the first flash write. */
     size_t header_len;                        /**< Bytes collected in the prefix. */
     size_t written;                           /**< Stream bytes successfully passed to the OTA writer. */

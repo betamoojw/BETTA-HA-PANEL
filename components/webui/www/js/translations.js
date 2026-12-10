@@ -768,6 +768,7 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("settingsFirmwareInfoColVersion", "settings.firmware_info.col_version");
   setTextById("settingsFirmwareInfoColDescription", "settings.firmware_info.col_description");
   setTextById("settingsOtaUrlLabel", "settings.ota.url");
+  setTextById("settingsOtaAllowCapabilityChangeLabel", "settings.ota.allow_capability_change");
   setTextById("settingsOtaManualSummary", "settings.ota.manual");
   setPlaceholderById("settingsOtaUrl", "settings.ota.url_placeholder");
   setTextById("startOtaUrlBtn", "settings.ota.flash_url");

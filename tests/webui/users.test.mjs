@@ -160,3 +160,32 @@ test("OTA upload keeps the cookie mutation marker and handles an expired session
   assert.equal(run("uploadHeaders['Content-Type']"), "application/octet-stream");
   assert.equal(run("expired"), 1);
 });
+
+test("OTA capability override is sent only for the explicitly confirmed manual request", async () => {
+  const { run } = loadEditor();
+  run(`globalThis.requests = [];
+    setOtaInfo = setOtaProgress = setOtaControlsDisabled = renderOtaStatus = () => {};
+    el.settingsOtaAllowCapabilityChange = {checked:false, disabled:false};
+    el.settingsOtaUrl = {value:'https://example.invalid/firmware.bin'};
+    el.settingsOtaFile = {files:[{size:32}]};
+    globalThis.fetch = async (url, opts) => {
+      requests.push(opts.headers['X-Betta-Allow-Capability-Change'] || '');
+      return {ok:true, text:async () => '{}'};
+    };
+    globalThis.XMLHttpRequest = class {
+      constructor() { this.upload={}; this.status=400; this.responseText='{}'; this.headers={}; }
+      open(){}
+      setRequestHeader(k,v){ this.headers[k]=v; }
+      send(){ requests.push(this.headers['X-Betta-Allow-Capability-Change'] || ''); this.onload(); }
+    };
+  `);
+  await run("startOtaFromUrl()");
+  run("el.settingsOtaAllowCapabilityChange.checked = true");
+  await run("startOtaFromUrl()");
+  await run("startOtaFromUrl()");
+  run("el.settingsOtaAllowCapabilityChange.checked = true");
+  await run("uploadOtaFile()");
+  await run("uploadOtaFile()");
+  assert.equal(run("requests.join(',')"), ",1,,1,");
+  assert.equal(run("el.settingsOtaAllowCapabilityChange.checked"), false);
+});

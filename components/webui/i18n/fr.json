@@ -110,6 +110,8 @@
   "settings.ota.failure.write": "Impossible d’écrire le micrologiciel. Réessayez.",
   "settings.ota.failure.busy": "Une mise à jour est en cours. Patientez.",
   "settings.ota.failure.network": "Transfert échoué. Vérifiez l’URL et la connexion.",
+  "settings.ota.failure.capability": "Cette image retire des fonctions du micrologiciel ou ne peut pas être vérifiée. Confirmez le changement manuel de profil uniquement s’il est voulu.",
+  "settings.ota.allow_capability_change": "Autoriser un profil de micrologiciel différent ou inconnu pour la prochaine installation manuelle",
   "common.request_failed": "Échec de la demande. Vérifiez la connexion et réessayez.",
   "settings.theme.builtin": "Intégré",
   "settings.theme.custom": "Personnalisé",

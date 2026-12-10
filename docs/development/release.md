@@ -38,6 +38,41 @@ falls back to the upload time, so give test releases an `-rcN` suffix. Images ca
 a test build uses `BETTA_VERSION=v0.9.2-rc2 scripts/build.sh <variant> reconfigure build`. `POST /api/ota/check` runs the
 daily check now.
 
+## OTA capability compatibility
+
+The update checker still selects the standard release asset by project and filename suffix. That match
+does not prove feature compatibility. Before the first flash write, URL and upload installs compare the
+incoming image's 8-byte descriptor to the running build. It tracks Ethernet, camera sensing, built-in
+camera output, Live Display and AI voice; saved settings and current network links do not affect the comparison.
+
+| Incoming image | Automatic / unattended | Manual upload or URL |
+| --- | --- | --- |
+| Same board/chip, preserves tracked features (additions allowed) | Allowed; automatic updates still need the release digest and existing safety checks | Allowed |
+| Same board/chip, removes any tracked feature or capabilities are unknown | Blocked | Requires explicit confirmation for this request |
+| Invalid image, wrong project/chip/revision, invalid capability record or failed integrity check | Rejected | Rejected even after confirmation |
+
+For legacy images, only audited digests from the maintainer's v0.9.2 release at `28893a1` can establish a
+profile without a marker. These images predate Live Display and the voice assistant. An exact cached release
+URL must supply a matching digest, and the complete download must match it before boot selection. Other legacy
+images can still be installed deliberately. For an authorized HTTP upload or URL request, the override is
+`X-Betta-Allow-Capability-Change: 1`; the browser clears its confirmation when it submits a request.
+
+Separate project identifiers would isolate update channels but break existing image identity checks.
+A release manifest could filter candidates before download but would not cover arbitrary URLs or uploads.
+Disabling automatic updates alone would leave manual paths unprotected. The versioned record uses ESP-IDF's
+`.rodata_custom_desc`, preserves existing names and takes eight image bytes plus the guard code. It is not a
+cryptographic signature. Boot/rollback health still evaluates the running system, not feature retention.
+Older running firmware does not gain the guard until a compatible protected build is installed; disable
+automatic updates on a custom installation before moving it to that build.
+
+Windows host regression (with a native C compiler and Node on `PATH`):
+
+```powershell
+$env:CC = 'gcc'
+python .\tests\tools\test_panel86.py Panel86Tests.test_ota_identity_before_first_write -v
+node --test .\tests\webui\users.test.mjs
+```
+
 ## Publish a release
 
 Merging a pull request into `main` publishes the release; nothing is pushed or released without the owner's request.

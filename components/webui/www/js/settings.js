@@ -1033,6 +1033,16 @@ function setOtaControlsDisabled(disabled) {
   if (el.settingsOtaFile) {
     el.settingsOtaFile.disabled = busy;
   }
+  if (el.settingsOtaAllowCapabilityChange) {
+    el.settingsOtaAllowCapabilityChange.disabled = busy;
+  }
+}
+
+function consumeOtaCapabilityConfirmation() {
+  const box = el.settingsOtaAllowCapabilityChange;
+  if (!box?.checked || box.disabled) return false;
+  box.checked = false;
+  return true;
 }
 
 /* Classify existing API diagnostics at the presentation boundary. Keep the API's
@@ -1040,7 +1050,8 @@ function setOtaControlsDisabled(disabled) {
 function otaLocalizedError(error) {
   const text = String(error?.message || error || "");
   let reason = "network";
-  if (/sha.?256|digest|verif/i.test(text)) reason = "integrity";
+  if (text.includes("OTA capability confirmation required:")) reason = "capability";
+  else if (/sha.?256|digest|verif/i.test(text)) reason = "integrity";
   else if (/allocate|memory|start OTA task/i.test(text)) reason = "memory";
   else if (/larger|partition|too large/i.test(text)) reason = "space";
   else if (/image|project name|chip|revision|header|incomplete/i.test(text)) reason = "image";
@@ -1140,6 +1151,8 @@ async function startOtaFromUrl() {
     return;
   }
 
+  const headers = { "Content-Type": "application/json" };
+  if (consumeOtaCapabilityConfirmation()) headers["X-Betta-Allow-Capability-Change"] = "1";
   clearOtaStatusPoll();
   setOtaProgress(0);
   setOtaControlsDisabled(true);
@@ -1148,7 +1161,7 @@ async function startOtaFromUrl() {
   try {
     const response = await fetch("/api/ota/url", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ url }),
     });
     const body = await response.text();
@@ -1174,6 +1187,7 @@ async function uploadOtaFile() {
     return;
   }
 
+  const allowCapabilityChange = consumeOtaCapabilityConfirmation();
   clearOtaStatusPoll();
   editor.ota.uploadInProgress = true;
   setOtaProgress(0);
@@ -1190,6 +1204,7 @@ async function uploadOtaFile() {
       xhr.open("POST", "/api/ota/upload");
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.setRequestHeader("X-Betta-Request", "1");
+      if (allowCapabilityChange) xhr.setRequestHeader("X-Betta-Allow-Capability-Change", "1");
       xhr.upload.onprogress = (event) => {
         if (!event.lengthComputable) return;
         const progress = Math.min(100, Math.max(0, (event.loaded * 100) / event.total));

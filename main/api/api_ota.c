@@ -434,11 +434,52 @@ static esp_err_t ota_stream_init(api_ota_stream_t *stream, size_t total)
 
 /* The digest GitHub publishes for a release asset: the whole downloaded file must match it before the boot partition
  * is switched. Integrity only (a compromised release would carry its own digest); see docs/SECURITY.md. */
-static esp_err_t ota_stream_expect_sha256(api_ota_stream_t *stream, const char *hex)
+static esp_err_t ota_stream_bind_release_digest(api_ota_stream_t *stream, const char *url, bool required)
 {
-    sha256_soft_init(&stream->sha);
-    strlcpy(stream->expected_sha256, hex, sizeof(stream->expected_sha256));
-    stream->verify = true;
+    if (update_check_expected_sha256(url, stream->expected_sha256))
+    {
+        sha256_soft_init(&stream->sha);
+        stream->verify = true;
+    }
+    else if (required)
+    {
+        ota_stream_set_error(stream, "Automatic OTA requires a matching release digest");
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t ota_stream_check_capabilities(api_ota_stream_t *stream, const char *project, uint32_t segment_len)
+{
+    ota_capability_record_t record = {0};
+    if (segment_len >= sizeof(esp_app_desc_t) + sizeof(record.magic))
+    {
+        memcpy(&record, stream->header_buf + OTA_CAP_DESC_OFFSET, sizeof(record));
+    }
+    uint32_t profile = 0;
+    if (record.magic == OTA_CAP_MAGIC)
+    {
+        if (segment_len < sizeof(esp_app_desc_t) + sizeof(record) || (record.profile & ~OTA_CAP_ALL) != OTA_CAP_FORMAT_V1)
+        {
+            ota_stream_set_error(stream, "Invalid OTA image capability descriptor");
+            return ESP_ERR_INVALID_RESPONSE;
+        }
+        profile = record.profile;
+    }
+    else if (stream->verify)
+    {
+        profile = ota_legacy_profile(project, stream->version, stream->expected_sha256);
+    }
+
+    if (!stream->allow_capability_change)
+    {
+        if (profile == 0 || (betta_ota_capability_record.profile & OTA_CAP_ALL & ~profile) != 0)
+        {
+            ota_stream_set_error(stream, profile == 0 ? "OTA capability confirmation required: unknown image capabilities"
+                                                      : "OTA capability confirmation required: image removes firmware capabilities");
+            return ESP_ERR_INVALID_RESPONSE;
+        }
+    }
     return ESP_OK;
 }
 
@@ -455,12 +496,23 @@ static esp_err_t ota_stream_validate_header(api_ota_stream_t *stream)
         return ESP_ERR_INVALID_RESPONSE;
     }
 
+    uint16_t image_chip;
+    memcpy(&image_chip, stream->header_buf + offsetof(esp_image_header_t, chip_id), sizeof(image_chip));
+    if (image_chip != CONFIG_IDF_FIRMWARE_CHIP_ID)
+    {
+        ota_stream_set_error(stream, "OTA image chip does not match this firmware");
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
     /* The stream prefix is bytes and can be unaligned. Read descriptor fields
      * at their SDK offsets without casting the buffer to an esp_app_desc_t. */
     const uint8_t *descriptor = stream->header_buf + OTA_APP_DESC_OFFSET;
     uint32_t magic;
+    uint32_t segment_len;
+    memcpy(&segment_len, stream->header_buf + sizeof(esp_image_header_t) + offsetof(esp_image_segment_header_t, data_len),
+           sizeof(segment_len));
     memcpy(&magic, descriptor + offsetof(esp_app_desc_t, magic_word), sizeof(magic));
-    if (magic != ESP_APP_DESC_MAGIC_WORD)
+    if (magic != ESP_APP_DESC_MAGIC_WORD || segment_len < sizeof(esp_app_desc_t))
     {
         ota_stream_set_error(stream, "Selected file has no ESP application descriptor");
         return ESP_ERR_INVALID_RESPONSE;
@@ -489,6 +541,11 @@ static esp_err_t ota_stream_validate_header(api_ota_stream_t *stream)
 
     memcpy(stream->version, descriptor + offsetof(esp_app_desc_t, version), sizeof(stream->version) - 1);
     stream->version[sizeof(stream->version) - 1] = '\0';
+    esp_err_t err = ota_stream_check_capabilities(stream, running_app->project_name, segment_len);
+    if (err != ESP_OK)
+    {
+        return err;
+    }
     strlcpy(stream->project_name, running_app->project_name, sizeof(stream->project_name));
     ota_set_image_info(stream->version, stream->project_name);
     stream->header_checked = true;
@@ -701,6 +758,8 @@ esp_err_t api_ota_auto_test_post_handler(httpd_req_t *req)
 typedef struct
 {
     char url[APP_OTA_URL_MAX_LEN];
+    bool allow_capability_change;
+    bool require_release_digest;
 } ota_url_task_arg_t;
 
 static esp_err_t ota_http_open_follow_redirects(esp_http_client_handle_t client, int64_t *out_content_length, int *out_status)
@@ -763,9 +822,13 @@ static void ota_url_task(void *arg)
 {
     ota_url_task_arg_t *task_arg = (ota_url_task_arg_t *) arg;
     char url[APP_OTA_URL_MAX_LEN] = {0};
+    bool allow_capability_change = false;
+    bool require_release_digest = false;
     if (task_arg != NULL)
     {
         strlcpy(url, task_arg->url, sizeof(url));
+        allow_capability_change = task_arg->allow_capability_change;
+        require_release_digest = task_arg->require_release_digest;
         free(task_arg);
     }
 
@@ -829,15 +892,12 @@ static void ota_url_task(void *arg)
         ota_finish_status_error(stream.error);
         goto done;
     }
-    char expected_sha256[65] = {0};
-    if (update_check_expected_sha256(url, expected_sha256))
+    stream.allow_capability_change = allow_capability_change;
+    err = ota_stream_bind_release_digest(&stream, url, require_release_digest);
+    if (err != ESP_OK)
     {
-        err = ota_stream_expect_sha256(&stream, expected_sha256);
-        if (err != ESP_OK)
-        {
-            ota_finish_status_error(stream.error);
-            goto done;
-        }
+        ota_finish_status_error(stream.error);
+        goto done;
     }
 
     chunk = (char *) heap_caps_malloc(APP_OTA_CHUNK_SIZE, MALLOC_CAP_8BIT);
@@ -903,7 +963,7 @@ static void ota_url_task(void *arg)
         goto done;
     }
 
-    ota_set_sha256_verified(expected_sha256[0] != '\0');
+    ota_set_sha256_verified(stream.expected_sha256[0] != '\0');
     ota_finish_status_success();
     ota_schedule_restart();
 
@@ -920,7 +980,7 @@ done:
     vTaskDelete(NULL);
 }
 
-esp_err_t api_ota_start_url(const char *raw_url)
+static esp_err_t ota_start_url(const char *raw_url, bool allow_capability_change, bool require_release_digest)
 {
     char url[APP_OTA_URL_MAX_LEN] = {0};
     if (raw_url == NULL || !ota_normalize_url(raw_url, url, sizeof(url)))
@@ -945,6 +1005,8 @@ esp_err_t api_ota_start_url(const char *raw_url)
         return ESP_ERR_NO_MEM;
     }
     strlcpy(task_arg->url, url, sizeof(task_arg->url));
+    task_arg->allow_capability_change = allow_capability_change;
+    task_arg->require_release_digest = require_release_digest;
 
     BaseType_t created = xTaskCreate(ota_url_task, "ota_url", APP_OTA_TASK_STACK, task_arg, APP_OTA_TASK_PRIO, NULL);
     if (created != pdPASS)
@@ -954,6 +1016,16 @@ esp_err_t api_ota_start_url(const char *raw_url)
         return ESP_FAIL;
     }
     return ESP_OK;
+}
+
+esp_err_t api_ota_start_url(const char *raw_url)
+{
+    return ota_start_url(raw_url, false, false);
+}
+
+esp_err_t api_ota_start_auto_url(const char *raw_url)
+{
+    return ota_start_url(raw_url, false, true);
 }
 
 api_ota_phase_t api_ota_phase(void)
@@ -980,6 +1052,12 @@ api_ota_phase_t api_ota_phase(void)
     return phase;
 }
 
+static bool ota_manual_capability_change(httpd_req_t *req)
+{
+    char value[2];
+    return httpd_req_get_hdr_value_str(req, "X-Betta-Allow-Capability-Change", value, sizeof(value)) == ESP_OK && value[0] == '1';
+}
+
 /** @brief Queue a firmware download for the validated URL and return the current status. */
 esp_err_t api_ota_url_post_handler(httpd_req_t *req)
 {
@@ -1004,7 +1082,7 @@ esp_err_t api_ota_url_post_handler(httpd_req_t *req)
         return send_json_error(req, "400 Bad Request", "Missing url");
     }
 
-    const esp_err_t started = api_ota_start_url(url_item->valuestring);
+    const esp_err_t started = ota_start_url(url_item->valuestring, ota_manual_capability_change(req), false);
     cJSON_Delete(root);
     switch (started)
     {
@@ -1054,6 +1132,7 @@ esp_err_t api_ota_upload_post_handler(httpd_req_t *req)
         ota_finish_status_error(stream.error);
         return send_json_error(req, "400 Bad Request", stream.error);
     }
+    stream.allow_capability_change = ota_manual_capability_change(req);
 
     uint8_t *buf = (uint8_t *) heap_caps_malloc(APP_OTA_CHUNK_SIZE, MALLOC_CAP_8BIT);
     if (buf == NULL)

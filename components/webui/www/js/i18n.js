@@ -72,6 +72,8 @@ const WEB_I18N_BUILTIN = {
     "settings.ota.failure.write": "Could not write firmware. Retry the update.",
     "settings.ota.failure.busy": "An update is already running. Wait for it to finish.",
     "settings.ota.failure.network": "Transfer failed. Check the firmware URL and connection, then retry.",
+    "settings.ota.failure.capability": "This image removes firmware capabilities or cannot be checked. Only confirm a manual profile change if intended.",
+    "settings.ota.allow_capability_change": "Allow a different or unknown firmware profile for the next manual install",
     "common.request_failed": "Request failed. Check the connection and try again.",
     "settings.theme.builtin": "Built-in",
     "settings.theme.custom": "Custom",

@@ -57,6 +57,7 @@ bool test_timestamp_format(void);
 #include "ui/theme/matte_title.h"
 #include "ui/theme/ui_style_registry.h"
 #include "net/update_check_parse.h"
+#include "util/ota_capabilities.h"
 #include "util/ota_health.h"
 #include "util/auto_update.h"
 #include "util/sha256_soft.h"
@@ -1481,6 +1482,21 @@ static void test_update_check(void)
     CHECK(!update_check_sha256_matches("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", bytes));
     CHECK(!update_check_sha256_matches("0011", bytes));
     CHECK(!update_check_sha256_matches(NULL, bytes));
+
+    static const char legacy_profiles[] =
+        "{\"tag_name\":\"v0.9.2\",\"assets\":["
+        "{\"name\":\"betta86-ha-panel-v0.9.2-panel10-ethernet.ota.bin\","
+        "\"browser_download_url\":\"https://example.invalid/ethernet.ota.bin\"},"
+        "{\"name\":\"betta86-ha-panel-v0.9.2-panel10.ota.bin\","
+        "\"browser_download_url\":\"https://example.invalid/panel10.ota.bin\","
+        "\"digest\":\"sha256:67040140cfd4f10abe4179bd7034e0b82e454111ddd0faeef3dac373d10a6bb3\"}]}";
+    CHECK(update_check_parse_releases(legacy_profiles, strlen(legacy_profiles), "panel10", false, "v0.9.1", 0, &r));
+    CHECK(r.found && r.newer && strcmp(r.asset_url, "https://example.invalid/panel10.ota.bin") == 0);
+    CHECK(ota_legacy_profile("betta-ha-panel-10.1", r.tag, r.asset_sha256) == (OTA_CAP_FORMAT_V1 | OTA_CAP_SENSING));
+    CHECK(ota_legacy_profile("betta-ha-panel-10.1", "v0.9.2-rc2", r.asset_sha256) == 0);
+    CHECK(ota_legacy_profile("betta-ha-panel", r.tag, r.asset_sha256) == 0);
+    r.asset_sha256[0] = '0';
+    CHECK(ota_legacy_profile("betta-ha-panel-10.1", r.tag, r.asset_sha256) == 0);
 }
 
 static void test_chart_scale(void)

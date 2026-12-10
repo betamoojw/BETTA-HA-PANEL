@@ -942,6 +942,10 @@
             <div id="settingsOtaInfo" class="meta"></div>
             <details id="settingsOtaManual" class="ota-manual">
               <summary id="settingsOtaManualSummary">Install manually</summary>
+              <label class="row">
+                <input id="settingsOtaAllowCapabilityChange" type="checkbox" autocomplete="off" />
+                <span id="settingsOtaAllowCapabilityChangeLabel">Allow a different or unknown firmware profile for the next manual install</span>
+              </label>
               <div class="form">
                 <label><span id="settingsOtaUrlLabel">OTA URL</span>
                   <input id="settingsOtaUrl" type="url" placeholder="https://github.com/betamoojw/BETTA-HA-PANEL/releases/latest/download/..." maxlength="511" />

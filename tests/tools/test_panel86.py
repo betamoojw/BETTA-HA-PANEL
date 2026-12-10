@@ -160,9 +160,20 @@ endforeach()
         projects = [("panel4", "betta-ha-panel"), ("panel86-v1", "betta-ha-panel-86-v1"),
                     ("panel86-v3", "betta-ha-panel-86-v3")]
         images = [str(Path(folder, variant, project + ".bin")) for variant, project in projects] if folder else []
-        self.run_c("test_panel86_ota.c", [("api/api_ota.c", ["ota_stream_validate_header", "ota_stream_begin",
-                                                            "ota_stream_write_checked"])],
-                   files=["main/util/ota_chip_rev.c", "main/util/sha256_soft.c"], args=images)
+        units = [("api/api_ota.c", ["ota_stream_bind_release_digest", "ota_stream_check_capabilities", "ota_stream_validate_header", "ota_stream_begin",
+                                   "ota_stream_write_checked", "api_ota_start_url", "api_ota_start_auto_url",
+                                   "ota_manual_capability_change"])]
+        files = ["main/util/ota_chip_rev.c", "main/util/sha256_soft.c", "main/util/ota_capabilities.c"]
+        base = ["-DCONFIG_IDF_FIRMWARE_CHIP_ID=18"]
+        for profile, options in {
+            "panel4-remote-off": (),
+            "panel4-default": ("APP_REMOTE_DISPLAY",),
+            "lcd-x-ethernet": ("APP_ETHERNET_IP101", "APP_FEATURE_AMBIENT_CAMERA", "APP_PANEL_VARIANT_10INCH_1280",
+                               "APP_REMOTE_DISPLAY", "APP_FEATURE_VOICE_ASSISTANT"),
+        }.items():
+            with self.subTest(profile=profile):
+                self.run_c("test_panel86_ota.c", units, flags=[*base, *(f"-DCONFIG_{o}=1" for o in options)],
+                           files=files, args=images)
 
 
 if __name__ == "__main__":

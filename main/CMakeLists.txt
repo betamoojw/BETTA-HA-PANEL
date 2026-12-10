@@ -472,6 +472,7 @@ idf_component_register(
         "util/net_watchdog_esp.c"
         "util/ui_watchdog.c"
         "util/ota_chip_rev.c"
+        "util/ota_capabilities.c"
         "util/ui_watchdog_esp.c"
         "util/chart_scale.c"
         "ui/lvgl_alloc.c"
@@ -530,6 +531,8 @@ idf_component_register(
         esp_driver_tsens
         espcoredump
 )
+
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,-u,betta_ota_capability_record")
 
 # Hardware accelerators exist only on P4; S3 uses RGB and software JPEG.
 if(CONFIG_APP_PANEL_86_ETH_2RO)

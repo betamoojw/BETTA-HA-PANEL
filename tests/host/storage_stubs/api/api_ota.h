@@ -5,4 +5,4 @@
 #include "esp_err.h"
 typedef enum { API_OTA_PHASE_IDLE, API_OTA_PHASE_FAILED, API_OTA_PHASE_RUNNING, API_OTA_PHASE_REBOOTING } api_ota_phase_t;
 api_ota_phase_t api_ota_phase(void);
-esp_err_t api_ota_start_url(const char *url);
+esp_err_t api_ota_start_auto_url(const char *url);

@@ -10,8 +10,8 @@ This is a different device from the ESP32-P4 Guition JC8012P4A1 (`paneljc`).
 
 ## Firmware
 
-Build this checkout's `panels3` profile. Existing P4 release images cannot run on this board.
-OTA checks the S3 project name `betta-ha-panel-s3`. No S3 image has been published by this change.
+Use a `panels3` image if the release lists it, or build this checkout's `panels3` profile.
+P4 images cannot run on this board. OTA checks the S3 project name `betta-ha-panel-s3`.
 During an update, the 480 × 480 screen shows the status, progress bar, percentage and byte count below the BETTA OS logo.
 
 Native 2.4 GHz Wi-Fi provides the dashboard connection and setup access point;
@@ -138,8 +138,8 @@ HA reconnected and no new crash or watchdog restart was reported. The app-only
 write preserved NVS/boot metadata and LittleFS digests; settings and the original
 layout were checked again. Backups and private captures remain outside Git.
 
-- Brightness/dimming, real Home Assistant service actions and OTA rollback
-  still need completion of the device trial.
+- [Manual brightness saving](../development/hardware-capabilities-validation.md#guition-com26-brightness-save-order-2026-12-09)
+  passed autosave, immediate Save and reload. [OTA upload](#page-visibility-and-clock-ota-trial) passed separately; rollback, broader dimming and HA service actions remain open.
 - The profile allows five pages and caches up to 512 Home Assistant entities and
   states, leaving PSRAM for RGB framebuffers, TLS, fonts and images.
 - Text uses a compact profile with a 16 px floor. Use widgets that fit the

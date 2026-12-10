@@ -22,12 +22,13 @@ firmware's LVGL simulator. Click either image to enlarge it.
 
 ## Getting started
 
-1. [Choose your display](choose-display.md) and check its supported revision.
+1. [Choose your display](choose-display.md) ([简体中文](choose-display-zh-cn.md)) and check its supported revision.
 2. [Install the firmware](getting-started.md#2-flash-the-panel) over USB in desktop Chrome or Edge.
 3. [Connect Wi-Fi and Home Assistant](getting-started.md#3-connect-wi-fi).
 4. [Add your first light](getting-started.md#5-control-your-first-light) and try it on the panel.
 
-You need a supported ESP32-P4 panel, a USB data cable and a Home Assistant installation.
+Use a supported ESP32-P4 or ESP32-S3 panel and a USB data cable.
+The first-light tutorial uses Home Assistant; a KNXnet/IP installation does not require it.
 BETTA has its own pages and widgets: you configure them from your existing HA entities;
 it does not import Lovelace dashboards or custom Lovelace cards. MQTT is optional.
 Doorbell alerts are configured in the editor; messages from HA can use MQTT's graphical actions.

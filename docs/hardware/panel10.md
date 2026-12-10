@@ -155,9 +155,8 @@ ROM cannot address beyond 16 MiB. Use the [stub preservation procedure](../devel
 This verifies bytes before boot; normal boot diagnostics may subsequently write NVS.
 
 [AI Assistant](../xiaozhi-ai.md) adds optional cloud-paired voice conversation using
-the onboard audio codecs. It defaults to off. This is the only profile that
-advertises the assistant's Common, KNX and User Only MCP tools because it is the only
-profile with supported microphone and speaker drivers.
+the onboard audio codecs. It defaults to off. The assistant's Common, KNX and
+User Only MCP tools are shared with the [ETH-2RO profiles](panel86.md#ai-assistant-and-chimes).
 
 On 2026-10-24, the localization and overlay-lifetime build based on `af827c0`
 (with local changes; embedded ELF `329ee66bfab2f60a24f8f066def30d82eb3132e71a5ffe89d41de4d99982dfc1`)

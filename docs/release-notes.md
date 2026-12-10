@@ -90,7 +90,9 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   model packing. Glyphs, models, features and OTA partitions remain unchanged. The font
   uses one shared PSRAM copy from initial text-font setup, including in English; see the [storage budget](hardware/storage.md#panel10-chinese-font-compression).
   Hardware memory and timing validation of this change remains pending.
-- **Documentation:** refresh examples using the fixed simulator clock.
+- **Documentation:** refresh examples using the fixed simulator clock. The
+  [display selection guide](choose-display.md) ([简体中文](choose-display-zh-cn.md)) compares all eight firmware
+  profiles and separates default capabilities from device evidence.
 
 ### Firmware and hardware
 

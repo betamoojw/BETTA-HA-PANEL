@@ -20,6 +20,7 @@ nav = [
   { "Get started" = [
     { "Install and set up" = "getting-started.md" },
     { "Choose your display" = "choose-display.md" },
+    { "面板选型指南" = "choose-display-zh-cn.md" },
     { "Display guides" = [
       { 'Waveshare 4-inch panel' = "hardware/panel4.md" },
       { 'Waveshare ETH-2RO' = "hardware/panel86.md" },

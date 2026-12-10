@@ -28,8 +28,8 @@ different from upstream v0.8.2 is in the [release notes](docs/release-notes.md).
 
 This fork originally focused on ESP32-P4 devices. The Guition ESP32-S3-4848S040
 profile is restored in this checkout with native Wi-Fi and a compact text profile.
-Its 480 px display needs smaller layouts, and a physical device trial is pending.
-The hardware table below says what has been tried on a device.
+Its 480 px display needs smaller layouts. The hardware table below summarizes
+the differences; the selection guide lists the scope of the device trials.
 
 ## What you can do
 
@@ -51,19 +51,21 @@ The [feature guide](docs/features.md), [widget library](docs/widgets/README.md) 
 
 ## Hardware
 
-| Variant | Device | Screen | Fork verification |
+| Variant | Device / screen | Main differences | Coverage |
 | --- | --- | --- | --- |
-| `panel4` | Waveshare ESP32-P4-WIFI6-Touch-LCD-4B, 4-inch | 720 × 720 | Runs on hardware |
-| `panel86-v1` / `panel86-v3` | [Waveshare ESP32-P4-86-Panel-ETH-2RO](docs/hardware/panel86.md), 4-inch | 720 × 720 | Compile checked for P4 v1.x and v3.x |
-| `panels3` | [Guition ESP32-S3-4848S040](docs/hardware/panels3.md), 4-inch | 480 × 480 | Build/simulator, physical display/touch and LAN editor/API checked; OTA trial pending |
-| `tab5` | **M5Stack Tab5**, 5-inch | 1280 × 720 / 720 × 1280, automatic rotation | ST7121/v1.3 device trial on 2026-10-05 |
-| `panel10` | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 | 1280 × 800 | LCD-X v3.2 display/touch, LAN and basic camera automation trial passed; expanded camera output trial pending |
-| `paneljc` | Guition JC8012P4A1, 10.1-inch, original/V1 panel | 1280 × 800 | Runs on hardware |
-| `paneljc-v2` | Guition JC8012P4A1, 10.1-inch, V2 panel | 1280 × 800 | Compile checked |
+| `panels3` | Guition ESP32-S3-4848S040 · 4″, 480 × 480 | Compact Wi-Fi dashboard | Device: display, brightness save, Live Display and OTA upload |
+| `panel4` | Waveshare LCD-4B · 4″, 720 × 720 | Higher-resolution square display, chime support | Device: P4 v1.3 display/touch |
+| `panel86-v1` | Waveshare ETH-2RO P4 v1.x · 4″, 720 × 720 | Ethernet, 2 relays, raw RS485 and opt-in AI voice | Device: P4 v1.3 wired and voice trials |
+| `panel86-v3` | Waveshare ETH-2RO P4 v3.x · 4″, 720 × 720 | Ethernet, 2 relays, raw RS485 and opt-in AI voice | Software only |
+| `tab5` | M5Stack Tab5 · 5″, 1280 × 720 / 720 × 1280 | Auto rotation, opt-in camera sensing | Device: ST7121/P4 v1.3 trial |
+| `panel10` | Waveshare LCD-X · 10.1″, 1280 × 800 | Opt-in voice, camera sensing and JPEG/MJPEG; Ethernet requires a separate build and external PHY | Device: LCD-X v3.2, bounded voice and sensing trials |
+| `paneljc` | Guition JC8012P4A1 original · 10.1″, 1280 × 800 | Default room-light and presence sensing | Device: original display/touch and dashboard |
+| `paneljc-v2` | Guition JC8012P4A1 V2 · 10.1″, 1280 × 800 | Default room-light and presence sensing | Software only |
 
-These variants share the dashboard engine and web editor. Choose the build for
-your exact display device and panel revision. Ports, memory limits, revision identification
-and Tab5's pending hardware checks are in [the hardware guide](docs/choose-display.md).
+All eight presets include Home Assistant, KNXnet/IP Routing, MQTT, external camera
+tiles, Live Display and OTA. Choose the image for the exact board and chip revision.
+The full comparison includes default settings, optional builds and device-test limits:
+[English](docs/choose-display.md) · [简体中文](docs/choose-display-zh-cn.md).
 
 ## Get started
 

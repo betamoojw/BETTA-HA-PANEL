@@ -74,6 +74,52 @@
   max-width: 340px;
 }
 
+.network-settings h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.network-settings .settings-box > .form + .form {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.network-ip-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 8px;
+}
+
+.network-ip-fields[hidden] { display: none; }
+.network-ip-fields input { width: 100%; min-width: 0; }
+.network-ip-fields > p { grid-column: 1 / -1; margin: 0; }
+#settingsWifiCredentials .row { flex-wrap: wrap; }
+#settingsWifiCredentials select { width: min(100%, 340px); min-width: 0; }
+#provisioningWifiPage details > .form { margin-top: 8px; }
+#provisioningWifiPage .row > select { min-width: 0; }
+
+.network-settings :is(input, select)[aria-invalid="true"],
+#provisioningWifiPage :is(input, select)[aria-invalid="true"] {
+  border-color: var(--danger, #e6636c);
+}
+
+.network-apply {
+  min-width: 0;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.network-apply > p { margin: 0 0 6px; }
+.network-apply > p:empty { display: none; }
+.network-apply-title { font-weight: 600; }
+.network-apply .row { flex-wrap: wrap; }
+.network-reconnect-links a { color: var(--accent); }
+
 .coredump-actions a.btn {
   display: inline-flex;
   align-items: center;

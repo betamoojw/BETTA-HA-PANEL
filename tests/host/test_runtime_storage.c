@@ -19,12 +19,26 @@ static bool fail_public_write, namespace_missing;
 static unsigned json_alloc, fail_json;
 static void *json_malloc(size_t n) { if (++json_alloc == fail_json) return NULL; return malloc(n); }
 static bool gate_available = true, validation_ok = true;
-static unsigned char blobs[2][2048];
-static size_t blob_lengths[2];
+static unsigned char blobs[4][2048];
+static size_t blob_lengths[4];
 static char legacy_values[3][512];
 static bool legacy_present[3];
 static FILE *storage_fopen(const char *, const char *);
 static void *storage_calloc(size_t, size_t);
+#ifdef _WIN32
+static size_t storage_strlcpy(char *out, const char *text, size_t capacity)
+{
+    size_t length = strlen(text);
+    if (capacity)
+    {
+        size_t n = length < capacity ? length : capacity - 1;
+        memcpy(out, text, n);
+        out[n] = '\0';
+    }
+    return length;
+}
+#define strlcpy storage_strlcpy
+#endif
 #define fopen storage_fopen
 #define calloc storage_calloc
 #include "../../main/settings/runtime_settings.c"
@@ -66,7 +80,11 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t m) { *m = 0; return pdTRUE; }
 static bool nvs_fault(void) { return ++nvs_call == fail_nvs; }
 esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *out) { (void)name; if (nvs_fault()) return ESP_FAIL; if (namespace_missing && mode == NVS_READONLY) return ESP_ERR_NVS_NOT_FOUND; *out = 1; return ESP_OK; }
 void nvs_close(nvs_handle_t h) { (void)h; }
-static int slot(const char *key) { return strcmp(key, "secrets_1") == 0; }
+static int slot(const char *key)
+{
+    assert(strlen(key) > 0);
+    return (strncmp(key, "ap_sec_", 7) == 0 ? 2 : 0) + (key[strlen(key) - 1] == '1');
+}
 esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out, size_t *n)
 {
     (void)h; if (nvs_fault()) return ESP_FAIL; int i = slot(key);
@@ -91,6 +109,13 @@ esp_err_t nvs_get_str(nvs_handle_t h, const char *key, char *out, size_t *n)
 }
 esp_err_t nvs_set_str(nvs_handle_t h, const char *key, const char *s) { (void)h; if(nvs_fault()) return ESP_FAIL; strlcpy(legacy_values[legacy_slot(key)], s, 512); legacy_present[legacy_slot(key)] = true; return ESP_OK; }
 esp_err_t nvs_commit(nvs_handle_t h) { (void)h; return nvs_fault() ? ESP_FAIL : ESP_OK; }
+esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
+{
+    (void) h;
+    if (nvs_fault()) return ESP_FAIL;
+    blob_lengths[slot(key)] = 0;
+    return ESP_OK;
+}
 static void baseline(void)
 {
     strcpy(public_file, "{\"version\":1,\"ha\":{\"ws_url\":\"ws://old/api\"},\"wifi\":{\"ssid\":\"old\"}}");
@@ -143,6 +168,138 @@ static void check_clock_persistence(void)
         }
     }
     puts("clock storage: legacy migration and 12 style/disable/re-enable persistence round trips passed");
+}
+
+static network_field_error_t merge_network(runtime_settings_t *settings, const char *json)
+{
+    cJSON *root = cJSON_Parse(json);
+    assert(root);
+    network_field_error_t error = network_settings_read(root, settings, false, NULL);
+    if (!error.code)
+    {
+        error = network_settings_validate(settings, true, true, true);
+    }
+    cJSON_Delete(root);
+    return error;
+}
+
+static void check_network_persistence(void)
+{
+    baseline();
+    runtime_settings_t original, loaded;
+    uint32_t rev;
+    assert(runtime_settings_load_revision(&original, &rev) == ESP_OK && rev == 0);
+    assert(original.wifi_ipv4.enabled && !original.wifi_ipv4.static_ip && original.ethernet_ipv4.enabled &&
+           !original.ethernet_ipv4.static_ip && !original.wifi_ap_always && !original.wifi_ap_password[0]);
+    runtime_settings_t candidate = original;
+    assert(!merge_network(&candidate, "{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"address\":\"192.168.4.10\","
+                                    "\"netmask\":\"255.255.255.0\",\"dns2\":\"1.1.1.1\"},"
+                                    "\"ap\":{\"policy\":\"always\",\"password\":\"fixture-passphrase\"}},"
+                                    "\"ethernet\":{\"ipv4\":{\"enabled\":false,\"address\":\"10.0.0.4\"}}}").code);
+    assert(network_settings_changes(&original, &candidate) == (NETWORK_CHANGE_STA | NETWORK_CHANGE_ETH | NETWORK_CHANGE_AP));
+    assert(network_ap_address(candidate.wifi_ipv4.address, candidate.wifi_ipv4.netmask, 0, 0) == 0xac1fff01);
+    assert(runtime_settings_load(&loaded) == ESP_OK && !loaded.wifi_ipv4.static_ip);
+    assert(!loaded.wifi_ap_password[0] && !writes); /* An unconfirmed candidate never touches flash. */
+
+    fail_public_write = true;
+    assert(runtime_settings_save_revision(&candidate, rev) != ESP_OK);
+    expect_old();
+    assert(runtime_settings_load(&loaded) == ESP_OK && !loaded.wifi_ap_password[0]);
+    fail_public_write = false;
+    assert(runtime_settings_save_revision(&candidate, rev) == ESP_OK);
+    assert(runtime_settings_save_revision(&original, rev) == ESP_ERR_INVALID_STATE);
+    assert(!strstr(public_file, "fixture-passphrase"));
+    assert(runtime_settings_load(&loaded) == ESP_OK && !network_settings_changes(&candidate, &loaded));
+    assert(loaded.wifi_ipv4.gateway == 0 && loaded.wifi_ipv4.dns2 == 0x01010101);
+    assert(strcmp(loaded.wifi_ap_password, "fixture-passphrase") == 0);
+    assert(strcmp(loaded.wifi_password, "old-wifi") == 0 && strcmp(loaded.ha_access_token, "old-token") == 0);
+    assert(!merge_network(&loaded, "{\"wifi\":{\"ipv4\":{\"mode\":\"dhcp\"}},\"ethernet\":{\"ipv4\":{\"enabled\":true}}}").code);
+    assert(runtime_settings_save(&loaded) == ESP_OK && runtime_settings_load(&loaded) == ESP_OK);
+    assert(loaded.ethernet_ipv4.enabled && loaded.ethernet_ipv4.address == 0x0a000004 && !loaded.wifi_ipv4.static_ip &&
+           loaded.wifi_ipv4.address == 0xc0a8040a);
+    assert(!merge_network(&loaded, "{\"wifi\":{\"ap\":{\"clear_password\":true}}}").code);
+    assert(runtime_settings_save(&loaded) == ESP_OK && runtime_settings_load(&loaded) == ESP_OK && !loaded.wifi_ap_password[0]);
+
+    static const struct { const char *input, *error; } invalid[] = {
+        {"{\"wifi\":{\"ipv4\":{\"address\":\"010.0.0.4\"}}}", "invalid_ipv4"},
+        {"{\"wifi\":{\"ipv4\":{\"address\":\"127.1.1.4\"}}}", "invalid_ipv4"},
+        {"{\"wifi\":{\"ipv4\":{\"address\":\"224.0.0.4\"}}}", "invalid_ipv4"},
+        {"{\"wifi\":{\"ipv4\":{\"netmask\":\"255.0.255.0\"}}}", "invalid_netmask"},
+        {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"address\":\"192.168.4.255\"}}}", "invalid_host"},
+        {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"gateway\":\"192.168.4.10\"}}}", "invalid_gateway"},
+        {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"gateway\":\"1.1.1.1\"}}}", "invalid_gateway"},
+        {"{\"wifi\":{\"ipv4\":{\"dns1\":42}}}", "invalid_ipv4"},
+        {"{\"wifi\":{\"ap\":{\"password\":\"short\"}}}", "invalid_password"},
+        {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\"}},\"ethernet\":{\"ipv4\":{\"mode\":\"static\","
+         "\"address\":\"192.168.4.10\",\"netmask\":\"255.255.255.0\"}}}", "duplicate_address"},
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+    {
+        candidate = loaded;
+        network_field_error_t error = merge_network(&candidate, invalid[i].input);
+        assert(error.field && error.code && !strcmp(error.code, invalid[i].error));
+    }
+    assert(!merge_network(&loaded, "{\"wifi\":{\"ipv4\":{\"mode\":\"static\"}},\"ethernet\":{\"ipv4\":{\"mode\":\"static\","
+                                   "\"address\":\"192.168.4.11\",\"netmask\":\"255.255.255.0\"}}}").code);
+    strcpy(public_file, "{\"version\":42}");
+    assert(runtime_settings_load(&loaded) == ESP_ERR_INVALID_RESPONSE);
+    const char embedded[] = "{\"wifi\":{\"ipv4\":{\"address\":\"192.0.2.1\\u0000junk\"}}}";
+    const char escaped[] = "{\"wifi\":{\"ap\":{\"password\":\"test\\\\u0000\"}}}";
+    assert(!network_settings_json_text(embedded, sizeof(embedded) - 1));
+    assert(network_settings_json_text(escaped, sizeof(escaped) - 1));
+    puts("Network settings: DHCP migration, validation, isolated profiles, generation protection and secret clearing passed");
+}
+
+static void check_network_size(void)
+{
+    runtime_settings_t settings;
+    runtime_settings_set_defaults(&settings);
+#define FILL(field, byte) memset(settings.field, byte, sizeof(settings.field) - 1)
+    FILL(wifi_ssid, '"');
+    FILL(wifi_password, 'f');
+    FILL(wifi_bssid, 'A');
+    FILL(wifi_ap_password, '"');
+    FILL(ha_ws_url, '"');
+    memcpy(settings.ha_ws_url, "wss://", 6);
+    FILL(ha_access_token, '"');
+    FILL(mqtt_broker_host, 'a');
+    FILL(mqtt_username, '"');
+    FILL(mqtt_password, '"');
+    FILL(mqtt_topic_prefix, '"');
+    FILL(mqtt_device_name, '"');
+    FILL(device_room, '"');
+    FILL(ntp_server, 'n');
+    FILL(time_tz, 't');
+    FILL(topbar_weather_entity_id, 'a');
+    FILL(topbar_stock_entity_id, 'a');
+    FILL(hardware_saver_weather_entity_id, 'a');
+#undef FILL
+    settings.wifi_ipv4 = (ipv4_profile_t) {0xdfdfe9fa, 0xffff0000, 0xdfdfe9fb, 0xdfdfe9fc, 0xdfdfe9fd, true, true};
+    settings.ethernet_ipv4 = settings.wifi_ipv4;
+    settings.ethernet_ipv4.address -= 1;
+    settings.wifi_ap_always = true;
+    assert(runtime_settings_check_size(&settings) == ESP_OK);
+    char *public_text = NULL;
+    assert(serialize_public_settings(&settings, UINT32_MAX, &public_text) == ESP_OK);
+    size_t public_size = strlen(public_text);
+    cJSON *request = cJSON_Parse(public_text);
+    assert(request && public_size < APP_SETTINGS_MAX_JSON_LEN);
+    cJSON_free(public_text);
+    cJSON *wifi = cJSON_GetObjectItemCaseSensitive(request, "wifi");
+    assert(cJSON_AddStringToObject(wifi, "password", settings.wifi_password));
+    cJSON *ap = cJSON_GetObjectItemCaseSensitive(wifi, "ap");
+    cJSON_DeleteItemFromObjectCaseSensitive(ap, "password_set");
+    assert(cJSON_AddStringToObject(ap, "password", settings.wifi_ap_password));
+    assert(cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(request, "ha"), "access_token", settings.ha_access_token));
+    assert(cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(request, "mqtt"), "password", settings.mqtt_password));
+    char *wire = cJSON_PrintUnformatted(request);
+    assert(wire && strlen(wire) < APP_SETTINGS_MAX_REQUEST_LEN);
+    printf("Settings size: %zu B public, %zu B request; snapshot %zu B; AP secret record %zu B\n",
+           public_size, strlen(wire), sizeof(settings), sizeof(ap_secret_record_t));
+    cJSON_free(wire);
+    cJSON_Delete(request);
+    memset(settings.ha_ws_url + 6, 1, sizeof(settings.ha_ws_url) - 7);
+    assert(runtime_settings_check_size(&settings) == ESP_ERR_INVALID_SIZE);
 }
 
 static void check_ha_setup(void)
@@ -202,6 +359,8 @@ static void check_ha_setup(void)
 
 int main(void)
 {
+    check_network_size();
+    check_network_persistence();
     check_clock_persistence();
     check_ha_setup();
     runtime_settings_t next = changed(), loaded;
@@ -251,7 +410,7 @@ int main(void)
     cJSON_Delete(default_layout);
     writes = 0; assert(layout_store_init() == ESP_OK && writes == 0); /* empty is a saved layout */
     baseline(); namespace_missing = true; loaded = changed();
-    assert(runtime_secrets_load(0, &loaded) == ESP_OK);
+    assert(runtime_secrets_load(0, &loaded, false) == ESP_OK);
     assert(!loaded.wifi_password[0] && !loaded.ha_access_token[0] && !loaded.mqtt_password[0]);
     baseline(); fail_public_write = true; assert(runtime_settings_save(&next) != ESP_OK); expect_old();
     baseline(); json_alloc = 0; fail_json = 0;

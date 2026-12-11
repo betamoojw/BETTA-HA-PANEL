@@ -16,16 +16,14 @@
 /** @return Borrowed interface with a usable IPv4 address, preferring Ethernet, or NULL. */
 esp_netif_t *net_mgr_active_netif(void);
 
-#if CONFIG_APP_ETHERNET_IP101
-/** @brief Apply the usable upstream route to lwIP after an IP101 link or station lease change. */
+/** @brief Apply the usable upstream route and its DNS to lwIP. */
 void net_mgr_sync_default_route(void);
-#endif
 
-/** @brief Caller-owned snapshot of the selected interface and IPv4 address. */
+/** @brief Caller-owned snapshot of the selected interface and IPv4 route. */
 typedef struct
 {
     esp_netif_t *netif;
-    uint32_t address;
+    uint32_t address, netmask, gateway;
 } net_mgr_snapshot_t;
 
 /** @brief Replace the supplied snapshot with the current route.

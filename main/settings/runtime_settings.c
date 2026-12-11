@@ -230,6 +230,11 @@ static esp_err_t load_file_text(const char *path, size_t max_len, char **out_tex
         free(buf);
         return ESP_FAIL;
     }
+    if (!network_settings_json_text(buf, read))
+    {
+        free(buf);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
 
     *out_text = buf;
     return ESP_OK;
@@ -257,7 +262,7 @@ static esp_err_t serialize_public_settings(const runtime_settings_t *settings, u
     {
         goto oom;
     }
-    if (cJSON_AddNumberToObject(root, "version", 1) == NULL)
+    if (cJSON_AddNumberToObject(root, "version", 2) == NULL)
     {
         goto oom;
     }
@@ -275,6 +280,10 @@ static esp_err_t serialize_public_settings(const runtime_settings_t *settings, u
         goto oom;
     }
     if (cJSON_AddStringToObject(wifi, "bssid", settings->wifi_bssid) == NULL)
+    {
+        goto oom;
+    }
+    if (!network_settings_write(root, wifi, settings, true, true, true))
     {
         goto oom;
     }
@@ -508,25 +517,40 @@ oom:
     return ESP_ERR_NO_MEM;
 }
 
+esp_err_t runtime_settings_check_size(const runtime_settings_t *settings)
+{
+    char *payload = NULL;
+    esp_err_t err = serialize_public_settings(settings, UINT32_MAX, &payload);
+    if (err == ESP_OK && strlen(payload) > APP_SETTINGS_MAX_JSON_LEN)
+    {
+        err = ESP_ERR_INVALID_SIZE;
+    }
+    cJSON_free(payload);
+    return err;
+}
+
 /* Reads the settings file in the format written by upstream v0.8.2 (nested wifi/ha/time/ui objects,
  * secrets only in NVS) and by this fork (plus mqtt, device, topbar, hardware). Older upstream formats
  * (flat root keys, secrets in the file) and the fork's own unreleased intermediate formats are not read:
  * the supported upgrade path is from v0.8.2 only. */
-static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, uint32_t *generation, bool *has_ha_choice)
+static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, uint32_t *generation, bool *has_ha_choice, bool *ap_secret)
 {
     if (json == NULL || out == NULL)
     {
         return ESP_ERR_INVALID_ARG;
     }
 
-    cJSON *root = cJSON_Parse(json);
+    cJSON *root = cJSON_ParseWithOpts(json, NULL, true);
     if (!cJSON_IsObject(root))
     {
         cJSON_Delete(root);
         return ESP_ERR_INVALID_RESPONSE;
     }
 
-    if (settings_generation(root, generation) != ESP_OK)
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "version");
+    if ((version && (!cJSON_IsNumber(version) || (version->valuedouble != 1 && version->valuedouble != 2))) ||
+        settings_generation(root, generation) != ESP_OK || network_settings_read(root, out, true, ap_secret).code ||
+        network_settings_validate(out, true, false, false).code || network_settings_validate(out, false, true, false).code)
     {
         cJSON_Delete(root);
         return ESP_ERR_INVALID_RESPONSE;
@@ -798,6 +822,8 @@ void runtime_settings_set_defaults(runtime_settings_t *out)
         return;
     }
     memset(out, 0, sizeof(*out));
+    out->wifi_ipv4.enabled = true;
+    out->ethernet_ipv4.enabled = true;
 
     if (!is_placeholder(APP_WIFI_SSID))
     {
@@ -885,7 +911,7 @@ void runtime_settings_format_hhmm(int minutes, char *out, size_t out_size)
     snprintf(out, out_size, "%02d:%02d", minutes / 60, minutes % 60);
 }
 
-static esp_err_t runtime_settings_load_unlocked(runtime_settings_t *out)
+static esp_err_t runtime_settings_load_unlocked(runtime_settings_t *out, uint32_t *revision)
 {
     if (out == NULL)
     {
@@ -903,7 +929,8 @@ static esp_err_t runtime_settings_load_unlocked(runtime_settings_t *out)
 
     uint32_t generation = 0;
     bool has_ha_choice = false;
-    esp_err_t parse_err = parse_settings_json(json, out, &generation, &has_ha_choice);
+    bool ap_secret = false;
+    esp_err_t parse_err = parse_settings_json(json, out, &generation, &has_ha_choice, &ap_secret);
     free(json);
     if (parse_err != ESP_OK)
     {
@@ -915,7 +942,7 @@ static esp_err_t runtime_settings_load_unlocked(runtime_settings_t *out)
     }
     normalize_ui_language(out->ui_language, sizeof(out->ui_language));
 
-    esp_err_t secret_err = runtime_secrets_load(generation, out);
+    esp_err_t secret_err = runtime_secrets_load(generation, out, ap_secret);
     /* Older public files never included the token. Migrate only after loading the matching secrets. */
     if (!has_ha_choice)
     {
@@ -925,10 +952,14 @@ static esp_err_t runtime_settings_load_unlocked(runtime_settings_t *out)
     {
         out->ha_setup_complete = true;
     }
+    if (secret_err == ESP_OK && revision)
+    {
+        *revision = generation;
+    }
     return secret_err;
 }
 
-esp_err_t runtime_settings_load(runtime_settings_t *out)
+esp_err_t runtime_settings_load_revision(runtime_settings_t *out, uint32_t *revision)
 {
     if (out == NULL)
     {
@@ -941,7 +972,7 @@ esp_err_t runtime_settings_load(runtime_settings_t *out)
         out->wifi_password[0] = out->ha_access_token[0] = out->mqtt_password[0] = '\0';
         return err;
     }
-    err = runtime_settings_load_unlocked(out);
+    err = runtime_settings_load_unlocked(out, revision);
     if (err != ESP_OK)
     {
         /* Callers must not observe partially read credentials after a storage error. */
@@ -952,10 +983,15 @@ esp_err_t runtime_settings_load(runtime_settings_t *out)
     return err;
 }
 
+esp_err_t runtime_settings_load(runtime_settings_t *out)
+{
+    return runtime_settings_load_revision(out, NULL);
+}
+
 /** @brief Stage the new secrets before atomically publishing their generation in the public file.
  * @pre The caller holds the settings mutex.
  */
-static esp_err_t runtime_settings_save_unlocked(const runtime_settings_t *settings)
+static esp_err_t runtime_settings_save_unlocked(const runtime_settings_t *settings, const uint32_t *revision)
 {
     char *previous = NULL;
     uint32_t generation = 0U;
@@ -974,11 +1010,17 @@ static esp_err_t runtime_settings_save_unlocked(const runtime_settings_t *settin
             return ESP_ERR_NO_MEM;
         }
         runtime_settings_set_defaults(legacy);
-        err = parse_settings_json(previous, legacy, &generation, NULL);
+        bool ap_secret = false;
+        err = parse_settings_json(previous, legacy, &generation, NULL, &ap_secret);
         free(previous);
         if (err == ESP_OK)
         {
-            err = runtime_secrets_load(generation, legacy);
+            err = runtime_secrets_load(generation, legacy, ap_secret);
+        }
+        if (revision && (!legacy || generation != *revision))
+        {
+            free(legacy);
+            return ESP_ERR_INVALID_STATE;
         }
         if (err != ESP_OK)
         {
@@ -1024,7 +1066,7 @@ static esp_err_t runtime_settings_save_unlocked(const runtime_settings_t *settin
     return err;
 }
 
-esp_err_t runtime_settings_save(const runtime_settings_t *settings)
+static esp_err_t save_settings(const runtime_settings_t *settings, const uint32_t *revision)
 {
     if (settings == NULL)
     {
@@ -1035,9 +1077,19 @@ esp_err_t runtime_settings_save(const runtime_settings_t *settings)
     {
         return err;
     }
-    err = runtime_settings_save_unlocked(settings);
+    err = runtime_settings_save_unlocked(settings, revision);
     xSemaphoreGive(s_settings_lock);
     return err;
+}
+
+esp_err_t runtime_settings_save(const runtime_settings_t *settings)
+{
+    return save_settings(settings, NULL);
+}
+
+esp_err_t runtime_settings_save_revision(const runtime_settings_t *settings, uint32_t revision)
+{
+    return save_settings(settings, &revision);
 }
 
 esp_err_t runtime_settings_init(void)
@@ -1079,11 +1131,11 @@ esp_err_t runtime_settings_update(void (*edit)(runtime_settings_t *, void *), vo
     {
         return err;
     }
-    err = runtime_settings_load_unlocked(result);
+    err = runtime_settings_load_unlocked(result, NULL);
     if (err == ESP_OK)
     {
         edit(result, context);
-        err = runtime_settings_save_unlocked(result);
+        err = runtime_settings_save_unlocked(result, NULL);
     }
     xSemaphoreGive(s_settings_lock);
     return err;

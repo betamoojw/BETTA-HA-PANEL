@@ -179,7 +179,7 @@ Everything outside the dashboard is under **Settings**, in three groups:
 | Group | Page | What you set |
 | --- | --- | --- |
 | Device and connections | **Device** | Room name (the device ID), status, restart, log |
-| | **Network** | Wi-Fi network, country, password |
+| | **Network** | Wi-Fi station, wired Ethernet when supported, and local access point |
 | | **Home Assistant & MQTT** | Address and token, optional MQTT broker for notifications |
 | Display and messages | **Display** | Night mode, brightness, display protection, built-in camera ([guide](display.md)) |
 | | **Design** | Appearance style and colour theme ([guide](appearance.md)) |
@@ -192,8 +192,24 @@ Everything outside the dashboard is under **Settings**, in three groups:
 | | **Backup & security** | Backup and restore, factory reset |
 | | **Firmware** | Update check, manual install, versions and memory |
 
-Many settings apply live; the Save button on the right applies the rest and restarts the panel only when Wi-Fi,
-Home Assistant, MQTT, the time server or room settings changed. Custom themes and translations are JSON files.
+Many settings apply live. Some changes to Home Assistant, MQTT, the time server or room settings still need a restart.
+Network changes that affect access are tried before they are saved permanently. Custom themes and translations are JSON files.
+
+### Network settings
+
+**Settings → Network** shows the current uplink and the controls supported by this firmware.
+Ethernet takes priority only once it has a usable address. An unplugged cable or missing DHCP server does not take over from working Wi-Fi.
+
+- **Wi-Fi station** and **Ethernet** have separate enable switches and IPv4 profiles. Use DHCP unless you know an unused address
+  and the subnet mask. A gateway is optional; without one, access is limited to the local subnet. Use an IP address instead of a
+  hostname if no DNS server can resolve it. Switching to DHCP or disabling an interface retains its static entries.
+- **Access point** defaults to automatic setup/recovery. Select **Always on** for local management alongside an uplink or with
+  both uplinks disabled. It serves its own DHCP clients; it does not forward their traffic. Use the password set by the administrator,
+  or read the generated one in the panel's network popup. With Wi-Fi station connected, the station sets the shared radio channel.
+- Reconnect and sign in at a displayed management address to **Confirm network settings**. A changed, enabled uplink must be
+  ready; for example, a working cable alone does not confirm new Wi-Fi credentials. If a DHCP address is not known in advance,
+  find it on the panel or router. Unconfirmed changes roll back after three minutes, including if the browser closes. Power loss
+  before confirmation resumes the last saved configuration.
 
 ## Backups and restore
 
@@ -204,9 +220,10 @@ Open **Settings → Backup & security** to export or restore the dashboard confi
 | Full backup | Layout, non-secret settings, custom themes and translations |
 | Layout JSON (Layout tab) | Pages, widgets and configured alerts |
 
-Wi-Fi and MQTT passwords, the Home Assistant token and all panel accounts/password hashes are **excluded**: enter them again
+Wi-Fi station, access point and MQTT passwords, the Home Assistant token and all panel accounts/password hashes are **excluded**: enter them again
 after a factory flash or a move to another device. Local graph samples are not part of the exports. Backups
-still contain entity IDs, network names and server addresses, so review them before sharing.
+still contain entity IDs, network names and static addresses, so review them before sharing. Restore keeps an omitted password
+and reports network settings the target firmware cannot use. A restored network change still needs confirmation.
 
 Saved layouts, language, appearance, text size and colours apply live. If the panel is busy, it retries automatically.
 

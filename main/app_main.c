@@ -37,46 +37,48 @@
 #include "drivers/display_init.h"
 #if CONFIG_APP_PANEL_86_ETH_2RO
 #  include "drivers/panel86_io.h"
-#  include "ui/ui_memory.h"
-#  include <stdlib.h>
 #endif
+#include "drivers/ambient_camera.h"
+#include "drivers/chime.h"
+#include "drivers/display_orientation.h"
 #include "drivers/touch_init.h"
 #include "ha/ha_client.h"
 #include "ha/ha_cover_fetcher.h"
 #include "ha/ha_energy_model.h"
 #include "ha/ha_model.h"
 #include "layout/layout_store.h"
+#include "net/auto_update_task.h"
+#include "net/eth_mgr.h"
 #include "net/mqtt_mgr.h"
+#include "net/net_mgr.h"
+#include "net/network_info.h"
+#include "net/network_service.h"
+#include "net/network_support.h"
 #include "net/time_sync.h"
 #include "net/update_check.h"
-#include "net/auto_update_task.h"
 #include "net/wifi_mgr.h"
-#include "net/net_mgr.h"
-#include "net/eth_mgr.h"
-#include "net/network_info.h"
-#include "drivers/ambient_camera.h"
-#include "drivers/display_orientation.h"
-#include "drivers/chime.h"
+#include "settings/admin_auth.h"
 #include "settings/device_identity.h"
 #include "settings/night_mode.h"
 #include "settings/runtime_settings.h"
-#include "settings/admin_auth.h"
-#include "util/log_buffer.h"
 #include "ui/text_font.h"
+#include "ui/theme/theme_store.h"
 #include "ui/theme/ui_style.h"
 #include "ui/ui_boot_splash.h"
 #include "ui/ui_i18n.h"
-#include "ui/ui_runtime.h"
+#include "ui/ui_memory.h"
 #include "ui/ui_remote_display.h"
-#include "ui/theme/theme_store.h"
+#include "ui/ui_runtime.h"
 #include "util/boot_guard.h"
-#include "util/coredump_report.h"
 #include "util/coredump_archive.h"
+#include "util/coredump_report.h"
+#include "util/log_buffer.h"
 #include "util/log_tags.h"
+#include "util/net_watchdog_esp.h"
 #include "util/ota_validate.h"
 #include "util/reboot_log_esp.h"
-#include "util/net_watchdog_esp.h"
 #include "util/ui_watchdog_esp.h"
+#include <stdlib.h>
 
 #if CONFIG_IDF_TARGET_ESP32P4 && CONFIG_ESP32P4_SELECTS_REV_LESS_V3 && (CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ > 360)
 #  error "ESP32-P4 rev<3 supports up to 360 MHz in this IDF; lower CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ."
@@ -89,24 +91,36 @@ static runtime_settings_t s_runtime_settings = {0};
 static void app_show_wifi_setup_screen(const char *saved_ssid)
 {
     ui_boot_splash_set_setup();
-    char ap_ip[16] = "192.168.4.1";
+    char ap_ip[16];
     if (wifi_mgr_get_ap_ip(ap_ip, sizeof(ap_ip)) != ESP_OK)
     {
-        strlcpy(ap_ip, "192.168.4.1", sizeof(ap_ip));
+        ui_boot_splash_set_title(ui_i18n_get("boot.offline_mode", "Offline mode"));
+        ui_boot_splash_clear_status();
+        ui_boot_splash_set_progress(100);
+        if (APP_NETWORK_ETHERNET)
+        {
+            ui_boot_splash_set_status(ui_i18n_get("network.ethernet", "Ethernet"));
+            ui_boot_splash_set_status(eth_mgr_link_up() ? ui_i18n_get("network.wait_ip", "Link up, waiting for IP")
+                                                        : ui_i18n_get("conn.disconnected", "Not connected"));
+        }
+        else
+        {
+            ui_boot_splash_set_status(ui_i18n_get("boot.wifi_connect_failed", "Wi-Fi connect failed"));
+        }
+        return;
     }
 
     const char *ap_ssid = wifi_mgr_get_setup_ap_ssid();
-    if (ap_ssid == NULL || ap_ssid[0] == '\0')
-    {
-        ap_ssid = APP_SETUP_AP_SSID_PREFIX;
-    }
 
     char ssid_line[64] = {0};
     char password_line[64] = {0};
     char url_line[64] = {0};
     snprintf(ssid_line, sizeof(ssid_line), "%s: %s", ui_i18n_get("topbar.ap", "AP"), ap_ssid);
-    snprintf(password_line, sizeof(password_line), "%s: %s", ui_i18n_get("boot.setup_ap_password", "Password"),
-             wifi_mgr_get_setup_ap_password());
+    const char *generated_password = wifi_mgr_get_setup_ap_password();
+    if (*generated_password)
+    {
+        snprintf(password_line, sizeof(password_line), "%s: %s", ui_i18n_get("boot.setup_ap_password", "Password"), generated_password);
+    }
     snprintf(url_line, sizeof(url_line), "http://%s", ap_ip);
 
     ui_boot_splash_set_title(ui_i18n_get("boot.wifi_setup_title", "Wi-Fi Setup"));
@@ -123,13 +137,19 @@ static void app_show_wifi_setup_screen(const char *saved_ssid)
         ui_boot_splash_set_status(saved_line);
         ui_boot_splash_set_status(ui_i18n_get("boot.wifi_auto_reconnect", "Reconnects automatically when it is back"));
         ui_boot_splash_set_status(setup_line);
-        ui_boot_splash_set_status(password_line);
+        if (password_line[0])
+        {
+            ui_boot_splash_set_status(password_line);
+        }
         ui_boot_splash_set_status(url_line);
         return;
     }
     ui_boot_splash_set_status(ui_i18n_get("boot.wifi_credentials_missing", "Wi-Fi credentials missing"));
     ui_boot_splash_set_status(ssid_line);
-    ui_boot_splash_set_status(password_line);
+    if (password_line[0])
+    {
+        ui_boot_splash_set_status(password_line);
+    }
     ui_boot_splash_set_status(ui_i18n_get("boot.open_editor", "Open BETTA Editor:"));
     ui_boot_splash_set_status(url_line);
 }
@@ -262,13 +282,21 @@ static void app_start_dashboard(bool ha_configured)
     }
 }
 
-#if CONFIG_APP_PANEL_86_ETH_2RO
-/** @brief Hand off a late wired or wireless lease without restarting the relay outputs. */
-static void app_finish_panel86_provisioning(void)
+/** @brief Hand off a late wired or wireless connection without restarting the board. */
+static void app_finish_provisioning(void)
 {
-    while (!net_mgr_is_connected())
+    char previous_ip[16] = {0};
+    (void) wifi_mgr_get_ap_ip(previous_ip, sizeof(previous_ip));
+    while (!net_mgr_is_connected() && !network_service_local_management_ready())
     {
         vTaskDelay(pdMS_TO_TICKS(500));
+        char ip[16] = {0};
+        (void) wifi_mgr_get_ap_ip(ip, sizeof(ip));
+        if (strcmp(ip, previous_ip) != 0)
+        {
+            app_show_wifi_setup_screen(s_runtime_settings.wifi_ssid);
+            strlcpy(previous_ip, ip, sizeof(previous_ip));
+        }
     }
     /* Settings can change in the editor during provisioning. A failed read resets
      * its destination to defaults, so replace the boot snapshot only on success. */
@@ -288,68 +316,6 @@ static void app_finish_panel86_provisioning(void)
     ui_remote_display_prepare_dashboard();
     app_start_update_checks();
     app_start_dashboard(runtime_settings_has_ha(&s_runtime_settings));
-    /* The dashboard can run over Ethernet even while the radio is busy. */
-    while (wifi_mgr_is_setup_ap_active())
-    {
-        if (net_mgr_is_connected() && wifi_mgr_stop_setup_ap() == ESP_OK)
-        {
-            break;
-        }
-        vTaskDelay(pdMS_TO_TICKS(2000));
-    }
-}
-#endif
-
-/** @brief Start the upstream interfaces and report the preferred one on the splash.
- * @return True when saved station credentials are available for Wi-Fi recovery.
- */
-static bool app_start_network_interfaces(void)
-{
-#if CONFIG_APP_ETHERNET_IP101
-    (void) ui_boot_splash_show(ui_boot_splash_network_init_text(true));
-    (void) eth_mgr_init();
-    (void) eth_mgr_wait_for_ip(2500);
-#elif SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
-    (void) ui_boot_splash_show(ui_boot_splash_network_init_text(false));
-#else
-    (void) ui_boot_splash_show(NULL);
-#endif
-
-#if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
-    if (!runtime_settings_has_wifi(&s_runtime_settings))
-    {
-        return false;
-    }
-    const bool wired_ready = eth_mgr_has_ip();
-#  if CONFIG_APP_ETHERNET_IP101
-    if (!wired_ready)
-    {
-        ui_boot_splash_set_status(ui_boot_splash_network_init_text(false));
-    }
-#  endif
-    wifi_mgr_config_t wifi_cfg = {
-        .ssid = s_runtime_settings.wifi_ssid,
-        .password = s_runtime_settings.wifi_password,
-        .country_code = s_runtime_settings.wifi_country_code,
-        .bssid = s_runtime_settings.wifi_bssid,
-        .wait_for_ip = APP_WIFI_WAIT_FOR_IP && !wired_ready,
-        .connect_timeout_ms = APP_WIFI_CONNECT_TIMEOUT_MS,
-        .max_retries = APP_WIFI_MAX_RETRIES,
-    };
-    esp_err_t wifi_err = wifi_mgr_init(&wifi_cfg);
-    if (wifi_err != ESP_OK)
-    {
-        ESP_LOGW(TAG_WIFI, "Wi-Fi init failed: %s", esp_err_to_name(wifi_err));
-        if (!eth_mgr_has_ip())
-        {
-            ui_boot_splash_set_status(ui_i18n_get("boot.wifi_connect_failed", "Wi-Fi connect failed"));
-        }
-    }
-    return true;
-#else
-    ESP_LOGW(TAG_WIFI, "No Wi-Fi backend enabled for target %s", CONFIG_IDF_TARGET);
-    return false;
-#endif
 }
 
 /** @brief Start the firmware on the ESP-IDF main task.
@@ -428,9 +394,11 @@ void app_main(void)
     ambient_camera_configure(s_runtime_settings.hardware_auto_brightness, s_runtime_settings.hardware_presence_wake,
                              s_runtime_settings.hardware_presence_sensitivity, s_runtime_settings.hardware_night_presence_wake);
     ambient_camera_start();
-    const bool has_wifi_credentials = app_start_network_interfaces();
+    (void) ui_boot_splash_show(ui_boot_splash_network_init_text(APP_NETWORK_ETHERNET && s_runtime_settings.ethernet_ipv4.enabled));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(network_service_start(&s_runtime_settings));
     const network_link_t link = network_display_link();
     const bool network_ready = link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA;
+    const bool dashboard_ready = network_ready || network_service_local_management_ready();
     const bool ha_configured = runtime_settings_has_ha(&s_runtime_settings);
     ha_client_set_enabled(s_runtime_settings.ha_enabled);
     /* Also retry SNTP when a late wired lease arrives after boot's bounded wait. */
@@ -441,36 +409,6 @@ void app_main(void)
                                                             : ui_i18n_get("boot.wifi_connected", "Wi-Fi connected"));
         time_sync_wait_for_sync(8000);
     }
-#if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
-    if (!network_ready)
-    {
-        wifi_mgr_ap_config_t ap_cfg = {
-            .ssid = NULL,
-            .password = NULL, /* a random password, shown on the setup screen */
-            .country_code = s_runtime_settings.wifi_country_code,
-            .channel = APP_SETUP_AP_CHANNEL,
-            .max_connection = APP_SETUP_AP_MAX_CONNECTIONS,
-        };
-        esp_err_t ap_err = wifi_mgr_start_setup_ap(&ap_cfg);
-        if (ap_err == ESP_OK)
-        {
-            char ap_status[64] = {0};
-            snprintf(ap_status, sizeof(ap_status), "%s: %s", ui_i18n_get("boot.setup_ap_prefix", "Setup AP"), wifi_mgr_get_setup_ap_ssid());
-            ui_boot_splash_set_status(ap_status);
-            ESP_LOGW(TAG_WIFI, "Setup AP started: %s", wifi_mgr_get_setup_ap_ssid());
-            if (has_wifi_credentials && wifi_mgr_start_recovery() != ESP_OK)
-            {
-                ESP_LOGW(TAG_WIFI, "Wi-Fi recovery task not started");
-            }
-        }
-        else
-        {
-            ESP_LOGW(TAG_WIFI, "Failed to start setup AP: %s", esp_err_to_name(ap_err));
-            ui_boot_splash_set_status(ui_i18n_get("boot.offline_mode", "Offline mode"));
-        }
-    }
-#endif
-
     esp_err_t layout_init_err = layout_store_init();
     if (layout_init_err != ESP_OK)
     {
@@ -482,12 +420,12 @@ void app_main(void)
     {
         ESP_LOGW(TAG_APP, "Chip temperature unavailable: %s", esp_err_to_name(chip_temp_err));
     }
-    if (network_ready)
+    if (dashboard_ready)
     {
         ui_remote_display_prepare_dashboard();
     }
     ESP_ERROR_CHECK(http_server_start());
-    if (network_ready)
+    if (dashboard_ready)
     {
         app_start_update_checks();
     }
@@ -501,26 +439,24 @@ void app_main(void)
     }
 #endif
 
-    if (network_ready)
+    if (dashboard_ready)
     {
         app_start_dashboard(ha_configured);
     }
     else
     {
-        app_show_wifi_setup_screen(has_wifi_credentials ? s_runtime_settings.wifi_ssid : NULL);
-        ESP_LOGW(TAG_APP, "Provisioning screen active: Wi-Fi setup required");
+        app_show_wifi_setup_screen(s_runtime_settings.wifi_ipv4.enabled ? s_runtime_settings.wifi_ssid : NULL);
+        ESP_LOGW(TAG_APP, "Waiting for usable network access");
     }
 
     /* Everything is up: a freshly installed image may now cancel the rollback once it proves healthy. */
     knx_init();
     xiaozhi_init();
     ota_validate_start();
-    net_watchdog_start(has_wifi_credentials || eth_mgr_is_active(), ha_configured);
+    net_watchdog_start(ha_configured);
     ui_watchdog_start();
-#if CONFIG_APP_PANEL_86_ETH_2RO
-    if (!network_ready)
+    if (!dashboard_ready)
     {
-        app_finish_panel86_provisioning();
+        app_finish_provisioning();
     }
-#endif
 }

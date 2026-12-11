@@ -270,7 +270,7 @@ static void update_check_task(void *arg)
         }
         if (!net_mgr_is_connected() || time(NULL) < UPDATE_CHECK_VALID_EPOCH)
         {
-            set_result(UPDATE_STATE_ERROR, "waiting for Wi-Fi and time", NULL);
+            set_result(UPDATE_STATE_ERROR, "waiting for network and time", NULL);
             schedule_in(UPDATE_CHECK_WAIT_NET_S);
             continue;
         }

@@ -163,6 +163,7 @@ const editor = {
   wifiScanHasRun: false,
   wifiScanInProgress: false,
   wifiScanSupported: true,
+  wifiScanAvailable: true,
   lightPicker: {
     items: [],
     itemsByDomain: {},

@@ -21,8 +21,9 @@
 #include "app_config.h"
 #include "ha/ha_client.h"
 #include "net/c6_memory.h"
-#include "net/wifi_mgr.h"
 #include "net/net_mgr.h"
+#include "net/network_service.h"
+#include "net/wifi_mgr.h"
 #include "util/log_tags.h"
 #include "util/net_watchdog.h"
 #include "util/reboot_log_esp.h"
@@ -43,7 +44,6 @@ typedef struct
 
 static RTC_NOINIT_ATTR net_wd_rtc_t s_rtc;
 static net_wd_state_t s_state;
-static bool s_wifi_expected;
 static bool s_ha_expected;
 static volatile int s_ping_result = -1; /**< Latest gateway result: 1 answered, 0 failed, -1 unknown. */
 /** @brief Callback signal that the probe session ended, independent of whether it got a reply. */
@@ -164,7 +164,8 @@ static void net_watchdog_task(void *arg)
         }
         s_http_result = http_self_probe();
         const net_wd_input_t input = {
-            .wifi_expected = s_wifi_expected && (!wifi_mgr_is_setup_ap_active() || net_mgr_uses_ethernet()),
+            .wifi_expected = network_service_upstream_expected() && !network_service_busy() &&
+                             !(wifi_mgr_is_setup_ap_active() && network_service_provisioning_required()),
             .link_up = link_up,
             .ha_connected = s_ha_expected && ha_client_enabled() && ha_client_is_connected(),
             .ping = link_up ? s_ping_result : -1,
@@ -205,7 +206,7 @@ static void net_watchdog_task(void *arg)
     }
 }
 
-void net_watchdog_start(bool wifi_configured, bool ha_expected)
+void net_watchdog_start(bool ha_expected)
 {
     const esp_reset_reason_t reason = esp_reset_reason();
     if (s_rtc.magic != NET_WD_RTC_MAGIC || reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT)
@@ -213,7 +214,6 @@ void net_watchdog_start(bool wifi_configured, bool ha_expected)
         s_rtc.magic = NET_WD_RTC_MAGIC;
         s_rtc.restarts_in_a_row = 0;
     }
-    s_wifi_expected = wifi_configured;
     s_ha_expected = ha_expected;
     net_wd_init(&s_state);
     if (xTaskCreateWithCaps(net_watchdog_task, "net_watchdog", NET_WD_TASK_STACK, NULL, 2, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) !=
@@ -231,7 +231,7 @@ void net_watchdog_add_json(cJSON *root)
     {
         return;
     }
-    cJSON_AddBoolToObject(wd, "active", s_wifi_expected);
+    cJSON_AddBoolToObject(wd, "active", network_service_upstream_expected());
     cJSON_AddNumberToObject(wd, "link_down_s", s_state.link_down_since >= 0 ? (double) (now_s - s_state.link_down_since) : 0.0);
     cJSON_AddNumberToObject(wd, "gateway_silent_s", s_state.ping_fail_since >= 0 ? (double) (now_s - s_state.ping_fail_since) : 0.0);
     cJSON_AddNumberToObject(wd, "last_ping", (double) s_ping_result);

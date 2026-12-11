@@ -477,8 +477,6 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("importBtn", "layout.actions.import");
   setPlaceholderById("jsonPaste", "layout.actions.paste_placeholder");
 
-  setTextById("provWifiTitle", "provision.wifi.title");
-  setTextById("provWifiSubtitle", "provision.wifi.subtitle");
   setTextById("provWifiSsidLabel", "provision.wifi.ssid");
   setTextById("provWifiCountryCodeLabel", "provision.wifi.country_code");
   setTextById("provWifiPasswordLabel", "provision.wifi.password");
@@ -491,11 +489,9 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("provHaUseUrlBtn", "provision.ha.use_url");
   setTextById("provHaTokenLabel", "provision.ha.token");
   setTextById("provHaShowTokenLabel", "provision.ha.show_token");
-  setTextById("provWifiSaveBtn", "common.save_reboot");
   setTextById("provHaSaveBtn", "common.save_reboot");
   setTextById("provHaSkipBtn", "provision.ha.skip");
 
-  setTextById("settingsWifiHeading", "settings.wifi.heading");
   setTextById("settingsWifiSsidLabel", "settings.wifi.ssid");
   setTextById("settingsWifiCountryCodeLabel", "settings.wifi.country_code");
   setTextById("settingsWifiBssidLabel", "settings.wifi.bssid");
@@ -798,6 +794,10 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("saveSettingsBtn", "settings.actions.save");
   setTextById("settingsActionsHint", "settings.actions.hint");
   applySettingsNavTranslations();
+  syncNetworkFormVisibility();
+  renderNetworkStatus();
+  renderNetworkApply();
+  syncWifiScanState(networkStatus.wifi);
 
   if (el.settingsTranslationInfo && !el.settingsTranslationInfo.classList.contains("error")) {
     el.settingsTranslationInfo.textContent = t("settings.translation.info");

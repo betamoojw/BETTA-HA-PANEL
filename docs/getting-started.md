@@ -75,20 +75,21 @@ backup. Opening a serial port can restart the panel.
 </figure>
 <figure>
 <a href="img/examples/setup-webui-wifi.png"><img src="img/examples/setup-webui-wifi.png" alt="Initial WebUI Wi-Fi provisioning page with country, network scan, SSID and password fields"></a>
-<figcaption>Browser: choose your country and home Wi-Fi, then save and reboot.</figcaption>
+<figcaption>Browser: choose your country and home Wi-Fi, then save and confirm at the new address.</figcaption>
 </figure>
 </div>
 
 1. On first boot the display shows a setup access point `BETTA-Setup-XXXX`, its password and an address.
    *The name and `maple-river-42` in the picture are examples; use the credentials on your own panel.*
-2. Join that Wi-Fi network and open `http://192.168.4.1`.
+2. Join that Wi-Fi network and open the address on the panel (usually `http://192.168.4.1`).
 3. Choose your country, scan for your home Wi-Fi, enter its password and save.
-4. After the reboot, tap the network indicator in the top bar or check your router's DHCP list for the panel's address. Open
-   `http://<panel-ip>` from the same network.
+4. Rejoin your home Wi-Fi. Tap the panel's network indicator or check the router's DHCP list for the new address.
+   Open `http://<panel-ip>` and confirm within three minutes. If you cannot connect, the panel restores its previous settings.
 
-If a saved network is not reachable at boot (for example after a power cut, while the router is still starting), the display
-names that network and the access point stays available for a new setup. The panel retries the saved network every minute and
-restarts into the dashboard by itself once it answers; a retry pauses while a device is connected to the access point.
+If a saved network is not reachable at boot, the panel can start its recovery access point. Automatic station retries
+pause while a client uses that setup access point. The dashboard starts without a reboot when Wi-Fi or Ethernet becomes usable.
+On Ethernet firmware, you can plug in a cable and open the panel's wired address without saving Wi-Fi credentials.
+To configure static addressing or a permanent local access point, see [Network settings](editor.md#network-settings).
 
 ## 4. Connect Home Assistant
 

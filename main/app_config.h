@@ -130,6 +130,7 @@
 
 #define APP_SETTINGS_PATH         "/littlefs/settings.json" /**< Persisted runtime settings document. */
 #define APP_SETTINGS_MAX_JSON_LEN 4096                      /**< Maximum serialized settings bytes, excluding the trailing NUL. */
+#define APP_SETTINGS_MAX_REQUEST_LEN 6144                      /**< PUT includes connection credentials omitted from the settings file. */
 
 /** @name Settings string capacities
  * Capacities are bytes including the NUL terminator.

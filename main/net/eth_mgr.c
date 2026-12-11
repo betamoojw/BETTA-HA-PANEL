@@ -13,11 +13,12 @@
 #include "sdkconfig.h"
 
 #if CONFIG_APP_ETHERNET_IP101
-#  include "net/net_mgr.h"
 #  include "esp_eth.h"
 #  include "esp_eth_mac_esp.h"
 #  include "esp_eth_netif_glue.h"
 #  include "esp_idf_version.h"
+#  include "net/ipv4_client.h"
+#  include "net/net_mgr.h"
 #  if ESP_IDF_VERSION_MAJOR >= 6
 #    include "esp_eth_phy_ip101.h"
 #  else
@@ -27,15 +28,19 @@
 #  include "esp_log.h"
 #  include "freertos/FreeRTOS.h"
 #  include "freertos/event_groups.h"
+#  include <stdatomic.h>
 
 #  define ETH_LINK_BIT BIT0
 #  define ETH_IP_BIT   BIT1
+#  define ETH_STOP_BIT BIT2
 static const char *TAG = "eth_mgr";
 static esp_eth_handle_t s_driver;
 static esp_netif_t *s_netif;
 static EventGroupHandle_t s_events;
-static esp_err_t s_error = ESP_ERR_INVALID_STATE;
-static bool s_started;
+static _Atomic esp_err_t s_error = ESP_ERR_INVALID_STATE;
+static _Atomic bool s_started;
+static _Atomic bool s_static;
+static _Atomic bool s_initialized;
 
 static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -45,12 +50,24 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (id == ETHERNET_EVENT_CONNECTED)
         {
             xEventGroupSetBits(s_events, ETH_LINK_BIT);
-            ESP_LOGI(TAG, "IP101 link up; waiting for DHCP");
+            ESP_LOGI(TAG, "IP101 link up; %s", s_static ? "static IPv4" : "waiting for DHCP");
+            if (s_static)
+            {
+                xEventGroupSetBits(s_events, ETH_IP_BIT);
+            }
         }
         else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP)
         {
             /* esp_netif can retain the old lease after link-down. Never expose it as usable. */
             xEventGroupClearBits(s_events, ETH_LINK_BIT | ETH_IP_BIT);
+            if (!s_static && s_netif)
+            {
+                ipv4_client_forget_lease(s_netif);
+            }
+            if (id == ETHERNET_EVENT_STOP)
+            {
+                xEventGroupSetBits(s_events, ETH_STOP_BIT);
+            }
             ESP_LOGI(TAG, "Ethernet down; Wi-Fi fallback available when connected");
         }
     }
@@ -65,7 +82,11 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
     else if (base == IP_EVENT && id == IP_EVENT_ETH_LOST_IP && data && ((const ip_event_got_ip_t *) data)->esp_netif == s_netif)
     {
-        xEventGroupClearBits(s_events, ETH_IP_BIT);
+        if (!s_static)
+        {
+            xEventGroupClearBits(s_events, ETH_IP_BIT);
+            ipv4_client_forget_lease(s_netif);
+        }
     }
     else
     {
@@ -74,11 +95,44 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     net_mgr_sync_default_route();
 }
 
-esp_err_t eth_mgr_init(void)
+static esp_err_t eth_mgr_start(const ipv4_profile_t *profile)
+{
+    s_static = profile->static_ip;
+    esp_err_t err = ipv4_client_apply(s_netif, profile);
+    if (err == ESP_OK)
+    {
+        s_started = true;
+        err = esp_eth_start(s_driver);
+        s_started = err == ESP_OK;
+    }
+    return err;
+}
+
+esp_err_t eth_mgr_configure(const ipv4_profile_t *profile)
 {
     if (s_started)
     {
-        return ESP_OK;
+        xEventGroupClearBits(s_events, ETH_STOP_BIT);
+        esp_err_t err = esp_eth_stop(s_driver);
+        if (err != ESP_OK)
+        {
+            return s_error = err;
+        }
+        s_started = false;
+        xEventGroupClearBits(s_events, ETH_LINK_BIT | ETH_IP_BIT);
+        net_mgr_sync_default_route();
+        if (!(xEventGroupWaitBits(s_events, ETH_STOP_BIT, pdTRUE, pdTRUE, pdMS_TO_TICKS(2000)) & ETH_STOP_BIT))
+        {
+            return s_error = ESP_ERR_TIMEOUT;
+        }
+    }
+    if (!profile->enabled)
+    {
+        return s_error = ESP_OK;
+    }
+    if (s_driver)
+    {
+        return s_error = eth_mgr_start(profile);
     }
     s_events = xEventGroupCreate();
     if (!s_events)
@@ -138,13 +192,13 @@ esp_err_t eth_mgr_init(void)
     {
         goto fail;
     }
-    err = esp_eth_start(s_driver);
+    err = eth_mgr_start(profile);
     if (err != ESP_OK)
     {
         goto fail;
     }
-    s_started = true;
     s_error = ESP_OK;
+    s_initialized = true;
     ESP_LOGI(TAG, "IP101 initialized; Ethernet preferred, Wi-Fi retained for fallback");
     return ESP_OK;
 fail:
@@ -216,13 +270,19 @@ esp_netif_t *eth_mgr_netif(void)
     return eth_mgr_has_ip() ? s_netif : NULL;
 }
 
+esp_netif_t *eth_mgr_interface(void)
+{
+    return s_initialized ? s_netif : NULL;
+}
+
 esp_err_t eth_mgr_last_error(void)
 {
     return s_error;
 }
 #else
-esp_err_t eth_mgr_init(void)
+esp_err_t eth_mgr_configure(const ipv4_profile_t *profile)
 {
+    (void) profile;
     return ESP_ERR_NOT_SUPPORTED;
 }
 
@@ -248,6 +308,11 @@ bool eth_mgr_has_ip(void)
 }
 
 esp_netif_t *eth_mgr_netif(void)
+{
+    return NULL;
+}
+
+esp_netif_t *eth_mgr_interface(void)
 {
     return NULL;
 }

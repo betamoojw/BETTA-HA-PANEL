@@ -9,6 +9,7 @@
  */
 #include "net/net_mgr.h"
 #include "net/eth_mgr.h"
+#include "net/ipv4_client.h"
 #include "net/wifi_mgr.h"
 #include "sdkconfig.h"
 
@@ -31,18 +32,27 @@ bool net_mgr_is_connected(void)
     return net_mgr_active_netif() != NULL;
 }
 
-#if CONFIG_APP_ETHERNET_IP101
 void net_mgr_sync_default_route(void)
 {
-    /* IDF's priority scan also considers an interface that is up without an IPv4
-     * lease. Keep sockets on the same usable interface we report to the editor. */
     esp_netif_t *active = net_mgr_active_netif();
-    if (active && active != esp_netif_get_default_netif())
+#if CONFIG_LWIP_IPV6
+    if (!active)
     {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_set_default_netif(active));
+        esp_ip6_addr_t address;
+        esp_netif_t *eth = eth_mgr_link_up() ? esp_netif_get_handle_from_ifkey("ETH_DEF") : NULL;
+        esp_netif_t *sta = wifi_mgr_sta_associated() ? esp_netif_get_handle_from_ifkey("WIFI_STA_DEF") : NULL;
+        if (eth && esp_netif_get_ip6_global(eth, &address) == ESP_OK)
+        {
+            active = eth;
+        }
+        else if (sta && esp_netif_get_ip6_global(sta, &address) == ESP_OK)
+        {
+            active = sta;
+        }
     }
-}
 #endif
+    ipv4_client_sync_route(active);
+}
 
 bool net_mgr_connection_changed(net_mgr_snapshot_t *previous)
 {
@@ -52,8 +62,9 @@ bool net_mgr_connection_changed(net_mgr_snapshot_t *previous)
     {
         (void) esp_netif_get_ip_info(active, &info);
     }
-    bool changed = previous->netif && (previous->netif != active || previous->address != info.ip.addr);
-    *previous = (net_mgr_snapshot_t) {active, info.ip.addr};
+    bool changed = previous->netif && (previous->netif != active || previous->address != info.ip.addr ||
+                                       previous->netmask != info.netmask.addr || previous->gateway != info.gw.addr);
+    *previous = (net_mgr_snapshot_t) {active, info.ip.addr, info.netmask.addr, info.gw.addr};
     return changed;
 }
 

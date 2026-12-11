@@ -15,14 +15,16 @@ function setProvisioningVisible(visible) {
   if (el.editorShell) {
     el.editorShell.classList.toggle("hidden", visible);
   }
+  renderNetworkApply();
+  syncNetworkStatusPoll();
 }
 
 function provisioningStageForSettings(settings) {
-  const wifiConfigured = Boolean(settings?.wifi?.configured);
-  const wifiSetupApActive = Boolean(settings?.wifi?.setup_ap_active);
+  const wifi = settings?.wifi || {};
   const haConfigured = Boolean(settings?.ha?.configured);
-  if (wifiSetupApActive) return "wifi";
-  if (!wifiConfigured && !settings?.network?.connected) return "wifi";
+  const wifiRequired = Object.hasOwn(wifi, "provisioning_required") ? wifi.provisioning_required === true
+    : wifi.setup_ap_active || (!wifi.configured && !settings?.network?.connected);
+  if (wifiRequired) return "wifi";
   if (!haConfigured && !settings?.ha?.setup_complete) return "ha";
   return null;
 }
@@ -70,7 +72,6 @@ function showProvisioningStage(stage, settings) {
   editor.provisioningStage = stage;
   const wifi = settings?.wifi || {};
   const ha = settings?.ha || {};
-  editor.wifiScanSupported = wifi.scan_supported !== false;
 
   if (el.provisioningWifiPage) {
     el.provisioningWifiPage.classList.toggle("hidden", stage !== "wifi");
@@ -105,21 +106,14 @@ function showProvisioningStage(stage, settings) {
     el.provHaShowToken.checked = false;
   }
 
-  if (el.provScanWifiBtn) {
-    el.provScanWifiBtn.disabled = !editor.wifiScanSupported || editor.wifiScanInProgress;
-  }
+  fillNetworkDraft(settings, "provisioning");
+  syncWifiScanState(wifi);
   renderWifiScanResults(editor.wifiScanItems, "provisioning");
-
-  if (!editor.wifiScanSupported) {
-    setWifiScanInfo(t("wifi.scan_unavailable"), false, "provisioning");
-  } else if (!editor.wifiScanHasRun && !editor.wifiScanInProgress) {
-    setWifiScanInfo(t("wifi.scan_click_short"), false, "provisioning");
-  }
 
   setProvisioningInfo(
     stage,
     stage === "wifi"
-      ? t("provision.wifi.hint")
+      ? t(networkLegacyWifiAvailable() ? "provision.wifi.hint" : "network.ethernet_recovery")
       : t("provision.ha.hint")
   );
   return true;
@@ -292,6 +286,7 @@ function setActiveSettingsSection(sectionId) {
     el.canvasTitle.textContent = t(item.labelKey);
   }
   syncCapabilityModules();
+  syncNetworkStatusPoll();
   rememberEditorLocation();
 }
 
@@ -339,6 +334,7 @@ function setActivePane(pane) {
   el.settingsTabBtn.classList.toggle("active", showSettings);
   if (!showSettings) {
     syncCapabilityModules();
+    syncNetworkStatusPoll();
     stopCameraTest();
     licenseSetVisible(false);
     clearOtaStatusPoll();
@@ -565,17 +561,8 @@ function renderSettings() {
   const hardware = settings.hardware || {};
   const time = settings.time || {};
   const ui = settings.ui || {};
-  const scanSupported = wifi.scan_supported !== false;
-  editor.wifiScanSupported = scanSupported;
 
-  el.settingsWifiSsid.value = wifi.ssid || "";
-  if (el.settingsWifiCountryCode) {
-    el.settingsWifiCountryCode.value = normalizeCountryCode(wifi.country_code) || "US";
-  }
-  if (el.settingsWifiBssid) {
-    el.settingsWifiBssid.value = normalizeBssid(wifi.bssid || "");
-  }
-  el.settingsWifiPassword.value = "";
+  fillSettingsNetworkForm(settings);
   el.settingsHaUrl.value = ha.ws_url || "";
   el.settingsHaToken.value = "";
   renderSecretFields();
@@ -697,26 +684,7 @@ function renderSettings() {
   applyTextStepToForm(ui);
   renderLanguageOptions();
 
-  const connectedRssiText = Number.isFinite(Number(wifi.rssi_dbm))
-    ? `${Math.round(Number(wifi.rssi_dbm))} dBm`
-    : "n/a";
-  const connectedBssid = normalizeBssid(wifi.connected_bssid || "");
-  const connectedChannel = Number.isFinite(Number(wifi.connected_channel))
-    ? String(Math.round(Number(wifi.connected_channel)))
-    : "n/a";
-
-  const network = settings.network;
-  el.settingsWifiInfo.textContent = [
-    ...(network ? [`${t("network.interface")}: ${network.interface === "ethernet" ? t("network.ethernet") : network.interface === "wifi" ? "Wi-Fi" : t("evcc.unavailable")} (${network.ip || "—"})`] : []),
-    `${t("settings.info.configured")}: ${wifi.configured ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.connected")}: ${wifi.connected ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.password_stored")}: ${wifi.password_set ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.country")}: ${normalizeCountryCode(wifi.country_code) || "US"}`,
-    `${t("settings.info.rssi")}: ${connectedRssiText}`,
-    `${t("settings.info.connected_bssid")}: ${connectedBssid || "n/a"}`,
-    `${t("settings.info.channel")}: ${connectedChannel}`,
-  ].join(" | ");
-
+  renderNetworkStatus();
   renderHaSwitch();
 
   if (el.settingsMqttInfo) {
@@ -740,20 +708,32 @@ function renderSettings() {
     el.settingsTranslationInfo.textContent = t("settings.translation.info");
   }
 
-  if (!scanSupported) {
-    setWifiScanInfo(t("wifi.scan_unavailable"));
-  } else if (!editor.wifiScanHasRun && !editor.wifiScanInProgress) {
-    setWifiScanInfo(t("wifi.scan_click"));
-  }
-  if (el.scanWifiBtn) {
-    el.scanWifiBtn.disabled = !scanSupported || editor.wifiScanInProgress;
-  }
+  syncWifiScanState(networkStatus.wifi || wifi);
   renderOtaStatus(editor.ota.status);
   if (editor.ota.latestUrl) {
     applyLatestOtaUrl(editor.ota.latestUrl);
   }
   renderOtaUpdateCheck();
   renderWifiScanResults(editor.wifiScanItems);
+}
+
+function syncWifiScanState(wifi) {
+  const supported = networkLegacyWifiAvailable() && wifi?.scan_supported !== false;
+  const available = supported && wifi?.scan_available !== false;
+  const changed = supported !== editor.wifiScanSupported || available !== editor.wifiScanAvailable;
+  editor.wifiScanSupported = supported;
+  editor.wifiScanAvailable = available;
+  for (const scope of ["settings", "provisioning"]) {
+    const ui = getWifiScanUi(scope);
+    if (ui.scanButton) ui.scanButton.disabled = !available || editor.wifiScanInProgress;
+    if (ui.resultsSelect) ui.resultsSelect.disabled = !supported || editor.wifiScanInProgress;
+    if (changed) renderWifiScanResults(editor.wifiScanItems, scope);
+    if (!supported) setWifiScanInfo(t("network.scan_unsupported"), false, scope);
+    else if (!available) setWifiScanInfo(t("network.scan_busy"), false, scope);
+    else if (changed || (!editor.wifiScanHasRun && !editor.wifiScanInProgress)) {
+      setWifiScanInfo(t(scope === "settings" ? "wifi.scan_click" : "wifi.scan_click_short"), false, scope);
+    }
+  }
 }
 
 function renderWifiScanResults(items, scope = "settings") {
@@ -837,12 +817,8 @@ function renderWifiScanResults(items, scope = "settings") {
 async function scanWifiNetworks(scope = "settings") {
   const ui = getWifiScanUi(scope);
   if (!ui.scanButton) return;
-  if (!editor.wifiScanSupported) {
-    setWifiScanInfo(
-      t("wifi.scan_unavailable"),
-      false,
-      scope
-    );
+  if (!editor.wifiScanSupported || !editor.wifiScanAvailable) {
+    setWifiScanInfo(t(editor.wifiScanSupported ? "network.scan_busy" : "network.scan_unsupported"), false, scope);
     return;
   }
   if (editor.wifiScanInProgress) return;
@@ -902,12 +878,13 @@ async function scanWifiNetworks(scope = "settings") {
     window.clearTimeout(timeoutId);
     editor.wifiScanInProgress = false;
     renderWifiScanResults(editor.wifiScanItems, scope);
-    ui.scanButton.disabled = false;
+    syncWifiScanState(networkStatus.wifi);
   }
 }
 
 async function loadSettings(silent = false) {
   const generation = deviceCapabilityGeneration();
+  const networkRevision = networkStatus.revision;
   // Only a read started after the latest write settled can replace its hardware values.
   const settledEdit = hardwareEdit?.pending ? null : hardwareEdit;
   if (!silent) {
@@ -931,6 +908,7 @@ async function loadSettings(silent = false) {
       settings.hardware = { ...settings.hardware, ...hardwareEdit.values };
     }
     editor.settings = settings;
+    networkReceiveSettings(settings, networkRevision);
     haAccess.applied = haRequest;
     haStateChanged(previous);
     receiveTimezoneClock(settings.time, clockRequest);
@@ -1652,8 +1630,14 @@ async function backupGet(path) {
 }
 
 function settingsForBackup(s) {
+  const network = networkConfigForBackup(s);
+  const wifi = {
+    ...(networkLegacyWifiAvailable() ? { ssid: s.wifi?.ssid || "", country_code: s.wifi?.country_code || "DE", bssid: s.wifi?.bssid || null } : {}),
+    ...network.wifi,
+  };
   return {
-    wifi: { ssid: s.wifi?.ssid || "", country_code: s.wifi?.country_code || "DE", bssid: s.wifi?.bssid || null },
+    ...(Object.keys(wifi).length ? { wifi } : {}),
+    ...(network.ethernet ? { ethernet: network.ethernet } : {}),
     ha: { ws_url: s.ha?.ws_url || "", rest_enabled: !!s.ha?.rest_enabled,
       ...(typeof s.ha?.enabled === "boolean" ? { enabled: s.ha.enabled } : {}) },
     mqtt: {
@@ -1762,6 +1746,7 @@ async function restoreBackup() {
   const msg = document.getElementById("settingsBackupMsg");
   const input = document.getElementById("settingsBackupFile");
   try {
+    if (!userAccess.authenticated || !userIsAdmin() || networkApplyActive()) return;
     if (!input || !input.files || !input.files[0]) {
       if (msg) msg.textContent = t("settings.backup.no_file");
       return;
@@ -1788,6 +1773,7 @@ async function restoreBackup() {
     await filterRestoreCameraTiles(backup.layout, skipped);
     const settings = {...backup.settings, reboot:true};
     if (settings.hardware) settings.hardware = hardwareForDevice(settings.hardware, skipped);
+    sanitizeNetworkRestore(settings, skipped);
     const cameras = backup.cameras && cameraEditor.forWrite(backup.cameras);
     for (const field of Object.keys(backup.cameras?.local || {}))
       if (!Object.hasOwn(cameras.local || {}, field)) skipped.push("cameras.local." + field);
@@ -1821,14 +1807,20 @@ async function restoreBackup() {
     if (cameras) await backupSend("/api/camera/config", "PUT", cameras);
     await backupSend("/api/layout", "PUT", backup.layout);
     if (generation !== deviceCapabilityGeneration()) throw new Error(t("settings.capabilities.retry"));
-    await backupSend("/api/settings", "PUT", settings);
-    storageSet(RESTORE_NOTICE_KEY, "1");
-    if (msg) msg.textContent = t("settings.backup.restored") + report;
+    const result = await putSettings(settings);
+    if (generation !== deviceCapabilityGeneration() || !userAccess.authenticated) return;
+    const settled = confirmed => {
+      if (confirmed) storageSet(RESTORE_NOTICE_KEY, "1");
+      if (msg) msg.textContent = t(confirmed ? "settings.backup.restored" : "network.backup_not_kept") + report;
+    };
+    if (acceptNetworkSaveResult(result, settled)) {
+      if (networkApplyActive() && msg) msg.textContent = t("network.backup_pending") + report;
+    } else settled(true);
   } catch (err) {
     if (msg) {
       msg.textContent = err?.message === "knx.object_limit"
         ? t("knx.object_limit", {max: KNX_MAX_OBJECTS})
-        : t("settings.backup.failed") + localizedRequestError(err);
+        : t("settings.backup.failed") + (networkFieldErrorText(err) || localizedRequestError(err));
     }
   }
 }
@@ -1930,34 +1922,40 @@ async function putSettings(payload, signal) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!response.ok) {
-    let detail = await response.text();
-    try {
-      const json = JSON.parse(detail);
-      detail = json.error || detail;
-    } catch (_) {}
-    throw new Error(detail);
+  let data, text;
+  if (!response.ok && typeof response.text === "function") {
+    text = await response.text();
+    data = parseJsonMaybe(text);
+  } else {
+    try { data = await response.json(); } catch (_) {}
   }
-  try {
-    return await response.json(); // { ok, rebooting }
-  } catch (_) {
-    return {};
+  if (!response.ok || data?.ok === false) {
+    throw Object.assign(new Error(data?.message || data?.error || text || t("common.request_failed")), {
+      status: response.status, field: typeof data?.field === "string" ? data.field : "",
+      code: data?.error, detail: data?.message, networkApply: data?.network_apply || data?.network?.apply,
+    });
   }
+  return data || {};
 }
 
 // Unsaved settings. Display, appearance, language, time zone and the top bar are stored and applied as
-// they change; only Wi-Fi, Home Assistant, MQTT, the time server and the room wait for "Save", and only
-// those restart the panel (settings_restart.c). The Save button is highlighted while one of them
+// they change; network, Home Assistant, MQTT, the time server and the room wait for "Save".
+// The Save button is highlighted while one of them
 // differs from what the panel has stored, and leaving the editor asks first, like unsaved layout edits.
 function settingsSaveFields() {
   return [el.settingsWifiSsid, el.settingsWifiPassword, el.settingsWifiCountryCode, el.settingsWifiBssid,
+    ...networkFormFields(),
     el.settingsHaUrl, el.settingsHaToken, el.settingsHaRestEnabled, el.settingsMqttEnabled, el.settingsMqttHost,
     el.settingsMqttPort, el.settingsMqttTls, el.settingsMqttUsername, el.settingsMqttPassword,
     el.settingsMqttTopicPrefix, el.settingsMqttDeviceName, el.settingsDeviceRoom, el.settingsNtpServer].filter(Boolean);
 }
 
+function settingsFieldValue(input) {
+  return input.type === "checkbox" ? input.checked : input.value;
+}
+
 function settingsFormSnapshot() {
-  return JSON.stringify(settingsSaveFields().map((input) => (input.type === "checkbox" ? input.checked : input.value)));
+  return JSON.stringify(settingsSaveFields().map(settingsFieldValue));
 }
 
 function updateSettingsDirty() {
@@ -2440,37 +2438,59 @@ function resetTopbarDefaults() {
 }
 
 async function saveWifiProvisioning() {
-  const ssid = el.provWifiSsid?.value.trim() || "";
+  if (!userAccess.authenticated || !userIsAdmin() || networkApplyActive() || networkProvisioningSaving) return;
+  clearNetworkFieldError("provisioning");
+  const wifi = networkWifiValues("provisioning");
   const password = el.provWifiPassword?.value || "";
-  const countryCode = normalizeCountryCode(el.provWifiCountryCode?.value) || "";
-
-  if (!ssid) {
+  const supported = networkLegacyWifiAvailable();
+  const stationEnabled = networkDrafts.provisioning.profiles.wifi?.fields.enabled.checked !== false;
+  const wired = networkSupported("ethernet_ipv4");
+  const local = networkSupported("wifi_ap") && networkNode("provisioningNetworkApPolicy")?.value === "always";
+  if (supported && stationEnabled && !wifi.ssid && !wired && !local) {
     setProvisioningInfo("wifi", t("provision.wifi.required_ssid"), true);
     return;
   }
-  if (!countryCode) {
+  if (supported && wifi.ssid && !wifi.country_code) {
     setProvisioningInfo("wifi", t("provision.wifi.required_country"), true);
     return;
   }
-
-  const payload = {
-    wifi: {
-      ssid,
-      country_code: countryCode,
-      bssid: null,
-    },
-    reboot: true,
-  };
+  const network = networkProfilesPayload("provisioning");
+  if (supported && wifi.ssid && (!networkEnhanced() || networkWifiChanged("provisioning", wifi) || password)) {
+    network.wifi = { ...network.wifi, ...wifi, ...(password ? { password } : {}) };
+  }
+  if (!Object.keys(network).length) {
+    setProvisioningInfo("wifi", t(wired && !wifi.ssid ? "network.ethernet_recovery" : "provision.wifi.hint"));
+    return;
+  }
+  const payload = { ...network, reboot: !networkEnhanced() };
   if (editor.provisioningLanguage) {
     payload.ui = { language: editor.provisioningLanguage };
   }
-  if (password.length > 0) {
-    payload.wifi.password = password;
-  }
 
-  setProvisioningInfo("wifi", t("provision.saving_reboot"));
-  await putSettings(payload);
-  setProvisioningInfo("wifi", t("provision.saved_reboot"));
+  const generation = deviceCapabilityGeneration();
+  networkProvisioningSaving = true;
+  renderNetworkApply();
+  setProvisioningInfo("wifi", t(networkEnhanced() ? "status.saving_settings" : "provision.saving_reboot"));
+  try {
+    const result = await putSettings(payload);
+    if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return;
+    if (el.provWifiPassword?.value === password) el.provWifiPassword.value = "";
+    const settle = networkDraftAfterSave("provisioning", payload);
+    if (acceptNetworkSaveResult(result, settle)) {
+      setProvisioningInfo("wifi", "");
+    } else {
+      settle(true);
+      if (result?.rebooting === false) {
+        setProvisioningInfo("wifi", t("status.settings_saved"));
+        void advanceAfterNetworkProvisioning();
+      } else {
+        setProvisioningInfo("wifi", t("provision.saved_reboot"));
+      }
+    }
+  } finally {
+    networkProvisioningSaving = false;
+    renderNetworkApply();
+  }
 }
 
 async function saveHaProvisioning() {
@@ -2519,12 +2539,15 @@ async function skipHaProvisioning() {
   return true;
 }
 
+let settingsSaving = false;
 async function saveSettings() {
-  const wifiSsid = el.settingsWifiSsid.value.trim();
-  const wifiPassword = el.settingsWifiPassword.value;
-  const wifiCountryCode = normalizeCountryCode(el.settingsWifiCountryCode?.value) || "";
+  if (!userAccess.authenticated || !userIsAdmin() || settingsSaving || networkApplyActive()) return;
+  clearNetworkFieldError("settings");
+  const wifi = networkWifiValues("settings");
+  const wifiPassword = el.settingsWifiPassword.value || "";
   const wifiBssidRaw = el.settingsWifiBssid?.value || "";
-  const wifiBssid = normalizeBssid(wifiBssidRaw);
+  const writeWifi = networkLegacyWifiAvailable() && (!networkEnhanced() ||
+    networkWifiChanged("settings", wifi) || wifiPassword || (wifiBssidRaw.trim() && !wifi.bssid));
   const haUrl = el.settingsHaUrl.value.trim();
   const haToken = el.settingsHaToken.value.trim();
   const haRestEnabled = Boolean(el.settingsHaRestEnabled?.checked);
@@ -2542,11 +2565,11 @@ async function saveSettings() {
   const ntpServer = el.settingsNtpServer.value.trim();
   const language = normalizeUiLanguage(el.settingsLanguage?.value);
 
-  if (!wifiCountryCode) {
+  if (writeWifi && !wifi.country_code) {
     setStatus(t("settings.language.invalid_country"), true);
     return;
   }
-  if (wifiBssidRaw.trim().length > 0 && !wifiBssid) {
+  if (writeWifi && wifiBssidRaw.trim().length > 0 && !wifi.bssid) {
     setStatus(t("settings.language.invalid_bssid"), true);
     return;
   }
@@ -2565,12 +2588,10 @@ async function saveSettings() {
     return;
   }
 
+  const network = networkProfilesPayload("settings");
+  if (writeWifi) network.wifi = { ...network.wifi, ...wifi, ...(wifiPassword ? { password: wifiPassword } : {}) };
   const payload = {
-    wifi: {
-      ssid: wifiSsid,
-      country_code: wifiCountryCode,
-      bssid: wifiBssid || null,
-    },
+    ...network,
     ha: {
       ws_url: haUrl,
       rest_enabled: haRestEnabled,
@@ -2601,11 +2622,8 @@ async function saveSettings() {
       style: el.settingsUiStyle ? el.settingsUiStyle.value : UI_STYLE_DEFAULT,
       page_animations: el.settingsPageAnimations?.checked !== false,
     },
-    reboot: "auto", // the panel restarts only for Wi-Fi, Home Assistant, MQTT, time server or room changes
+    reboot: "auto",
   };
-  if (wifiPassword.length > 0) {
-    payload.wifi.password = wifiPassword;
-  }
   if (haToken.length > 0) {
     payload.ha.access_token = haToken;
   }
@@ -2613,8 +2631,48 @@ async function saveSettings() {
     payload.mqtt.password = mqttPassword;
   }
 
+  const fields = settingsSaveFields().map(input => [input, settingsFieldValue(input)]);
+  const before = editor.settingsBaseline;
+  const generation = deviceCapabilityGeneration();
+  settingsSaving = true;
   setStatus(t("status.saving_settings"));
-  const result = await writeHardwareSettings(rememberHardwareEdit(payload.hardware), payload);
-  resetSettingsDirty();
-  setStatus(t(result?.rebooting === false ? "status.settings_saved" : "status.settings_saved_reboot"));
+  try {
+    const result = await writeHardwareSettings(rememberHardwareEdit(payload.hardware), payload);
+    if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return;
+    const clear = new Map();
+    if (payload.wifi?.password) clear.set(el.settingsWifiPassword, "");
+    if (payload.wifi?.ap?.password || payload.wifi?.ap?.clear_password) {
+      clear.set(networkNode(networkApInputs.password), "");
+      clear.set(networkNode(networkApInputs.clear_password), false);
+    }
+    const submitted = JSON.stringify(fields.map(([input, value]) => {
+      if (!clear.has(input)) return value;
+      const replacement = clear.get(input);
+      if (settingsFieldValue(input) === value) {
+        if (input.type === "checkbox") input.checked = replacement;
+        else input.value = replacement;
+      }
+      return replacement;
+    }));
+    editor.settingsBaseline = submitted;
+    updateSettingsDirty();
+    const settleDraft = networkDraftAfterSave("settings", payload);
+    const settled = confirmed => {
+      if (!confirmed && editor.settingsBaseline === submitted) {
+        editor.settingsBaseline = before;
+        updateSettingsDirty();
+      }
+      settleDraft(confirmed);
+    };
+    if (acceptNetworkSaveResult(result, settled)) {
+      syncNetworkFormVisibility();
+      renderNetworkDraftInfo();
+      setStatus(t(`network.apply_${result.network_apply.state}`));
+    } else {
+      settled(true);
+      setStatus(t(result?.rebooting === false ? "status.settings_saved" : "status.settings_saved_reboot"));
+    }
+  } finally {
+    settingsSaving = false;
+  }
 }

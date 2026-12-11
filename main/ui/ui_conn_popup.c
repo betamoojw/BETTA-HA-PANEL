@@ -340,6 +340,16 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
             }
         }
     }
+    if (!setup && wifi_mgr_is_setup_ap_active())
+    {
+        char ap_ip[16];
+        if (wifi_mgr_get_ap_ip(ap_ip, sizeof(ap_ip)) == ESP_OK)
+        {
+            snprintf(text, sizeof(text), "%s (%s)", wifi_mgr_get_setup_ap_ssid(), ap_ip);
+            conn_popup_value(rows, count, ui_i18n_get("topbar.ap", "AP"), text);
+            conn_popup_value(rows, count, ui_i18n_get("boot.setup_ap_password", "Password"), wifi_mgr_get_setup_ap_password());
+        }
+    }
 }
 
 static const char *conn_popup_knx_state(const char *state)

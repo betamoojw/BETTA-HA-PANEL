@@ -33,5 +33,7 @@ const char *time_sync_tz_name(size_t index);
 esp_err_t time_sync_set_timezone(const char *tz);
 /** @brief Start or restart SNTP polling without waiting for a valid timestamp. */
 esp_err_t time_sync_start(const char *ntp_server);
+/** @brief Renew SNTP when usable upstream addressing or its DNS changes. */
+void time_sync_refresh_route(void);
 /** @brief Poll the clock within the boot wait budget; timeout does not stop SNTP. */
 bool time_sync_wait_for_sync(uint32_t timeout_ms);

@@ -428,7 +428,8 @@ test("after refusing a 513-object backup the bound 512th object still sends comm
   const translations=loadEditor();
   const s=setup({enabled:true,configuration:structuredClone(full),layout:structuredClone(layout)},
     {t:translations.fn("t"),localizedRequestError:translations.fn("localizedRequestError")});
-  s.run(fs.readFileSync(new URL("../../components/webui/www/js/settings.js",import.meta.url),"utf8"));
+  for (const file of ["network-settings.js", "network-apply.js", "settings.js"])
+    s.run(fs.readFileSync(new URL(`../../components/webui/www/js/${file}`, import.meta.url), "utf8"));
   await s.poll();
   s.node("knxObject").value="511";await s.fire("knxObject","change");
   s.node("settingsBackupFile").files=[{text:async()=>JSON.stringify(backup)}];

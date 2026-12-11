@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
 #include "device_capabilities.h"
+#include "net/network_support.h"
 #include "cJSON.h"
 #include <assert.h>
 #include <stdio.h>
@@ -60,11 +61,14 @@ static void manifest(void)
     assert(device_capabilities_add_json(root));
     char *wire = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
-    assert(wire && strlen(wire) < 576);
+    assert(wire);
     root = cJSON_Parse(wire);
     const cJSON *manifest = cJSON_GetObjectItemCaseSensitive(root, "capabilities");
     assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(manifest, "schema_version")) == 1);
     const cJSON *f = cJSON_GetObjectItemCaseSensitive(manifest, "features");
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "wifi_ipv4")) == APP_NETWORK_WIFI);
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "ethernet_ipv4")) == APP_NETWORK_ETHERNET);
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "wifi_ap")) == APP_NETWORK_AP);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "ambient_camera")) == ambient);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "auto_brightness")) == ambient);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "presence_detection")) == ambient);

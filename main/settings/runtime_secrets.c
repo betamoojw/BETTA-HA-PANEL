@@ -25,6 +25,18 @@ typedef struct
     char mqtt_password[APP_MQTT_PASSWORD_MAX_LEN];
 } secret_record_t;
 
+/* Keep the v1 record readable by the previous firmware after an OTA rollback. */
+typedef struct
+{
+    uint32_t generation;
+    char password[NETWORK_AP_PASSWORD_CAPACITY];
+} ap_secret_record_t;
+
+static const char *ap_record_key(uint32_t generation)
+{
+    return (generation & 1U) ? "ap_sec_1" : "ap_sec_0";
+}
+
 static const char *record_key(uint32_t generation)
 {
     return (generation & 1U) != 0U ? "secrets_1" : "secrets_0";
@@ -77,7 +89,7 @@ static esp_err_t legacy_string(nvs_handle_t handle, const char *key, char *out, 
     return ESP_OK;
 }
 
-esp_err_t runtime_secrets_load(uint32_t generation, runtime_settings_t *settings)
+esp_err_t runtime_secrets_load(uint32_t generation, runtime_settings_t *settings, bool ap_secret)
 {
     if (settings == NULL)
     {
@@ -90,7 +102,8 @@ esp_err_t runtime_secrets_load(uint32_t generation, runtime_settings_t *settings
     }
     nvs_handle_t handle;
     esp_err_t err = nvs_open(SECRET_NAMESPACE, NVS_READONLY, &handle);
-    if (err == ESP_ERR_NVS_NOT_FOUND && generation == 0U)
+    settings->wifi_ap_password[0] = '\0';
+    if (err == ESP_ERR_NVS_NOT_FOUND && generation == 0U && !ap_secret)
     {
         settings->wifi_password[0] = settings->ha_access_token[0] = settings->mqtt_password[0] = '\0';
         free(record);
@@ -139,6 +152,21 @@ esp_err_t runtime_secrets_load(uint32_t generation, runtime_settings_t *settings
     {
         err = ESP_ERR_INVALID_RESPONSE;
     }
+    if (err == ESP_OK && ap_secret)
+    {
+        ap_secret_record_t ap = {0};
+        size_t ap_length = sizeof(ap);
+        err = nvs_get_blob(handle, ap_record_key(generation), &ap, &ap_length);
+        if (err == ESP_OK && (ap_length != sizeof(ap) || ap.generation != generation || !ap.password[0] ||
+                              !memchr(ap.password, '\0', sizeof(ap.password)) || !network_password_valid(ap.password, false)))
+        {
+            err = ESP_ERR_INVALID_RESPONSE;
+        }
+        if (err == ESP_OK)
+        {
+            memcpy(settings->wifi_ap_password, ap.password, sizeof(ap.password));
+        }
+    }
     nvs_close(handle);
     if (err == ESP_OK && (memchr(record->wifi_password, '\0', sizeof(record->wifi_password)) == NULL ||
                           memchr(record->ha_access_token, '\0', sizeof(record->ha_access_token)) == NULL ||
@@ -178,6 +206,20 @@ esp_err_t runtime_secrets_stage(uint32_t generation, const runtime_settings_t *s
     if (err == ESP_OK)
     {
         err = nvs_set_blob(handle, record_key(generation), record, sizeof(*record));
+        if (err == ESP_OK && settings->wifi_ap_password[0])
+        {
+            ap_secret_record_t ap = {.generation = generation};
+            strlcpy(ap.password, settings->wifi_ap_password, sizeof(ap.password));
+            err = nvs_set_blob(handle, ap_record_key(generation), &ap, sizeof(ap));
+        }
+        else if (err == ESP_OK)
+        {
+            esp_err_t erase = nvs_erase_key(handle, ap_record_key(generation));
+            if (erase != ESP_OK && erase != ESP_ERR_NVS_NOT_FOUND)
+            {
+                err = erase;
+            }
+        }
         if (err == ESP_OK)
         {
             err = nvs_commit(handle);

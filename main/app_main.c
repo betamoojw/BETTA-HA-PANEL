@@ -405,8 +405,7 @@ void app_main(void)
     time_sync_start(s_runtime_settings.ntp_server);
     if (network_ready)
     {
-        ui_boot_splash_set_status(link == NETWORK_ETH_READY ? ui_i18n_get("network.ethernet", "Ethernet")
-                                                            : ui_i18n_get("boot.wifi_connected", "Wi-Fi connected"));
+        ui_boot_splash_set_network_connected(link == NETWORK_ETH_READY);
         time_sync_wait_for_sync(8000);
     }
     esp_err_t layout_init_err = layout_store_init();

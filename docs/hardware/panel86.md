@@ -24,9 +24,9 @@ The separate LCD-4B assembly uses the existing `panel4` image.
 ## Wired network
 
 Connect RJ45 to a network with DHCP. The boot screen shows **Initializing Ethernet**
-while the panel starts its wired interface and waits for an IPv4 address. A successful
-wired connection is shown as **Ethernet**. If the panel tries a saved Wi-Fi network
-before Ethernet has an address, it also shows **Initializing Wi-Fi**.
+while the panel starts its wired interface and waits for an IPv4 address. Once the
+wired connection is usable, it shows **Ethernet connected**. If the panel tries a
+saved Wi-Fi network before Ethernet has an address, it also shows **Initializing Wi-Fi**.
 A configured Wi-Fi station supplies the fallback route. Settings → Network reports the active
 interface. Without an upstream connection the setup AP and editor remain available.
 Connecting the cable after startup can bring up the dashboard without cycling relay outputs.

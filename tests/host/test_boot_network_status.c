@@ -34,6 +34,9 @@ int main(void)
 {
     assert(strstr(ui_boot_splash_network_init_text(true), "Ethernet"));
     assert(strstr(ui_boot_splash_network_init_text(false), "Wi-Fi"));
+    ui_boot_splash_set_network_connected(true);
+    ui_boot_splash_set_network_connected(false);
+    assert(count == 2 && !strcmp(lines[0], "Ethernet connected") && !strcmp(lines[1], "Wi-Fi connected"));
     app_show_wifi_setup_screen(NULL);
     assert(!strcmp(title, "Offline mode"));
     if (APP_NETWORK_ETHERNET)

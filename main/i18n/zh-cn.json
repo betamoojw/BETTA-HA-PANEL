@@ -731,6 +731,7 @@
       "open_editor": "打开 BETTA 编辑器：",
       "ha_setup_title": "Home Assistant 设置",
       "wifi_connected": "Wi-Fi 已连接",
+      "ethernet_connected": "以太网已连接",
       "ha_credentials_missing": "未配置 HA 凭据",
       "set_ha_url_token": "设置 HA 地址和令牌",
       "loading_dashboard": "正在加载仪表盘",

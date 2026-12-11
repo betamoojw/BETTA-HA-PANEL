@@ -90,7 +90,7 @@ class Panel86Tests(unittest.TestCase):
 
     def test_boot_network_status(self):
         units = [
-            ("ui/ui_boot_splash.c", ["ui_boot_splash_network_init_text"]),
+            ("ui/ui_boot_splash.c", ["ui_boot_splash_network_init_text", "ui_boot_splash_set_network_connected"]),
             ("app_main.c", ["app_show_wifi_setup_screen"]),
         ]
         for ethernet in (False, True):

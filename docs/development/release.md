@@ -29,7 +29,8 @@ Off by default (`net/auto_update_task.c`, decision in the host-tested `util/auto
 hold: a newer release with a SHA-256 digest exists (pre-releases follow "Include pre-releases"); the bootloader can roll
 back; the clock is set and it is between 03:00 and 04:00 local time, after the panel's own start minute; nobody used the
 panel or editor for 10 minutes (`util/user_activity.c`); Wi-Fi is at least −75 dBm and RAM is free; that version was not
-rolled back before. The attempt must be committed to NVS before the download starts; storage errors suspend automatic installs and retry the pending state without discarding blocked versions. After the restart, `auto_update_state_resolve_boot()` records
+rolled back before. Automatic installs also wait for an active [network settings trial](../editor.md#network-settings) to finish.
+The attempt must be committed to NVS before the download starts; storage errors suspend automatic installs and retry the pending state without discarding blocked versions. After the restart, `auto_update_state_resolve_boot()` records
 `installed` (only once the image is valid), `rolled_back` (version blocked, notice on the panel) or `failed`.
 `/api/ota/status` has the `auto_update` object, including `storage_ok` and `wait_storage`. Browser uploads and OTA JSON request bodies abort after 30 seconds without progress or 180 seconds total. Image validation requires the flash gate; a timeout aborts the OTA handle instead of bypassing the lock.
 

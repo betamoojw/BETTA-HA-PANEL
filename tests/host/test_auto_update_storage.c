@@ -10,6 +10,7 @@
 
 static auto_update_state_t durable;
 static bool has_state, gate = true, sent = true, display_available = true, display_held;
+static bool network_trial_busy;
 static unsigned calls, fail_at, installs;
 static const esp_app_desc_t app = {.version="v0.9.0"};
 static bool fault(void) { return ++calls == fail_at; }
@@ -40,6 +41,7 @@ bool boot_guard_safe_mode(void) { return false; }
 bool update_check_get_available(char *tag,size_t tn,char *url,size_t un,bool *sha) { snprintf(tag,tn,"v1.0.0"); snprintf(url,un,"https://example.invalid/test.bin"); *sha=true; return true; }
 bool wifi_mgr_is_connected(void) { return true; }
 bool net_mgr_uses_ethernet(void) { return false; }
+bool network_service_busy(void) { return network_trial_busy; }
 esp_err_t wifi_mgr_try_get_sta_rssi(int8_t *r) { *r=-40; return ESP_OK; }
 size_t heap_caps_get_free_size(unsigned cap) { (void)cap; return 8*1024*1024; }
 size_t heap_caps_get_largest_free_block(unsigned cap) { (void)cap; return 1024*1024; }
@@ -61,13 +63,20 @@ static void reset(void)
     auto_update_state_init(&s_state); auto_update_state_init(&durable);
     has_state=false; calls=fail_at=installs=0; gate=sent=true;
     s_state_loaded=s_storage_ok=s_enabled=true; s_test_force=true;
+    network_trial_busy = false;
 }
 int main(void)
 {
     s_lock=xSemaphoreCreateMutex();
     for(unsigned n=1;n<=3;++n) { reset(); fail_at=n; evaluate(); assert(installs==0); assert(!s_storage_ok); assert(s_decision==AUTO_UPDATE_WAIT_STORAGE); }
     reset(); gate=false; evaluate(); assert(installs==0 && !s_storage_ok);
-    reset(); evaluate(); assert(installs==1 && has_state && strcmp(durable.attempt_tag,"v1.0.0")==0);
+    reset();
+    network_trial_busy = true;
+    evaluate();
+    assert(s_decision == AUTO_UPDATE_WAIT_BUSY && installs == 0 && !has_state);
+    network_trial_busy = false;
+    evaluate();
+    assert(installs == 1 && has_state && strcmp(durable.attempt_tag, "v1.0.0") == 0);
     /* An unreadable state must preserve the blocked release instead of using defaults. */
     reset(); strcpy(durable.blocked_tag,"v1.0.0"); has_state=true; s_state_loaded=s_storage_ok=false;
     fail_at=1; assert(!resolve_attempt()); assert(installs==0);
@@ -81,6 +90,6 @@ int main(void)
     display_available=false; assert(!show_rollback_notice("v1.0.0") && s_state.notice_pending);
     display_available=true; sent=true; assert(show_rollback_notice("v1.0.0"));
     vSemaphoreDelete(s_lock);
-    puts("automatic update worker: failed open/set/commit/gate, unreadable/corrupt state, blocked release and notice retry passed");
+    puts("automatic update worker: network trial, failed open/set/commit/gate, unreadable/corrupt state, blocked release and notice retry passed");
     return 0;
 }

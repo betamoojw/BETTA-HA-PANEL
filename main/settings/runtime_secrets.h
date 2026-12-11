@@ -16,7 +16,7 @@
  * Generation zero supports the legacy keys and their staged migration
  * snapshot. Later generations require an exact matching record and scope.
  */
-esp_err_t runtime_secrets_load(uint32_t generation, runtime_settings_t *settings);
+esp_err_t runtime_secrets_load(uint32_t generation, runtime_settings_t *settings, bool ap_secret);
 /** @brief Commit the secret record before publishing its generation in the public file. */
 esp_err_t runtime_secrets_stage(uint32_t generation, const runtime_settings_t *settings);
 /** @brief Clear legacy credentials for connections whose scope or secret changed.

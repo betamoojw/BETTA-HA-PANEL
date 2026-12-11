@@ -7,6 +7,7 @@
  */
 #pragma once
 #include "settings/display_clock.h"
+#include "settings/network_settings.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,12 +21,16 @@
  * Do not export the raw snapshot. Persistence and editor responses handle
  * credentials separately from the public settings.
  */
-typedef struct
+typedef struct runtime_settings
 {
     char wifi_ssid[APP_WIFI_SSID_MAX_LEN];
     char wifi_password[APP_WIFI_PASSWORD_MAX_LEN];
     char wifi_country_code[APP_WIFI_COUNTRY_CODE_MAX_LEN];
     char wifi_bssid[APP_WIFI_BSSID_MAX_LEN];
+    ipv4_profile_t wifi_ipv4;
+    ipv4_profile_t ethernet_ipv4;
+    bool wifi_ap_always;
+    char wifi_ap_password[NETWORK_AP_PASSWORD_CAPACITY];
     char ha_ws_url[APP_HA_WS_URL_MAX_LEN];
     char ha_access_token[APP_HA_ACCESS_TOKEN_MAX_LEN];
     bool ha_rest_enabled;
@@ -102,11 +107,17 @@ esp_err_t runtime_settings_init(void);
  *         passwords and tokens cleared on a storage or lock error; callers must check the error.
  */
 esp_err_t runtime_settings_load(runtime_settings_t *out);
+/** @brief Read the snapshot and file generation under the same lock. */
+esp_err_t runtime_settings_load_revision(runtime_settings_t *out, uint32_t *revision);
 
 /** @brief Save a full snapshot by publishing its public file after staging secrets.
  * @pre Call outside the display lock because persistence may wait for flash.
  */
 esp_err_t runtime_settings_save(const runtime_settings_t *settings);
+/** @brief Save only if the same revision is still current; return ESP_ERR_INVALID_STATE if it changed. */
+esp_err_t runtime_settings_save_revision(const runtime_settings_t *settings, uint32_t revision);
+/** @brief Check the public file budget without writing storage or staging credentials. */
+esp_err_t runtime_settings_check_size(const runtime_settings_t *settings);
 
 /** @brief Persist completion of optional HA setup without adding credentials. */
 esp_err_t runtime_settings_skip_ha_setup(void);

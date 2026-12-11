@@ -21,6 +21,11 @@ esp_err_t esp_netif_set_default_netif(esp_netif_t *netif)
     return ESP_OK;
 }
 
+void ipv4_client_sync_route(esp_netif_t *netif)
+{
+    if (netif) (void) esp_netif_set_default_netif(netif);
+}
+
 static bool ethernet_started = true, cable, ap_active, radio_busy, drop_during_address_read;
 static bool wifi_connected, wifi_up, ethernet_ready, ip_error;
 static uint32_t wifi_ip = 1, ethernet_ip = 2;

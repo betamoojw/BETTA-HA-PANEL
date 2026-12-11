@@ -17,3 +17,5 @@
 
 /** @return True if a boot-owned setting differs, or if either snapshot is unavailable. */
 bool settings_need_restart(const runtime_settings_t *before, const runtime_settings_t *after);
+/** @brief Decide whether non-network settings require a reboot after a live network trial. */
+bool settings_non_network_need_restart(const runtime_settings_t *before, const runtime_settings_t *after);

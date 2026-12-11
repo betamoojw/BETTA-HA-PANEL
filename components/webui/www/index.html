@@ -84,32 +84,97 @@
       <div class="row"><button id="userPasswordSave" class="btn primary" data-user-i18n="users.save">Save</button><button id="userPasswordCancel" type="button" class="btn" data-user-i18n="users.cancel">Cancel</button></div>
     </form>
   </dialog>
+  <template id="networkProfileTemplate">
+    <label class="row"><input type="checkbox" data-network-field="enabled" />
+      <span data-i18n-key="network.enabled">Enable interface</span>
+    </label>
+    <div class="form" data-network-addressing>
+      <label><span data-i18n-key="network.mode">IPv4 address mode</span>
+        <select data-network-field="mode">
+          <option value="dhcp" data-i18n-key="network.dhcp">Automatic (DHCP)</option>
+          <option value="static" data-i18n-key="network.static">Static IPv4</option>
+        </select>
+      </label>
+      <div class="network-ip-fields" data-network-static hidden>
+        <label><span data-i18n-key="network.address">IPv4 address</span>
+          <input type="text" inputmode="decimal" maxlength="15" autocomplete="off" spellcheck="false" data-network-field="address" />
+        </label>
+        <label><span data-i18n-key="network.netmask">Subnet mask</span>
+          <input type="text" inputmode="decimal" maxlength="15" autocomplete="off" spellcheck="false" data-network-field="netmask" />
+        </label>
+        <label><span data-i18n-key="network.gateway">Gateway (optional)</span>
+          <input type="text" inputmode="decimal" maxlength="15" autocomplete="off" spellcheck="false" data-network-field="gateway" />
+        </label>
+        <label><span data-i18n-key="network.dns1">Primary DNS (optional)</span>
+          <input type="text" inputmode="decimal" maxlength="15" autocomplete="off" spellcheck="false" data-network-field="dns1" />
+        </label>
+        <label><span data-i18n-key="network.dns2">Secondary DNS (optional)</span>
+          <input type="text" inputmode="decimal" maxlength="15" autocomplete="off" spellcheck="false" data-network-field="dns2" />
+        </label>
+        <p class="meta no-shorten" data-i18n-key="network.optional_hint">Without a gateway or DNS, access by local IP can still work; other networks or hostnames may be unreachable.</p>
+      </div>
+    </div>
+    <p class="meta error no-shorten" role="alert" data-network-field-error hidden></p>
+  </template>
+  <template id="networkApplyTemplate">
+    <p class="network-apply-title" role="status"></p>
+    <p class="meta no-shorten" data-network-deadline></p>
+    <p class="meta no-shorten" data-network-reconnect-hint></p>
+    <p class="row network-reconnect-links" data-network-reconnect-links></p>
+    <p class="meta no-shorten" data-network-recovery-hint></p>
+    <p class="meta error no-shorten" data-network-action-error role="alert"></p>
+    <div class="row network-apply-actions">
+      <button class="btn primary" type="button" data-network-confirm data-i18n-key="network.confirm">Keep network changes</button>
+      <button class="btn" type="button" data-network-cancel data-i18n-key="network.cancel">Roll back</button>
+      <button class="btn" type="button" data-network-dismiss data-i18n-key="network.dismiss">Dismiss notice</button>
+    </div>
+  </template>
   <div id="provisioningRoot" class="provisioning-shell hidden">
     <div class="provisioning-card">
+      <div id="provisioningNetworkApply" class="network-apply" hidden></div>
       <div id="provisioningWifiPage" class="provisioning-page hidden">
         <h1 id="provWifiTitle">Wi-Fi Provisioning</h1>
         <p id="provWifiSubtitle" class="provisioning-subtitle">Connect the panel to your Wi-Fi.</p>
-        <label><span id="provWifiSsidLabel">SSID</span>
-          <input id="provWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" />
-        </label>
-        <label><span id="provWifiCountryCodeLabel">Country Code</span>
-          <input id="provWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" />
-        </label>
-        <div class="row">
-          <button id="provScanWifiBtn" class="btn small" type="button">Scan</button>
-          <select id="provWifiScanResults">
-            <option value="">No scan yet</option>
-          </select>
+        <div id="provWifiCredentials" class="form">
+          <div id="provWifiStationFields" class="form">
+            <label><span id="provWifiSsidLabel">SSID</span>
+              <input id="provWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" aria-describedby="provWifiInfo" />
+            </label>
+            <label><span id="provWifiCountryCodeLabel">Country Code</span>
+              <input id="provWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" aria-describedby="provWifiInfo" />
+            </label>
+            <div class="row">
+              <button id="provScanWifiBtn" class="btn small" type="button">Scan</button>
+              <select id="provWifiScanResults">
+                <option value="">No scan yet</option>
+              </select>
+            </div>
+            <div id="provWifiScanInfo" class="meta">Click "Scan" to list nearby networks.</div>
+            <label><span id="provWifiPasswordLabel">Password</span>
+              <input id="provWifiPassword" type="password" placeholder="Wi-Fi password" maxlength="64" aria-describedby="provWifiInfo" />
+            </label>
+            <label class="row row-inline">
+              <input id="provWifiShowPassword" type="checkbox" />
+              <span id="provWifiShowPasswordLabel">Show password</span>
+            </label>
+          </div>
+          <details data-requires-capability="wifi_ipv4" hidden>
+            <summary data-i18n-key="network.wifi_ipv4">Wi-Fi IPv4 settings</summary>
+            <div id="provisioningNetworkWifi" class="form"></div>
+          </details>
         </div>
-        <div id="provWifiScanInfo" class="meta">Click "Scan" to list nearby networks.</div>
-        <label><span id="provWifiPasswordLabel">Password</span>
-          <input id="provWifiPassword" type="password" placeholder="Wi-Fi password" maxlength="64" />
+        <details data-requires-capability="ethernet_ipv4" hidden>
+          <summary data-i18n-key="network.ethernet_ipv4">Ethernet IPv4 settings</summary>
+          <div id="provisioningNetworkEthernet" class="form"></div>
+        </details>
+        <p id="provisioningEthernetHint" class="meta no-shorten" hidden data-i18n-key="network.ethernet_recovery">Connect Ethernet to your network. For a DHCP address, check the panel’s network display or your router.</p>
+        <label data-requires-capability="wifi_ap" hidden><span data-i18n-key="network.ap_policy">Access point policy</span>
+          <select id="provisioningNetworkApPolicy" aria-describedby="provWifiInfo">
+            <option value="auto" data-i18n-key="network.ap_auto">Automatic (setup and recovery)</option>
+            <option value="always" data-i18n-key="network.ap_always">Always on (management)</option>
+          </select>
         </label>
-        <label class="row row-inline">
-          <input id="provWifiShowPassword" type="checkbox" />
-          <span id="provWifiShowPasswordLabel">Show password</span>
-        </label>
-        <div id="provWifiInfo" class="meta"></div>
+        <div id="provWifiInfo" class="meta" role="status"></div>
         <button id="provWifiSaveBtn" class="btn primary" type="button">Save + Reboot</button>
       </div>
 
@@ -534,33 +599,71 @@
 
         </section>
 
-        <section>
-          <h2 id="settingsWifiHeading">Wi-Fi</h2>
+        <section class="network-settings">
+          <h2 id="settingsWifiHeading" data-i18n-key="settings.nav.network">Network</h2>
           <div class="form">
-            <div class="field-row">
-              <label class="grow field-md"><span id="settingsWifiSsidLabel">SSID</span>
-                <input id="settingsWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" />
-              </label>
-              <label class="field-xs"><span id="settingsWifiCountryCodeLabel">Country Code</span>
-                <input id="settingsWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" />
-              </label>
+            <div id="settingsNetworkOverview" class="meta no-shorten"></div>
+            <div id="settingsNetworkDraftInfo" class="meta no-shorten" hidden data-i18n-key="network.unsaved">Network changes have not been saved.</div>
+            <div id="settingsNetworkTrialHint" class="meta no-shorten" hidden data-i18n-key="network.review_hint">Saving network changes can disconnect this browser. Reconnect and confirm them before the panel rolls them back.</div>
+            <div>
+              <button id="settingsNetworkReset" class="btn small" type="button" hidden data-i18n-key="network.reset">Reset IPv4 and access point options</button>
             </div>
-            <label class="field-md"><span id="settingsWifiBssidLabel">BSSID Lock (optional)</span>
-              <input id="settingsWifiBssid" type="text" placeholder="AA:BB:CC:DD:EE:FF" maxlength="17" />
-            </label>
-            <div class="row">
-              <button id="scanWifiBtn" class="btn small" type="button">Scan Wi-Fi</button>
-              <select id="settingsWifiScanResults">
-                <option value="">No scan yet</option>
-              </select>
-            </div>
-            <div id="settingsWifiScanInfo" class="meta">Click "Scan Wi-Fi" to list nearby networks.</div>
-            <label class="field-md"><span id="settingsWifiPasswordLabel">Password</span>
-              <input id="settingsWifiPassword" type="password" placeholder="Leave empty to keep the stored password" maxlength="64" data-secret-flag="wifi.password_set" />
-            </label>
-            <div id="settingsWifiInfo" class="meta"></div>
           </div>
-
+          <div id="settingsNetworkWifiGroup" class="form">
+            <h3 data-i18n-key="network.wifi_station">Wi-Fi station</h3>
+            <div id="settingsWifiInfo" class="meta no-shorten"></div>
+            <div id="settingsNetworkWifi" class="form" data-requires-capability="wifi_ipv4" hidden></div>
+            <div id="settingsWifiCredentials" class="form">
+              <div class="field-row">
+                <label class="grow field-md"><span id="settingsWifiSsidLabel">SSID</span>
+                  <input id="settingsWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" aria-describedby="settingsWifiCredentialError" />
+                </label>
+                <label class="field-xs"><span id="settingsWifiCountryCodeLabel">Country Code</span>
+                  <input id="settingsWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" aria-describedby="settingsWifiCredentialError" />
+                </label>
+              </div>
+              <label class="field-md"><span id="settingsWifiBssidLabel">BSSID Lock (optional)</span>
+                <input id="settingsWifiBssid" type="text" placeholder="AA:BB:CC:DD:EE:FF" maxlength="17" aria-describedby="settingsWifiCredentialError" />
+              </label>
+              <div class="row">
+                <button id="scanWifiBtn" class="btn small" type="button">Scan Wi-Fi</button>
+                <select id="settingsWifiScanResults">
+                  <option value="">No scan yet</option>
+                </select>
+              </div>
+              <div id="settingsWifiScanInfo" class="meta">Click "Scan Wi-Fi" to list nearby networks.</div>
+              <label class="field-md"><span id="settingsWifiPasswordLabel">Password</span>
+                <input id="settingsWifiPassword" type="password" placeholder="Leave empty to keep the stored password" maxlength="64" data-secret-flag="wifi.password_set" aria-describedby="settingsWifiCredentialError" />
+              </label>
+            </div>
+            <p id="settingsWifiCredentialError" class="meta error no-shorten" role="alert" hidden></p>
+          </div>
+          <div id="settingsNetworkEthernetGroup" class="form" hidden>
+            <h3 data-i18n-key="network.ethernet">Ethernet</h3>
+            <div id="settingsEthernetInfo" class="meta no-shorten"></div>
+            <div id="settingsNetworkEthernet" class="form" data-requires-capability="ethernet_ipv4" hidden></div>
+          </div>
+          <div id="settingsNetworkApGroup" class="form" hidden>
+            <h3 data-i18n-key="network.ap">Access point</h3>
+            <div id="settingsNetworkApInfo" class="meta no-shorten"></div>
+            <div class="form" data-requires-capability="wifi_ap" hidden>
+              <label><span data-i18n-key="network.ap_policy">Access point policy</span>
+                <select id="settingsNetworkApPolicy" aria-describedby="settingsNetworkApError">
+                  <option value="auto" data-i18n-key="network.ap_auto">Automatic (setup and recovery)</option>
+                  <option value="always" data-i18n-key="network.ap_always">Always on (management)</option>
+                </select>
+              </label>
+              <p class="meta no-shorten" data-i18n-key="network.ap_managed">The panel manages the address and DHCP range. Wi-Fi station operation may determine the channel.</p>
+              <p id="settingsNetworkApPasswordInfo" class="meta no-shorten"></p>
+              <label><span data-i18n-key="network.ap_new_password">New access point passphrase (optional)</span>
+                <input id="settingsNetworkApPassword" type="password" autocomplete="new-password" maxlength="63" aria-describedby="settingsNetworkApPasswordInfo settingsNetworkApError" />
+              </label>
+              <label class="row"><input id="settingsNetworkApClearPassword" type="checkbox" aria-describedby="settingsNetworkApError" />
+                <span data-i18n-key="network.ap_clear_password">Use a generated passphrase instead</span>
+              </label>
+              <p id="settingsNetworkApError" class="meta error no-shorten" role="alert" hidden></p>
+            </div>
+          </div>
         </section>
 
         <section>
@@ -1236,6 +1339,7 @@
         </div>
         <button type="button" class="ha-diagnostics-banner__close" id="haDiagnosticsDismiss" aria-label="Dismiss">&times;</button>
       </div>
+      <div id="settingsNetworkApply" class="network-apply" hidden></div>
       <div class="workspace-body">
         <section id="remotePane" class="remote-pane hidden">
           <div class="row remote-toolbar">
@@ -2431,6 +2535,8 @@
   <script src="/js/timezones.js"></script>
   <script src="/js/settings-clock.js"></script>
   <script src="/js/ha-switch.js"></script>
+  <script src="/js/network-settings.js"></script>
+  <script src="/js/network-apply.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/brightness-test.js"></script>
   <script src="/js/update-check.js"></script>

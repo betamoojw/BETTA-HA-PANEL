@@ -24,6 +24,10 @@ user_role_t user_auth_required_role(const char *uri, const char *method)
     }
     if (strcmp(method, "GET") == 0)
     {
+        if (strcmp(uri, "/api/settings?network_only=1") == 0)
+        {
+            return USER_ROLE_ADMIN;
+        }
         /* Public static assets contain no device data. Only registered routes reach this policy. */
         if (strncmp(uri, "/api/", 5) != 0 || strcmp(uri, "/api/version") == 0 || path_is(uri, "/api/auth/session") ||
             path_is(uri, "/api/license/status"))

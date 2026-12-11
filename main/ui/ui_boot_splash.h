@@ -27,6 +27,8 @@ void ui_boot_splash_set_title(const char *title_text);
 void ui_boot_splash_clear_status(void);
 /** @brief Copy a nonempty line into the status history, discarding the oldest line when full. */
 void ui_boot_splash_set_status(const char *status_text);
+/** @brief Append a localized status line for the connected Ethernet or Wi-Fi upstream. */
+void ui_boot_splash_set_network_connected(bool ethernet);
 /** @brief Set alignment and horizontal offset in pixels; an invalid width keeps the current width. */
 void ui_boot_splash_set_status_layout(bool centered, uint16_t width, int16_t x_offset);
 /** @brief Change only the horizontal offset, in pixels. */

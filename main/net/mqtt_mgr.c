@@ -25,6 +25,26 @@
 #include "util/notification_parse.h"
 
 static esp_mqtt_client_handle_t s_mqtt_client = NULL;
+
+void mqtt_mgr_refresh_route(void)
+{
+    static net_mgr_snapshot_t previous;
+    static bool renew;
+    if (net_mgr_connection_changed(&previous))
+    {
+        renew = true;
+    }
+    if (renew && previous.netif && mqtt_mgr_is_connected())
+    {
+        renew = false;
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_reconnect(s_mqtt_client));
+    }
+    else if (!mqtt_mgr_is_connected())
+    {
+        /* The broker session already needs a normal reconnect. */
+        renew = false;
+    }
+}
 static volatile bool s_connected = false;
 static char s_status_topic[96] = {0};
 static char s_device_id[32] = {0};

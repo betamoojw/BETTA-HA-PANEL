@@ -18,35 +18,38 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 
+#include "api/http_user_auth.h"
 #include "app_config.h"
-#include "device_capabilities.h"
+#include "app_events.h"
 #include "bsp/display.h"
+#include "device_capabilities.h"
 #include "drivers/ambient_camera.h"
-#include "drivers/display_orientation.h"
-#include "drivers/chime.h"
 #include "drivers/audio_out.h"
+#include "drivers/chime.h"
 #include "drivers/display_init.h"
+#include "drivers/display_orientation.h"
 #include "ha/ha_auth_state.h"
 #include "ha/ha_client.h"
+#include "lwip/sockets.h"
+#include "net/auto_update_task.h"
 #include "net/mqtt_mgr.h"
-#include "net/wifi_mgr.h"
 #include "net/net_mgr.h"
-#include "settings/i18n_store.h"
-#include "app_events.h"
+#include "net/network_service.h"
 #include "net/time_sync.h"
 #include "net/update_check.h"
-#include "net/auto_update_task.h"
+#include "net/wifi_mgr.h"
 #include "settings/admin_auth.h"
-#include "api/http_user_auth.h"
+#include "settings/brightness_model.h"
 #include "settings/device_identity.h"
+#include "settings/i18n_store.h"
 #include "settings/night_mode.h"
 #include "settings/runtime_settings.h"
 #include "settings/settings_restart.h"
 #include "settings/settings_validate.h"
-#include "util/entity_id.h"
-#include "settings/brightness_model.h"
 #include "ui/text_scale.h"
 #include "ui/theme/ui_style_registry.h"
+#include "ui/ui_memory.h"
+#include "util/entity_id.h"
 #include "util/reboot_log_esp.h"
 
 static esp_timer_handle_t s_restart_timer = NULL;
@@ -55,6 +58,59 @@ static void set_json_headers(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+}
+
+static esp_err_t send_json(httpd_req_t *req, cJSON *root)
+{
+    char *payload = root ? cJSON_PrintUnformatted(root) : NULL;
+    cJSON_Delete(root);
+    if (!payload)
+    {
+        return httpd_resp_send_500(req);
+    }
+    set_json_headers(req);
+    esp_err_t err = httpd_resp_sendstr(req, payload);
+    cJSON_free(payload);
+    return err;
+}
+
+static uint32_t management_destination(httpd_req_t *req)
+{
+    struct sockaddr_storage addr = {0};
+    socklen_t size = sizeof(addr);
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *) &addr, &size) == 0)
+    {
+        if (addr.ss_family == AF_INET)
+        {
+            return ((struct sockaddr_in *) &addr)->sin_addr.s_addr;
+        }
+#if LWIP_IPV6
+        if (addr.ss_family == AF_INET6)
+        {
+            const struct in6_addr *ip = &((struct sockaddr_in6 *) &addr)->sin6_addr;
+            if (IN6_IS_ADDR_V4MAPPED(ip))
+            {
+                uint32_t v4;
+                memcpy(&v4, ip->s6_addr + 12, sizeof(v4));
+                return v4;
+            }
+        }
+#endif
+    }
+    return 0;
+}
+
+static esp_err_t send_field_error(httpd_req_t *req, network_field_error_t error)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (!root || !cJSON_AddBoolToObject(root, "ok", false) || !cJSON_AddStringToObject(root, "error", error.code) ||
+        !cJSON_AddStringToObject(root, "field", error.field) || !cJSON_AddStringToObject(root, "message", "Invalid network settings"))
+    {
+        cJSON_Delete(root);
+        return httpd_resp_send_500(req);
+    }
+    httpd_resp_set_status(req, "400 Bad Request");
+    return send_json(req, root);
 }
 
 static esp_err_t send_json_error(httpd_req_t *req, const char *status, const char *message)
@@ -269,11 +325,30 @@ static void schedule_restart(void)
  */
 esp_err_t api_settings_get_handler(httpd_req_t *req)
 {
-    char query[48], clock_only[4];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-        httpd_query_key_value(query, "time_only", clock_only, sizeof(clock_only)) == ESP_OK && strcmp(clock_only, "1") == 0)
-        return api_time_status_get(req);
-    runtime_settings_t *settings = calloc(1, sizeof(runtime_settings_t));
+    char query[48], flag[4];
+    const bool admin = http_user_auth_current()->role == USER_ROLE_ADMIN;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK)
+    {
+        if (httpd_query_key_value(query, "network_only", flag, sizeof(flag)) == ESP_OK && !strcmp(flag, "1"))
+        {
+            if (!admin)
+            {
+                return send_json_error(req, "403 Forbidden", "Administrator required");
+            }
+            cJSON *status = cJSON_CreateObject();
+            if (!status || !network_service_add_status(status, management_destination(req)) || !cJSON_AddBoolToObject(status, "ok", true))
+            {
+                cJSON_Delete(status);
+                return httpd_resp_send_500(req);
+            }
+            return send_json(req, status);
+        }
+        if (httpd_query_key_value(query, "time_only", flag, sizeof(flag)) == ESP_OK && !strcmp(flag, "1"))
+        {
+            return api_time_status_get(req);
+        }
+    }
+    runtime_settings_t *settings = ui_calloc_prefer_psram(1, sizeof(runtime_settings_t));
     if (settings == NULL)
     {
         return httpd_resp_send_500(req);
@@ -319,8 +394,8 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(wifi, "password_set", settings->wifi_password[0] != '\0');
     cJSON_AddBoolToObject(wifi, "configured", runtime_settings_has_wifi(settings));
     cJSON_AddBoolToObject(wifi, "connected", wifi_mgr_is_connected());
-    net_mgr_add_json(root);
     cJSON_AddBoolToObject(wifi, "setup_ap_active", wifi_mgr_is_setup_ap_active());
+    cJSON_AddBoolToObject(wifi, "provisioning_required", network_service_provisioning_required());
     cJSON_AddStringToObject(wifi, "setup_ap_ssid", wifi_mgr_get_setup_ap_ssid());
     wifi_mgr_sta_ap_info_t sta_ap = {0};
     if (wifi_mgr_get_sta_ap_info(&sta_ap) == ESP_OK)
@@ -345,8 +420,24 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
         cJSON_AddNullToObject(wifi, "connected_bssid");
         cJSON_AddNullToObject(wifi, "connected_channel");
     }
-    cJSON_AddBoolToObject(wifi, "scan_supported", true);
+    const device_capabilities_t caps = device_capabilities_get();
+    cJSON_AddBoolToObject(wifi, "scan_supported", caps.wifi);
+    cJSON_AddBoolToObject(wifi, "scan_available", wifi_mgr_scan_available());
     cJSON_AddItemToObject(root, "wifi", wifi);
+    if (admin && (!network_settings_write(root, wifi, settings, caps.wifi, caps.ethernet, caps.wifi_ap) ||
+                  !network_service_add_status(root, management_destination(req))))
+    {
+        cJSON_Delete(root);
+        cJSON_Delete(ha);
+        cJSON_Delete(mqtt);
+        cJSON_Delete(time_cfg);
+        cJSON_Delete(ui);
+        cJSON_Delete(topbar);
+        cJSON_Delete(topbar_left_slots);
+        cJSON_Delete(hardware);
+        free(settings);
+        return httpd_resp_send_500(req);
+    }
 
     cJSON_AddStringToObject(ha, "ws_url", settings->ha_ws_url);
     cJSON_AddBoolToObject(ha, "access_token_set", settings->ha_access_token[0] != '\0');
@@ -616,14 +707,156 @@ static bool topbar_has_slot(const runtime_settings_t *settings, const char *slot
  * Keep omitted credentials attached to their configured destinations. Apply
  * eligible changes live after saving, or schedule a restart when required.
  */
+static esp_err_t commit_settings(const runtime_settings_t *settings, uint32_t revision, bool reboot, bool toggle_only,
+                                 const char *admin_password)
+{
+    const runtime_settings_t *before = &settings[1];
+    /* Prepare the worker while still disabled; storage failure must not change HA intent. */
+    if (!reboot && settings->ha_enabled && !ha_client_enabled() && runtime_settings_has_ha(settings))
+    {
+        const ha_client_config_t cfg = {.ws_url = settings->ha_ws_url,
+                                        .access_token = settings->ha_access_token,
+                                        .rest_enabled = settings->ha_rest_enabled};
+        if (ha_client_start(&cfg) != ESP_OK)
+        {
+            return ESP_ERR_NOT_FINISHED;
+        }
+    }
+    esp_err_t err = runtime_settings_save_revision(settings, revision);
+    if (err != ESP_OK)
+    {
+        return err;
+    }
+    if (!reboot || !settings->ha_enabled)
+    {
+        ha_client_set_enabled(settings->ha_enabled);
+    }
+    if (admin_password)
+    {
+        err = admin_auth_set_password(admin_password);
+        user_auth_revoke_all();
+        if (err != ESP_OK)
+        {
+            return err;
+        }
+    }
+    if (!reboot && !toggle_only)
+    {
+        apply_hardware_settings_live(settings);
+        update_check_configure(settings->ota_update_check, settings->ota_include_prereleases);
+        auto_update_task_configure(settings->ota_auto_install);
+        bool saver_source_changed = strcmp(before->hardware_saver_mode, settings->hardware_saver_mode) != 0 ||
+                                    strcmp(before->hardware_saver_weather_entity_id, settings->hardware_saver_weather_entity_id) != 0;
+        bool saver_changed = saver_source_changed || !display_clock_equal(&before->display_clock, &settings->display_clock) ||
+                             before->hardware_saver_timeout_minutes != settings->hardware_saver_timeout_minutes ||
+                             before->hardware_saver_weather_minutes != settings->hardware_saver_weather_minutes ||
+                             before->hardware_saver_pages_minutes != settings->hardware_saver_pages_minutes ||
+                             before->hardware_saver_page_interval_minutes != settings->hardware_saver_page_interval_minutes ||
+                             before->hardware_saver_weather_brightness_percent != settings->hardware_saver_weather_brightness_percent ||
+                             (before->hardware_dim_brightness_percent != settings->hardware_dim_brightness_percent &&
+                              (strcmp(before->hardware_saver_mode, "pages") == 0 || strcmp(settings->hardware_saver_mode, "pages") == 0)) ||
+                             before->hardware_saver_page_wake_home != settings->hardware_saver_page_wake_home ||
+                             before->hardware_saver_pixel_refresh != settings->hardware_saver_pixel_refresh;
+        if (saver_changed)
+        {
+            app_event_t protection_event = {.type = EV_DISPLAY_PROTECTION_UPDATED};
+            (void) app_events_publish(&protection_event, pdMS_TO_TICKS(20));
+        }
+        if (saver_source_changed)
+        {
+            (void) ha_client_notify_layout_updated();
+        }
+        char before_signature[512], after_signature[512];
+        ui_settings_signature(before, before_signature, sizeof(before_signature));
+        ui_settings_signature(settings, after_signature, sizeof(after_signature));
+        if (strcmp(before_signature, after_signature) != 0 || strcmp(settings->time_tz, before->time_tz) != 0)
+        {
+            app_event_t event = {.type = EV_LAYOUT_UPDATED};
+            (void) app_events_publish(&event, pdMS_TO_TICKS(20));
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t send_commit_result(httpd_req_t *req, esp_err_t err, bool reboot, bool timezone_requested, bool network_confirmed)
+{
+    if (err == ESP_ERR_NOT_FINISHED)
+    {
+        return send_json_error(req, "503 Service Unavailable", "Could not start Home Assistant");
+    }
+    if (err == ESP_ERR_INVALID_STATE)
+    {
+        return send_json_error(req, "409 Conflict", "Saved settings changed; reload and try again");
+    }
+    if (err != ESP_OK)
+    {
+        return send_json_error(req, "500 Internal Server Error", "Could not save settings");
+    }
+    cJSON *resp = cJSON_CreateObject();
+    if (!resp || !cJSON_AddBoolToObject(resp, "ok", true) || !cJSON_AddBoolToObject(resp, "rebooting", reboot) ||
+        (network_confirmed && !network_service_add_trial(resp, "network_apply", 0)))
+    {
+        cJSON_Delete(resp);
+        return httpd_resp_send_500(req);
+    }
+    if (!reboot)
+    {
+        api_ha_status_add(resp);
+        if (timezone_requested)
+        {
+            api_time_status_add(resp);
+        }
+    }
+    esp_err_t sent = send_json(req, resp);
+    if (sent == ESP_OK && reboot)
+    {
+        schedule_restart();
+    }
+    return sent;
+}
+
+static esp_err_t handle_network_control(httpd_req_t *req, cJSON *root, const cJSON *confirm, const cJSON *cancel)
+{
+    const bool valid = cJSON_GetArraySize(root) == 1 && cJSON_IsTrue(confirm ? confirm : cancel);
+    const bool commit = confirm != NULL;
+    cJSON_Delete(root);
+    if (!valid)
+    {
+        return send_json_error(req, "400 Bad Request", "Send network_confirm or network_cancel as true by itself");
+    }
+    if (!commit)
+    {
+        if (!network_service_cancel())
+        {
+            return send_json_error(req, "409 Conflict", "No network settings trial is active");
+        }
+        cJSON *resp = cJSON_CreateObject();
+        if (!resp || !cJSON_AddBoolToObject(resp, "ok", true) || !cJSON_AddBoolToObject(resp, "rebooting", false) ||
+            !network_service_add_trial(resp, "network_apply", 0))
+        {
+            cJSON_Delete(resp);
+            return httpd_resp_send_500(req);
+        }
+        return send_json(req, resp);
+    }
+    network_trial_t trial;
+    if (!network_service_confirm(management_destination(req), &trial))
+    {
+        return send_json_error(req, "409 Conflict", "Connect to a ready management address before confirming");
+    }
+    esp_err_t err = commit_settings(trial.settings, trial.revision, trial.reboot, false, NULL);
+    network_service_finish(err);
+    return send_commit_result(req, err, trial.reboot, trial.timezone_requested, true);
+}
+
 esp_err_t api_settings_put_handler(httpd_req_t *req)
 {
-    if (req->content_len <= 0 || req->content_len > APP_SETTINGS_MAX_JSON_LEN)
+    if (req->content_len <= 0 || req->content_len > APP_SETTINGS_MAX_REQUEST_LEN)
     {
         return send_json_error(req, "400 Bad Request", "Invalid payload size");
     }
 
-    char *buf = calloc((size_t) req->content_len + 1U, sizeof(char));
+    char *buf = ui_calloc_prefer_psram((size_t) req->content_len + 1U, sizeof(char));
     if (buf == NULL)
     {
         return httpd_resp_send_500(req);
@@ -641,12 +874,25 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         received += r;
     }
 
-    cJSON *root = cJSON_Parse(buf);
+    cJSON *root = network_settings_json_text(buf, (size_t) req->content_len)
+                      ? cJSON_ParseWithLengthOpts(buf, (size_t) req->content_len + 1U, NULL, true)
+                      : NULL;
     free(buf);
     if (!cJSON_IsObject(root))
     {
         cJSON_Delete(root);
         return send_json_error(req, "400 Bad Request", "Invalid JSON");
+    }
+    const cJSON *confirm = cJSON_GetObjectItemCaseSensitive(root, "network_confirm");
+    const cJSON *cancel = cJSON_GetObjectItemCaseSensitive(root, "network_cancel");
+    if (confirm || cancel)
+    {
+        return handle_network_control(req, root, confirm, cancel);
+    }
+    if (network_service_busy())
+    {
+        cJSON_Delete(root);
+        return send_json_error(req, "409 Conflict", "A network settings trial is active");
     }
     const cJSON *skip = cJSON_GetObjectItemCaseSensitive(root, "skip_ha_setup");
     if (skip != NULL)
@@ -673,7 +919,7 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
 
     /* settings[1] keeps the stored values for "reboot": "auto"; one allocation, so every
      * free(settings) below releases both. */
-    runtime_settings_t *settings = calloc(2, sizeof(runtime_settings_t));
+    runtime_settings_t *settings = ui_calloc_prefer_psram(2, sizeof(runtime_settings_t));
     if (settings == NULL)
     {
         cJSON_Delete(root);
@@ -683,7 +929,8 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     /* A failed read must not turn into a save of defaults plus this request: that would overwrite the stored
      * Wi-Fi, Home Assistant and MQTT settings and erase their secrets. Boot already rewrites a missing or
      * corrupt file (runtime_settings_init), so only a transient error (storage, memory) reaches this point. */
-    esp_err_t load_err = runtime_settings_load(settings);
+    uint32_t revision = 0;
+    esp_err_t load_err = runtime_settings_load_revision(settings, &revision);
     if (load_err != ESP_OK)
     {
         cJSON_Delete(root);
@@ -691,21 +938,6 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         return send_json_error(req, "500 Internal Server Error", "Stored settings could not be read; nothing was changed");
     }
     settings[1] = settings[0];
-    char ui_sig_before[512];
-    ui_settings_signature(settings, ui_sig_before, sizeof(ui_sig_before));
-    char old_saver_mode[sizeof(settings->hardware_saver_mode)];
-    const display_clock_t old_clock = settings->display_clock;
-    char old_saver_weather_entity_id[sizeof(settings->hardware_saver_weather_entity_id)];
-    strlcpy(old_saver_mode, settings->hardware_saver_mode, sizeof(old_saver_mode));
-    strlcpy(old_saver_weather_entity_id, settings->hardware_saver_weather_entity_id, sizeof(old_saver_weather_entity_id));
-    const int old_saver_timeout = settings->hardware_saver_timeout_minutes;
-    const int old_saver_weather_minutes = settings->hardware_saver_weather_minutes;
-    const int old_saver_pages_minutes = settings->hardware_saver_pages_minutes;
-    const int old_saver_page_interval = settings->hardware_saver_page_interval_minutes;
-    const int old_saver_weather_brightness = settings->hardware_saver_weather_brightness_percent;
-    const int old_dim_brightness = settings->hardware_dim_brightness_percent;
-    const bool old_saver_page_wake_home = settings->hardware_saver_page_wake_home;
-    const bool old_saver_pixel_refresh = settings->hardware_saver_pixel_refresh;
     /* What is stored now: a changed address must not receive the stored secret (see the check below). */
     char old_ws_url[sizeof(settings->ha_ws_url)];
     char old_mqtt_host[sizeof(settings->mqtt_broker_host)];
@@ -779,6 +1011,27 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         return send_json_error(req, "400 Bad Request", "security must be an object");
     }
 
+    const device_capabilities_t caps = device_capabilities_get();
+    const cJSON *wired = cJSON_GetObjectItemCaseSensitive(root, "ethernet");
+    network_field_error_t field_error = {0};
+    if ((wifi && !caps.wifi) || (wired && !caps.ethernet) || (cJSON_HasObjectItem(wifi, "ap") && !caps.wifi_ap))
+    {
+        field_error = (network_field_error_t) {wifi && !caps.wifi        ? "wifi"
+                                               : wired && !caps.ethernet ? "ethernet.ipv4"
+                                                                         : "wifi.ap",
+                                               "unsupported"};
+    }
+    else
+    {
+        field_error = network_settings_read(root, settings, false, NULL);
+    }
+    if (field_error.code)
+    {
+        cJSON_Delete(root);
+        free(settings);
+        return send_field_error(req, field_error);
+    }
+
     bool invalid_type = false;
     bool too_long = false;
     bool out_of_range = false;
@@ -786,11 +1039,29 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     char admin_password[ADMIN_AUTH_MAX_LEN + 1] = {0};
     if (cJSON_IsObject(wifi))
     {
-        (void) update_string_setting(wifi, "ssid", settings->wifi_ssid, sizeof(settings->wifi_ssid), &invalid_type, &too_long);
-        (void) update_string_setting(wifi, "password", settings->wifi_password, sizeof(settings->wifi_password), &invalid_type, &too_long);
-        (void) update_string_setting(wifi, "country_code", settings->wifi_country_code, sizeof(settings->wifi_country_code), &invalid_type,
-                                     &too_long);
-        (void) update_string_setting(wifi, "bssid", settings->wifi_bssid, sizeof(settings->wifi_bssid), &invalid_type, &too_long);
+        const struct
+        {
+            const char *key, *path;
+            char *value;
+            size_t capacity;
+        } fields[] = {
+            {"ssid", "wifi.ssid", settings->wifi_ssid, sizeof(settings->wifi_ssid)},
+            {"password", "wifi.password", settings->wifi_password, sizeof(settings->wifi_password)},
+            {"country_code", "wifi.country_code", settings->wifi_country_code, sizeof(settings->wifi_country_code)},
+            {"bssid", "wifi.bssid", settings->wifi_bssid, sizeof(settings->wifi_bssid)},
+        };
+
+        for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i)
+        {
+            (void) update_string_setting(wifi, fields[i].key, fields[i].value, fields[i].capacity, &invalid_type, &too_long);
+            if (invalid_type || too_long)
+            {
+                const network_field_error_t err = {fields[i].path, invalid_type ? "invalid_type" : "too_long"};
+                cJSON_Delete(root);
+                free(settings);
+                return send_field_error(req, err);
+            }
+        }
     }
     if (cJSON_IsObject(ha))
     {
@@ -1121,12 +1392,23 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     if (!normalize_country_code(settings->wifi_country_code, sizeof(settings->wifi_country_code)))
     {
         free(settings);
-        return send_json_error(req, "400 Bad Request", "wifi.country_code must be a 2-letter ISO code (e.g. US, DE)");
+        return send_field_error(req, (network_field_error_t) {"wifi.country_code", "invalid_country"});
     }
     if (!normalize_bssid(settings->wifi_bssid, sizeof(settings->wifi_bssid)))
     {
         free(settings);
-        return send_json_error(req, "400 Bad Request", "wifi.bssid must be empty or MAC format AA:BB:CC:DD:EE:FF");
+        return send_field_error(req, (network_field_error_t) {"wifi.bssid", "invalid_bssid"});
+    }
+    if (strcmp(settings->wifi_password, settings[1].wifi_password) && !network_password_valid(settings->wifi_password, true))
+    {
+        free(settings);
+        return send_field_error(req, (network_field_error_t) {"wifi.password", "invalid_password"});
+    }
+    field_error = network_settings_validate(settings, caps.wifi, caps.ethernet, caps.wifi_ap);
+    if (field_error.code)
+    {
+        free(settings);
+        return send_field_error(req, field_error);
     }
     if (settings->wifi_ssid[0] == '\0')
     {
@@ -1162,9 +1444,10 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     settings->hardware_dim_brightness_percent = levels.dimmed;
     settings->hardware_night_brightness_percent = levels.night;
 
+    unsigned network_changes = network_settings_changes(&settings[1], settings);
     if (reboot_auto)
     {
-        reboot = settings_need_restart(&settings[1], settings);
+        reboot = settings_non_network_need_restart(&settings[1], settings);
         /* After Home Assistant rejected the panel (ha_auth_state.h) it makes no further request until a restart; a token typed in
          * again, even an identical one, is the signal to try once more. */
         if (!reboot && token_supplied && ha_auth_state_blocked())
@@ -1172,97 +1455,51 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
             reboot = true;
         }
     }
-    /* Prepare the worker while still disabled. A failed allocation or storage
-     * write must not start traffic or change the user's saved choice. */
-    if (!reboot && settings->ha_enabled && !ha_client_enabled() && runtime_settings_has_ha(settings))
+    if (network_changes)
     {
-        const ha_client_config_t cfg = {.ws_url = settings->ha_ws_url,
-                                        .access_token = settings->ha_access_token,
-                                        .rest_enabled = settings->ha_rest_enabled};
-        if (ha_client_start(&cfg) != ESP_OK)
+        if (change_admin_password)
         {
             free(settings);
-            return send_json_error(req, "503 Service Unavailable", "Could not start Home Assistant");
+            return send_json_error(req, "409 Conflict", "Save the administrator password separately from network changes");
         }
-    }
-    esp_err_t save_err = runtime_settings_save(settings);
-    if (save_err == ESP_OK && (!reboot || !settings->ha_enabled))
-    {
-        ha_client_set_enabled(settings->ha_enabled);
-    }
-    /* Commit the password only after every field has passed validation and the
-     * settings save succeeded. A rejected PUT must never change authentication. */
-    if (save_err == ESP_OK && change_admin_password)
-    {
-        save_err = admin_auth_set_password(admin_password);
-        user_auth_revoke_all();
-    }
-    if (save_err == ESP_OK && !reboot && !toggle_only)
-    {
-        apply_hardware_settings_live(settings);
-        update_check_configure(settings->ota_update_check, settings->ota_include_prereleases);
-        auto_update_task_configure(settings->ota_auto_install);
-        bool saver_source_changed = strcmp(old_saver_mode, settings->hardware_saver_mode) != 0 ||
-                                    strcmp(old_saver_weather_entity_id, settings->hardware_saver_weather_entity_id) != 0;
-        bool saver_changed = saver_source_changed || !display_clock_equal(&old_clock, &settings->display_clock) ||
-                             old_saver_timeout != settings->hardware_saver_timeout_minutes ||
-                             old_saver_weather_minutes != settings->hardware_saver_weather_minutes ||
-                             old_saver_pages_minutes != settings->hardware_saver_pages_minutes ||
-                             old_saver_page_interval != settings->hardware_saver_page_interval_minutes ||
-                             old_saver_weather_brightness != settings->hardware_saver_weather_brightness_percent ||
-                             (old_dim_brightness != settings->hardware_dim_brightness_percent &&
-                              (strcmp(old_saver_mode, "pages") == 0 || strcmp(settings->hardware_saver_mode, "pages") == 0)) ||
-                             old_saver_page_wake_home != settings->hardware_saver_page_wake_home ||
-                             old_saver_pixel_refresh != settings->hardware_saver_pixel_refresh;
-        if (saver_changed)
+        esp_err_t size_error = runtime_settings_check_size(settings);
+        if (size_error != ESP_OK)
         {
-            app_event_t protection_event = {.type = EV_DISPLAY_PROTECTION_UPDATED};
-            (void) app_events_publish(&protection_event, pdMS_TO_TICKS(20));
+            free(settings);
+            return size_error == ESP_ERR_INVALID_SIZE
+                       ? send_json_error(req, "400 Bad Request", "Settings exceed the device's storage limit")
+                       : send_json_error(req, "503 Service Unavailable", "Could not validate settings storage size");
         }
-        if (saver_source_changed)
-            (void) ha_client_notify_layout_updated();
-        char ui_sig_after[512];
-        ui_settings_signature(settings, ui_sig_after, sizeof(ui_sig_after));
-        if (strcmp(ui_sig_before, ui_sig_after) != 0 || strcmp(settings->time_tz, settings[1].time_tz) != 0)
+        bool upstream_configured = (caps.wifi && settings->wifi_ipv4.enabled && runtime_settings_has_wifi(settings)) ||
+                                   (caps.ethernet && settings->ethernet_ipv4.enabled);
+        if (!upstream_configured && !caps.wifi_ap)
         {
-            /* Recreate widgets from their original HA states with the active UI and timezone settings. */
-            app_event_t event = {.type = EV_LAYOUT_UPDATED};
-            (void) app_events_publish(&event, pdMS_TO_TICKS(20));
+            free(settings);
+            return send_field_error(req, (network_field_error_t) {"ethernet.ipv4.enabled", "no_management_path"});
         }
+        const network_trial_t trial = {.settings = settings,
+                                       .revision = revision,
+                                       .changes = network_changes,
+                                       .reboot = reboot,
+                                       .timezone_requested = timezone_requested};
+        if (network_service_prepare(trial) != ESP_OK)
+        {
+            free(settings);
+            return send_json_error(req, "503 Service Unavailable", "Network configuration service is not available");
+        }
+        cJSON *resp = cJSON_CreateObject();
+        if (!resp || !cJSON_AddBoolToObject(resp, "ok", true) || !cJSON_AddBoolToObject(resp, "rebooting", false) ||
+            !network_service_add_trial(resp, "network_apply", 0))
+        {
+            cJSON_Delete(resp);
+            network_service_release(false);
+            return httpd_resp_send_500(req);
+        }
+        esp_err_t sent = send_json(req, resp);
+        network_service_release(sent == ESP_OK);
+        return sent;
     }
+    esp_err_t err = commit_settings(settings, revision, reboot, toggle_only, change_admin_password ? admin_password : NULL);
     free(settings);
-    if (save_err != ESP_OK)
-    {
-        return httpd_resp_send_500(req);
-    }
-
-    cJSON *resp = cJSON_CreateObject();
-    if (resp == NULL)
-    {
-        return httpd_resp_send_500(req);
-    }
-    cJSON_AddBoolToObject(resp, "ok", true);
-    cJSON_AddBoolToObject(resp, "rebooting", reboot);
-    if (!reboot)
-    {
-        api_ha_status_add(resp);
-    }
-    if (timezone_requested && !reboot)
-        api_time_status_add(resp);
-    char *payload = cJSON_PrintUnformatted(resp);
-    cJSON_Delete(resp);
-    if (payload == NULL)
-    {
-        return httpd_resp_send_500(req);
-    }
-
-    set_json_headers(req);
-    esp_err_t send_err = httpd_resp_sendstr(req, payload);
-    cJSON_free(payload);
-
-    if (send_err == ESP_OK && reboot)
-    {
-        schedule_restart();
-    }
-    return send_err;
+    return send_commit_result(req, err, reboot, timezone_requested, false);
 }

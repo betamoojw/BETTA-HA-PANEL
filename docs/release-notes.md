@@ -9,6 +9,10 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- [Network settings](editor.md#network-settings) now offer independent DHCP/static IPv4 profiles for Wi-Fi and supported Ethernet,
+  plus an optional persistent access point policy. Confirm changes from a usable address within three minutes; unconfirmed changes
+  roll back without restarting the panel.
+  The LCD startup screen shows **Ethernet connected** when it starts with a usable wired connection.
 - The [web editor](editor.md) shows hardware-specific settings for the connected firmware. Panels without built-in image output can still configure external camera tiles. Saving display settings preserves unsupported hardware fields.
   [Brightness](display.md#brightness) keeps the last slider value when Settings is reopened or Save is pressed immediately.
 - [Firmware updates](editor.md#firmware-updates) protect compiled Ethernet, camera sensing and output,

@@ -11,14 +11,13 @@
 #include "cJSON.h"
 
 /** @brief Start the watchdog at the end of app_main.
- * @param wifi_configured Whether a network connection is expected.
  * @param ha_expected Whether a Home Assistant connection is configured.
  */
-void net_watchdog_start(bool wifi_configured, bool ha_expected);
+void net_watchdog_start(bool ha_expected);
 /** @brief Add the latest `net_watchdog` diagnostics without issuing a new probe.
  *
- * The `active` field reflects the expected-network setting passed at
- * startup, not watchdog task liveness. Loopback HTTP checks can run even
+ * The `active` field reflects the current upstream policy, not watchdog
+ * task liveness. Loopback HTTP checks can run even
  * when that setting is false.
  */
 void net_watchdog_add_json(cJSON *root);

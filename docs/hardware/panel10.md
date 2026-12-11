@@ -55,8 +55,9 @@ build; see the [Ethernet build option](../development/build.md#panel10-ethernet)
 The module needs the specified clock, address, power and wiring; a USB Ethernet
 adapter is not supported by this driver.
 
-When enabled, Ethernet is preferred after link and DHCP succeed. Wi-Fi stays
-connected for fallback. Losing Ethernet link or its IP address selects usable
+When enabled, Ethernet is preferred once it has a usable IPv4 address. The boot
+screen shows **Ethernet connected** when the panel starts on the wired network.
+Wi-Fi stays connected for fallback. Losing Ethernet link or its IP address selects usable
 Wi-Fi, and Home Assistant reconnects on interface or address changes. This is
 link/IP failover, not a test of Internet or Home Assistant reachability through
 each gateway. Settings and the connection popup report the active interface.

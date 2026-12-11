@@ -94,6 +94,7 @@ CONFIG_LWIP_TCP_SACK_OUT=y
 
 # Keep station-only footprint for MVP
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF=y
 
 # Internal-memory pressure tuning:
 # esp_hosted SDIO RX + mbedTLS AES DMA require MALLOC_CAP_INTERNAL|DMA.

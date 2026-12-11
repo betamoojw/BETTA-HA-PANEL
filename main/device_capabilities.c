@@ -9,7 +9,7 @@
 #include "drivers/ambient_camera.h"
 #include "drivers/audio_out.h"
 #include "drivers/display_orientation.h"
-#include "soc/soc_caps.h"
+#include "net/network_support.h"
 #if CONFIG_APP_PANEL_86_ETH_2RO
 #  include "drivers/panel86_io.h"
 #endif
@@ -19,10 +19,13 @@
 device_capabilities_t device_capabilities_get(void)
 {
     return (device_capabilities_t) {
-#if SOC_WIFI_SUPPORTED || CONFIG_ESP_HOSTED
+#if APP_NETWORK_WIFI
         .wifi = true,
 #endif
-#if CONFIG_ESP_HOSTED
+#if APP_NETWORK_AP
+        .wifi_ap = true,
+#endif
+#if APP_NETWORK_HOSTED_WIFI
         .hosted_c6 = true,
 #endif
 #if CONFIG_APP_ETHERNET_IP101
@@ -127,19 +130,21 @@ bool device_capabilities_add_json(cJSON *root)
 {
     const device_capabilities_t c = device_capabilities_get();
     /* One bounded raw member avoids allocating separate nodes and keys for each boolean on the S3. */
-    char manifest[576];
+    char manifest[640];
     int length = snprintf(manifest, sizeof(manifest),
                           "{\"schema_version\":1,\"features\":{\"wifi\":%s,\"ethernet\":%s,\"hosted_c6\":%s,"
+                          "\"wifi_ipv4\":%s,\"ethernet_ipv4\":%s,\"wifi_ap\":%s,"
                           "\"rotation\":%s,\"auto_rotation\":%s,\"sound\":%s,\"voice_assistant\":%s,\"wake_word\":%s,\"microphone\":%s,"
                           "\"local_camera\":%s,\"ambient_camera\":%s,\"auto_brightness\":%s,\"presence_detection\":%s,"
                           "\"local_relay\":%s,\"rs485\":%s,\"remote_display\":%s,\"remote_touch\":%s},"
                           "\"limits\":{\"relay_count\":%u,\"rs485_port_count\":%u},"
                           "\"defaults\":{\"auto_brightness\":%s,\"presence_wake\":%s,\"auto_rotation\":%s}}",
-                          json_bool(c.wifi), json_bool(c.ethernet), json_bool(c.hosted_c6), json_bool(c.rotation),
-                          json_bool(c.auto_rotation), json_bool(c.sound), json_bool(c.voice_assistant), json_bool(c.voice_assistant),
-                          json_bool(c.voice_assistant), json_bool(c.local_camera), json_bool(c.ambient_camera), json_bool(c.ambient_camera),
-                          json_bool(c.ambient_camera), json_bool(c.relay_count != 0), json_bool(c.rs485_port_count != 0),
-                          json_bool(c.remote_display), json_bool(c.remote_display), c.relay_count, c.rs485_port_count,
-                          json_bool(APP_AMBIENT_DEFAULT_ON), json_bool(APP_AMBIENT_DEFAULT_ON), json_bool(APP_AUTO_ROTATION_DEFAULT_ON));
+                          json_bool(c.wifi), json_bool(c.ethernet), json_bool(c.hosted_c6), json_bool(c.wifi), json_bool(c.ethernet),
+                          json_bool(c.wifi_ap), json_bool(c.rotation), json_bool(c.auto_rotation), json_bool(c.sound),
+                          json_bool(c.voice_assistant), json_bool(c.voice_assistant), json_bool(c.voice_assistant),
+                          json_bool(c.local_camera), json_bool(c.ambient_camera), json_bool(c.ambient_camera), json_bool(c.ambient_camera),
+                          json_bool(c.relay_count != 0), json_bool(c.rs485_port_count != 0), json_bool(c.remote_display),
+                          json_bool(c.remote_display), c.relay_count, c.rs485_port_count, json_bool(APP_AMBIENT_DEFAULT_ON),
+                          json_bool(APP_AMBIENT_DEFAULT_ON), json_bool(APP_AUTO_ROTATION_DEFAULT_ON));
     return length > 0 && (size_t) length < sizeof(manifest) && cJSON_AddRawToObject(root, "capabilities", manifest) != NULL;
 }

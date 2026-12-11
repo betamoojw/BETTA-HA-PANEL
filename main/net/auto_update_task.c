@@ -17,8 +17,8 @@
 #include "api/api_ota.h"
 #include "app_config.h"
 #include "app_events.h"
-#include "esp_app_desc.h"
 #include "drivers/display_init.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -26,15 +26,16 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "net/net_mgr.h"
+#include "net/network_service.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
-#include "net/net_mgr.h"
 #include "nvs.h"
-#include "util/flash_gate.h"
 #include "ui/ui_i18n.h"
 #include "util/auto_update.h"
 #include "util/auto_update_state.h"
 #include "util/boot_guard.h"
+#include "util/flash_gate.h"
 #include "util/ota_health.h"
 #include "util/ota_validate.h"
 #include "util/reboot_log_esp.h"
@@ -276,7 +277,7 @@ static void evaluate(void)
         .bootloader_rollback =
             ota_validate_bootloader_info(&bootloader_version, NULL, 0) && ota_bootloader_has_rollback(bootloader_version),
         /* A freshly installed image that is still on probation is not replaced by another one. */
-        .busy = api_ota_phase() != API_OTA_PHASE_IDLE && api_ota_phase() != API_OTA_PHASE_FAILED,
+        .busy = network_service_busy() || (api_ota_phase() != API_OTA_PHASE_IDLE && api_ota_phase() != API_OTA_PHASE_FAILED),
         .safe_mode = boot_guard_safe_mode(),
         .time_valid = local.tm_year >= 124,
         .local_minute_of_day = local.tm_hour * 60 + local.tm_min,

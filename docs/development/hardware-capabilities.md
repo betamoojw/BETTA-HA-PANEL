@@ -47,6 +47,90 @@ Schema 1 contains boolean `features`, numeric `limits` for I/O channel counts an
 
 For older images, the editor uses existing support fields where available. Unknown optional controls stay unavailable while the user can still use common settings. The visible navigation is the intersection of device capabilities and the authenticated role. Unsupported inputs are omitted from live display updates, full saves and restores. Selecting an external camera, changing brightness or saving a layout must work after loading an old configuration with dormant local settings.
 
+## Network API
+
+Schema 1 adds `features.wifi_ipv4`, `ethernet_ipv4` and `wifi_ap`. Native Wi-Fi requires the corresponding
+radio support; Hosted Wi-Fi follows the enabled remote library and ESP-Hosted transport, not the host's native
+SoftAP switch. On the P4 presets AP and AP+STA run on the C6. The manifest is compiled support, not a probe of the
+coprocessor, IP101 PHY, cable or associated station. Check [build profiles](#default-build-profiles) for IP101 eligibility.
+
+Administrators (including the intentional unclaimed-panel setup role) can read or merge settings through `/api/settings`.
+Here is a partial PUT on firmware with Ethernet support:
+
+```json
+{
+  "wifi": {"ipv4": {"enabled": true, "mode": "dhcp"}},
+  "ethernet": {"ipv4": {"enabled": true, "mode": "static",
+    "address": "192.0.2.20", "netmask": "255.255.255.0",
+    "gateway": "", "dns1": "", "dns2": ""}},
+  "reboot": false
+}
+```
+
+Both IPv4 objects use dotted-decimal strings; omitted values keep their previous setting. Empty gateway and DNS
+fields permit local-only use. Static profiles use a contiguous `/1` through `/30` mask with usable host and gateway
+addresses. The uplinks may share a subnet but cannot be configured with the same static address. `wifi.ap.policy`
+is `auto` or `always`. An administrator can provide an AP `password` (8–63 printable ASCII characters), or set
+`clear_password: true` to return to a random passphrase. The read response carries only `password_set`.
+STA retains its existing credential fields; an explicit empty `wifi.password` selects an open network.
+
+The public file is version 2. Version 1 and missing network fields migrate to enabled DHCP clients on supported
+interfaces and automatic AP policy. Public JSON never carries the AP password. The AP NVS record uses the same
+alternating generation as the other secrets, without changing the older secret record's binary layout. Backup
+and restore include only portable configuration. On downgrade, older firmware ignores the new profiles and uses DHCP.
+
+The API returns a field path and machine-readable `error` for rejected network fields. No driver or storage operation
+is attempted for an invalid candidate. A disruptive change returns before the interfaces are changed:
+
+```json
+{"ok":true,"rebooting":false,"network_apply":{"state":"pending","seconds_remaining":180,
+  "confirmable":false,"error":"ESP_OK","reconnect":["192.0.2.20"]}}
+```
+
+Poll `GET /api/settings?network_only=1` after reconnecting or signing in. Its `network` object contains the selected
+upstream, effective addressing, AP details, and `apply` state, without settings or passwords. The existing public
+`/api/version` still supplies basic network diagnostics. `network.ethernet.enabled` is the legacy compile-time flag;
+`configured_enabled` is the live preference, independently of initialization, link and address readiness.
+`wifi.provisioning_required` distinguishes automatic recovery from a management AP. `scan_available` reports current
+eligibility separately from `scan_supported`; scanning retains the existing installer authorization.
+
+Once `apply.confirmable` is true, PUT `{"network_confirm":true}` alone on that address. Confirmation requires a request
+on a ready management address and each changed, enabled upstream with a configured target to be ready. If an intended
+interface changed and remains enabled, confirm there, not via an unchanged fallback. Changing a persistent AP also
+requires it to be up. Confirmation does not test Internet or Home Assistant access. An administrator may PUT
+`{"network_cancel":true}` alone to restore the previous live profiles. No second write is accepted while applying a trial.
+
+The candidate stays in RAM. Timeout, driver error, a rejected commit or an interrupted power supply before confirmation
+leaves the last confirmed file and matching secret generation intact. While powered, the device restores those profiles;
+if a driver cannot be restored, `failed` reports that separately and the next boot uses the saved settings. `reboot:false`
+applies network settings without restart. `reboot:"auto"` only considers remaining boot-owned settings at confirmation;
+explicit `true` schedules the usual restart **after** confirmation and persistence. The trial does not restart or reset relays.
+Native Wi-Fi uses RAM storage. The pinned ESP-Hosted storage setter is a no-op; the host disables Wi-Fi NVS in the
+coprocessor initialization request instead.
+
+## Addressing and acceptance
+
+- IPv4 readiness requires link or association and a usable address. Ethernet wins only when ready; the AP is local only.
+  Enable `CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF` on existing saved sdkconfigs or regenerate from defaults. IDF
+  keeps DHCP DNS per netif; the selector restores the selected interface's DNS on route/link and DNS changes. No global DNS
+  is written as an interface's static configuration. DHCP and static use the same netif throughout reconfiguration.
+- The AP starts at `192.168.4.1/24` if possible; it can move to `172.31.255.1/24` or `10.255.255.1/24` to avoid an
+  uplink subnet. After a move, have clients rejoin to obtain a new lease and use the panel's displayed address.
+  An automatic AP is retired after the uplink is stable and no AP clients remain. An always-on AP shares the associated
+  station's channel. These are not routed or bridged networks.
+- Use a test router, an unused static address and an authorized fixture. Check address/mask, local access without a
+  gateway, DNS with two different resolvers, DHCP → static → DHCP, and rollback both after browser loss and power loss
+  prior to confirmation. Verify that an associated client independently acquires a lease from the AP.
+
+| Physical check | Additional scenario |
+| --- | --- |
+| Native `panels3` | AP-only, AP+STA, off/on recovery, minimum free heap and network/HTTP stack after a trial |
+| Hosted P4: `panel4`, `paneljc`, `paneljc-v2`, `tab5` | AP+STA on the pinned C6 adapter; actual channel, failed C6 and recovery. Check Tab5 cold start and radio power ordering |
+| ETH-2RO v1 and v3 | Start without Wi-Fi credentials; cable down/up, no DHCP, fallback/failback, multicast and HA/MQTT/SNTP reconnection. Observe both relay outputs throughout |
+| `panel10` with the explicit IP101 overlay | Repeat cable/failover with the external PHY; also verify the default image offers no Ethernet controls |
+
+Host tests and firmware builds do not qualify these physical checks.
+
 ## Extending support
 
 1. Add or reuse a firmware support query that works before the driver is initialized. Expose a bounded boolean or count. Report transient errors through the existing status endpoint.

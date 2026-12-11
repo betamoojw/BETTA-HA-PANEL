@@ -484,6 +484,8 @@ if (el.addBambuPrinterBtn) {
   bindCrashBanner();
   bindHaDiagnosticsBanner();
   bindHaSwitch();
+  bindNetworkSettings();
+  bindNetworkApply();
   initInspectorLayout();
   bindStockInspector();
   bindAirInspector();
@@ -726,7 +728,8 @@ if (el.addBambuPrinterBtn) {
       try {
         await saveWifiProvisioning();
       } catch (err) {
-        setProvisioningInfo("wifi", t("provision.save_failed", { error: localizedRequestError(err) }), true);
+        const error = showNetworkFieldError(err, "provisioning");
+        setProvisioningInfo("wifi", error || t("provision.save_failed", { error: localizedRequestError(err) }), true);
       }
     };
   }
@@ -736,7 +739,7 @@ if (el.addBambuPrinterBtn) {
   ].filter(([button]) => button);
   for (const [button, action] of haSetupActions) {
     button.onclick = async () => {
-      if (button.disabled) return;
+      if (button.disabled || networkApplyActive()) return;
       for (const [control] of haSetupActions) control.disabled = true;
       try {
         if (await action()) return;
@@ -750,7 +753,7 @@ if (el.addBambuPrinterBtn) {
     try {
       await saveSettings();
     } catch (err) {
-      setStatus(t("status.settings_save_failed", { error: localizedRequestError(err) }), true);
+      setStatus(t("status.settings_save_failed", { error: showNetworkFieldError(err) || localizedRequestError(err) }), true);
     }
   };
   el.saveBtn.onclick = async () => {
@@ -823,13 +826,13 @@ async function startEditor() {
 
 // First-time setup: the browser language, when the editor has a built-in translation for it.
 function browserSetupLanguage() {
-  const supported = ["de", "en"];
   const candidates = Array.isArray(navigator.languages) && navigator.languages.length
     ? navigator.languages
     : [navigator.language || ""];
   for (const entry of candidates) {
-    const base = String(entry || "").toLowerCase().split("-")[0];
-    if (supported.includes(base)) return base;
+    const parts = String(entry || "").toLowerCase().split("-");
+    const code = parts[0] === "zh" ? (parts.some(part => ["tw", "hk", "mo", "hant"].includes(part)) ? "zh-tw" : "zh-cn") : parts[0];
+    if (Object.hasOwn(WEB_I18N_BUILTIN, code)) return code;
   }
   return DEFAULT_UI_LANGUAGE;
 }

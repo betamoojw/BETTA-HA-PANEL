@@ -115,7 +115,7 @@ static const char *scan_error_message(esp_err_t scan_err)
         case ESP_ERR_NO_MEM:
             return "Device is temporarily busy";
         case ESP_ERR_NOT_SUPPORTED:
-            return "Wi-Fi scan is unavailable in setup AP mode on this hardware";
+            return "Wi-Fi scanning is unsupported on this firmware";
         default:
             return "Wi-Fi scan failed";
     }

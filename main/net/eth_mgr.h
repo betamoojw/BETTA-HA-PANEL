@@ -6,16 +6,17 @@
  * @brief Optional Ethernet startup, readiness and interface queries.
  */
 #pragma once
-#include <stdbool.h>
-#include <stdint.h>
 #include "esp_err.h"
 #include "esp_netif.h"
+#include "settings/network_settings.h"
+#include <stdbool.h>
+#include <stdint.h>
 
 /** @brief Start the optional Ethernet driver from the boot task; failure leaves Wi-Fi available.
  * @retval ESP_OK The driver is running; DHCP may still be pending.
  * @retval ESP_ERR_NOT_SUPPORTED Ethernet is not enabled for this build.
  */
-esp_err_t eth_mgr_init(void);
+esp_err_t eth_mgr_configure(const ipv4_profile_t *profile);
 /** @brief Wait up to timeout_ms for link and a usable IPv4 address; does not stop DHCP on timeout. */
 esp_err_t eth_mgr_wait_for_ip(uint32_t timeout_ms);
 /** @return True when the Ethernet driver has started, even if the cable is disconnected. */
@@ -30,3 +31,5 @@ bool eth_mgr_has_ip(void);
 esp_err_t eth_mgr_last_error(void);
 /** @return Borrowed Ethernet interface only while it has a usable IPv4 address. */
 esp_netif_t *eth_mgr_netif(void);
+/** @return Stable diagnostic handle after successful driver setup, including stopped interfaces. */
+esp_netif_t *eth_mgr_interface(void);

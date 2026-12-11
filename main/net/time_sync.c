@@ -19,6 +19,7 @@
 #include "app_config.h"
 #include "util/log_tags.h"
 
+#include "net/net_mgr.h"
 #include "net/timezone_catalog.h"
 #include "util/panel_date.h"
 static char s_timezone[APP_TIME_TZ_MAX_LEN];
@@ -90,18 +91,52 @@ esp_err_t time_sync_set_timezone(const char *tz)
     return apply_timezone(value, rules != NULL ? rules : value);
 }
 
+static pthread_mutex_t s_sntp_lock = PTHREAD_MUTEX_INITIALIZER;
+static char s_ntp_server[APP_NTP_SERVER_MAX_LEN];
+static net_mgr_snapshot_t s_time_route;
+static esp_netif_dns_info_t s_time_dns[2];
+
 esp_err_t time_sync_start(const char *ntp_server)
 {
+    pthread_mutex_lock(&s_sntp_lock);
     if (esp_sntp_enabled())
     {
         esp_sntp_stop();
     }
 
-    esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-    esp_sntp_setservername(0, ntp_server != NULL ? ntp_server : "pool.ntp.org");
-    esp_sntp_init();
-    ESP_LOGI(TAG_TIME, "SNTP started");
+    strlcpy(s_ntp_server, ntp_server && *ntp_server ? ntp_server : APP_NTP_SERVER, sizeof(s_ntp_server));
+    s_time_route = (net_mgr_snapshot_t) {0};
+    pthread_mutex_unlock(&s_sntp_lock);
+    time_sync_refresh_route();
     return ESP_OK;
+}
+
+void time_sync_refresh_route(void)
+{
+    pthread_mutex_lock(&s_sntp_lock);
+    const bool changed = net_mgr_connection_changed(&s_time_route);
+    if (s_ntp_server[0] && s_time_route.netif)
+    {
+        esp_netif_dns_info_t dns[2] = {0};
+        (void) esp_netif_get_dns_info(s_time_route.netif, ESP_NETIF_DNS_MAIN, &dns[0]);
+        (void) esp_netif_get_dns_info(s_time_route.netif, ESP_NETIF_DNS_BACKUP, &dns[1]);
+        if (changed || !esp_sntp_enabled() || memcmp(dns, s_time_dns, sizeof(dns)))
+        {
+            if (esp_sntp_enabled())
+            {
+                esp_sntp_stop();
+            }
+            esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+            esp_sntp_setservername(0, s_ntp_server);
+            esp_sntp_init();
+            memcpy(s_time_dns, dns, sizeof(dns));
+        }
+    }
+    else if (esp_sntp_enabled())
+    {
+        esp_sntp_stop();
+    }
+    pthread_mutex_unlock(&s_sntp_lock);
 }
 
 bool time_sync_wait_for_sync(uint32_t timeout_ms)

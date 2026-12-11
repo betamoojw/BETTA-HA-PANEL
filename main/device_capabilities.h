@@ -12,6 +12,7 @@ typedef struct cJSON cJSON;
 typedef struct
 {
     bool wifi;                 /**< Native or hosted Wi-Fi station driver. */
+    bool wifi_ap;              /**< AP mode through a native or remote Wi-Fi driver. */
     bool ethernet;             /**< IP101 Ethernet driver, independently of cable and DHCP. */
     bool hosted_c6;            /**< ESP-Hosted coprocessor transport and diagnostics. */
     bool rotation;             /**< Manual display orientation. */

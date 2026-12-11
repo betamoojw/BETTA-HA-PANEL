@@ -98,6 +98,7 @@ function applyCapabilityVisibility() {
   syncDisplayFields();
   if (deviceCapability("presence_detection") !== true || !userAccess.authenticated) stopCameraTest();
   syncCapabilityModules();
+  networkCapabilitiesChanged();
 }
 
 // Match writable fields in api_settings.c. Keep unrecognized fields portable across editor releases.

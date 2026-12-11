@@ -731,6 +731,7 @@
       "open_editor": "Ouvrir BETTA Editor:",
       "ha_setup_title": "Configuration Home Assistant",
       "wifi_connected": "Wi-Fi connecte",
+      "ethernet_connected": "Ethernet connecté",
       "ha_credentials_missing": "Identifiants HA manquants",
       "set_ha_url_token": "Definir URL HA et token",
       "loading_dashboard": "Chargement du tableau de bord",

@@ -53,10 +53,26 @@ class Panel86Tests(unittest.TestCase):
             ("net/eth_mgr.c", ["eth_mgr_link_up", "eth_mgr_link_mode", "eth_mgr_has_ip", "eth_mgr_netif"]),
             ("net/net_mgr.c", ["net_mgr_active_netif", "net_mgr_is_connected", "net_mgr_sync_default_route"]),
             ("net/eth_mgr.c", ["eth_event"]),
-            ("net/wifi_mgr.c", ["wifi_event_handler", "wifi_mgr_start_setup_ap", "wifi_mgr_stop_setup_ap"]),
-            ("app_main.c", ["app_finish_panel86_provisioning"]),
+            ("net/wifi_mgr.c", ["wifi_station_ready", "wifi_station_received_ip", "wifi_event_handler"]),
+            ("net/network_service.c", ["network_service_provisioning_required", "network_service_local_management_ready"]),
+            ("app_main.c", ["app_finish_provisioning"]),
         ]
         self.run_c("test_panel86_provisioning.c", units)
+
+    def test_bounded_network_trial(self):
+        units = [("net/network_service.c", [
+            "network_service_busy", "confirmable", "forget_trial", "network_trial_step",
+            "network_service_prepare", "network_service_release", "network_service_confirm",
+            "network_service_finish", "network_service_cancel",
+        ])]
+        self.run_c("test_network_trial.c", units, stub_headers=("cJSON.h",))
+
+    def test_ipv4_client_and_dns(self):
+        units = [("net/ipv4_client.c", [
+            "clear_interface_dns", "ipv4_client_apply", "ipv4_client_forget_lease",
+            "select_route", "ipv4_client_sync_route",
+        ])]
+        self.run_c("test_ipv4_client.c", units)
 
     def test_device_identity_mac(self):
         units = [("net/net_mgr.c", ["net_mgr_active_netif"]),
@@ -74,14 +90,14 @@ class Panel86Tests(unittest.TestCase):
 
     def test_boot_network_status(self):
         units = [
-            ("ui/ui_boot_splash.c", ["ui_boot_splash_network_init_text"]),
-            ("app_main.c", ["app_start_network_interfaces"]),
+            ("ui/ui_boot_splash.c", ["ui_boot_splash_network_init_text", "ui_boot_splash_set_network_connected"]),
+            ("app_main.c", ["app_show_wifi_setup_screen"]),
         ]
         for ethernet in (False, True):
             with self.subTest(ethernet=ethernet):
-                flags = ["-DCONFIG_ESP_HOSTED=1", "-Imain"]
+                flags = ["-DAPP_NETWORK_ETHERNET=0"]
                 if ethernet:
-                    flags.append("-DCONFIG_APP_ETHERNET_IP101=1")
+                    flags = ["-DAPP_NETWORK_ETHERNET=1"]
                 self.run_c("test_boot_network_status.c", units, flags=flags)
 
     def test_repeated_lcd_id_reads(self):

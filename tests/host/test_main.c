@@ -2242,6 +2242,7 @@ static void test_settings_restart(void)
 {
     static runtime_settings_t before, after; /* large: keep them off the stack */
     memset(&before, 0, sizeof(before));
+    before.wifi_ipv4.enabled = true;
     snprintf(before.wifi_ssid, sizeof(before.wifi_ssid), "home");
     snprintf(before.ha_ws_url, sizeof(before.ha_ws_url), "ws://ha:8123/api/websocket");
     snprintf(before.ui_style, sizeof(before.ui_style), "flat");
@@ -2267,6 +2268,11 @@ static void test_settings_restart(void)
     const runtime_settings_t live = after;
     snprintf(changed->wifi_password, sizeof(changed->wifi_password), "secret");
     CHECK(settings_need_restart(&before, changed));
+    *changed = live;
+    changed->wifi_ipv4.address = UINT32_C(0xc000020a);
+    CHECK(!settings_need_restart(&before, changed)); /* An inactive static value is not a live change. */
+    changed->wifi_ipv4.static_ip = true;
+    CHECK(settings_need_restart(&before, changed) && !settings_non_network_need_restart(&before, changed));
     *changed = live;
     snprintf(changed->ha_access_token, sizeof(changed->ha_access_token), "new");
     CHECK(settings_need_restart(&before, changed));

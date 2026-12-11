@@ -478,6 +478,12 @@ void ui_boot_splash_set_status(const char *status_text)
     display_unlock();
 }
 
+void ui_boot_splash_set_network_connected(bool ethernet)
+{
+    ui_boot_splash_set_status(ethernet ? ui_i18n_get("boot.ethernet_connected", "Ethernet connected")
+                                       : ui_i18n_get("boot.wifi_connected", "Wi-Fi connected"));
+}
+
 void ui_boot_splash_set_title(const char *title_text)
 {
     if (title_text == NULL || title_text[0] == '\0' || !splash_lock_visible())

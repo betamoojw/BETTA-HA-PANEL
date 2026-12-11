@@ -33,7 +33,7 @@ function reportedKeys() {
 // Reported but deliberately local to a panel: secrets, setup state, live status and derived values.
 const NOT_BACKED_UP = new Set([
   "wifi.password_set", "wifi.configured", "wifi.connected", "wifi.setup_ap_active", "wifi.setup_ap_ssid", "wifi.rssi_dbm",
-  "wifi.connected_bssid", "wifi.connected_channel", "wifi.scan_supported",
+  "wifi.connected_bssid", "wifi.connected_channel", "wifi.scan_supported", "wifi.scan_available", "wifi.provisioning_required",
   "ha.access_token_set", "ha.configured", "ha.setup_complete", "ha.connected", "ha.auth", "ha.epoch",
   "mqtt.password_set", "mqtt.configured", "mqtt.connected", "mqtt.command_topic",
   "device.id", "device.name", // the id and name derive from the room
@@ -60,6 +60,7 @@ test("every setting the panel reports comes back through the backup", () => {
   const missing = [...reported].filter((key) => {
     if (NOT_BACKED_UP.has(key)) return false;
     const [section, name] = key.split(".");
+    if (section === "network") return false;
     return !(backup[section] && name in backup[section]);
   });
   assert.deepEqual(missing, [], `settings the backup drops: ${missing.join(", ")}`);

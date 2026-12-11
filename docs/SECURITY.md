@@ -14,6 +14,9 @@ port forwarding.
    administrator: the editor's entity search and room import need it.
 4. **Do the first setup at home.** The setup access point `BETTA-Setup-XXXX` is protected by a short passphrase shown on
    the display; create an administrator as soon as the panel is online.
+   Leave the access point on **Automatic** unless you need it for local management. A permanent access point uses a
+   stronger generated passphrase or a passphrase you choose; once an administrator is created,
+   the editor still requires its own sign-in.
 5. **MQTT:** use a broker login and, on a shared network, TLS.
 6. **Forgot the password?** Erase the settings over USB (`esptool erase-flash`); the setup starts again.
 

@@ -11,8 +11,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "esp_err.h"
 #include "app_config.h"
+#include "esp_err.h"
+#include "settings/network_settings.h"
 
 /** @brief Optional setup AP overrides, consumed during wifi_mgr_start_setup_ap(). */
 typedef struct
@@ -22,6 +23,8 @@ typedef struct
     const char *country_code; /**< Optional radio country code; NULL selects the default. */
     uint8_t channel;          /**< Zero uses the configured default channel. */
     uint8_t max_connection;   /**< Zero uses the default limit on simultaneous clients. */
+    uint32_t address;         /**< Host-order AP address, with a fixed /24 mask. */
+    bool management;          /**< Deliberate AP policy; station recovery need not pause for AP clients. */
 } wifi_mgr_ap_config_t;
 
 /** @brief One scan result copied by value; APs are matched by BSSID, not SSID. */
@@ -38,13 +41,12 @@ typedef struct
 /** @brief Station connection settings, consumed during wifi_mgr_init(). */
 typedef struct
 {
-    const char *ssid;         /**< Nonempty saved network name. */
+    const char *ssid;         /**< Empty or NULL disables the station. */
     const char *password;     /**< NULL or empty for an open network. */
     const char *country_code; /**< Optional radio country code. */
     const char *bssid;        /**< Optional access point lock; absent or invalid text leaves it unlocked. */
-    bool wait_for_ip;         /**< Wait for an IPv4 address before returning. */
-    int connect_timeout_ms;   /**< Startup wait in milliseconds; a nonpositive value uses the default. */
     int max_retries;          /**< Station retry budget; zero uses the default and negative is invalid. */
+    ipv4_profile_t ipv4;
 } wifi_mgr_config_t;
 
 /** @brief Snapshot of the associated station AP, independent of DHCP. */
@@ -73,31 +75,36 @@ typedef struct
     int64_t last_hard_recover_uptime_ms; /**< Uptime of the recorded hard recovery. */
 } wifi_mgr_diag_t;
 
-/** @brief Start the station and optionally wait for the station IP event.
- * @return ESP_OK on successful startup; without a wait this does not imply a lease.
- */
+/** @brief Configure and start the station. Successful startup does not imply an address. */
 esp_err_t wifi_mgr_init(const wifi_mgr_config_t *cfg);
+/** @brief Wait for the station to become address-ready during the bounded startup wait. */
+esp_err_t wifi_mgr_wait_for_ip(uint32_t timeout_ms);
+/** @brief Initialize the serialization lock before the HTTP and network tasks start. */
+esp_err_t wifi_mgr_control_init(void);
+/** @brief Prevent late radio initialization during a trial from initiating a coprocessor update. */
+void wifi_mgr_finish_boot(void);
 /** @return Tracked station connectivity, not whether the setup AP is running. */
 bool wifi_mgr_is_connected(void);
+bool wifi_mgr_sta_associated(void);
+bool wifi_mgr_scan_available(void);
+unsigned wifi_mgr_ap_clients(void);
 /** @brief Request station recovery using the configured reconnect policy. */
 esp_err_t wifi_mgr_force_reconnect(void);
 /** @brief Recover the Hosted transport, or request station reconnect on native Wi-Fi. */
 esp_err_t wifi_mgr_force_transport_recover(void);
 /** @brief Start provisioning AP+STA mode; NULL uses defaults including a generated passphrase. */
 esp_err_t wifi_mgr_start_setup_ap(const wifi_mgr_ap_config_t *cfg);
-/** @brief Leave setup AP mode, preserving the station path where supported. */
-esp_err_t wifi_mgr_stop_setup_ap(void);
-/** @brief Start the setup-mode retry worker for saved station credentials.
- *
- * Probes pause while a client uses the setup AP. A successful probe schedules
- * a reboot so the normal startup path can leave the provisioning screen.
+/** @brief Retire the AP without dropping a working station.
+ * @param force Allow stopping during an address conflict, even with local clients.
  */
-esp_err_t wifi_mgr_start_recovery(void);
+esp_err_t wifi_mgr_stop_setup_ap(bool force);
+/** @brief Move an existing AP to a nonoverlapping subnet without restarting the station. */
+esp_err_t wifi_mgr_readdress_ap(uint32_t address);
 /** @return Whether provisioning AP mode is currently active. */
 bool wifi_mgr_is_setup_ap_active(void);
 /** @return Borrowed setup SSID text; empty when inactive and mutable on a later AP start. */
 const char *wifi_mgr_get_setup_ap_ssid(void);
-/** @return Borrowed setup passphrase for the active AP, or an empty string when inactive. */
+/** @return Generated passphrase for local display, or an empty string for custom credentials or an inactive AP. */
 const char *wifi_mgr_get_setup_ap_password(void);
 /** @brief Format the station IPv4 address into a caller buffer; allow 16 bytes including the NUL. */
 esp_err_t wifi_mgr_get_sta_ip(char *out, size_t out_len);

@@ -7,6 +7,9 @@
  */
 #pragma once
 
+/** @brief Reconnect on a changed active IPv4 route; the connect event refreshes discovery and IP. */
+void mqtt_mgr_refresh_route(void);
+
 #include <stdbool.h>
 
 #include "esp_err.h"

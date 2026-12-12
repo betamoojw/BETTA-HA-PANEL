@@ -13,6 +13,8 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   plus an optional persistent access point policy. Confirm changes from a usable address within three minutes; unconfirmed changes
   roll back without restarting the panel.
   The LCD startup screen shows **Ethernet connected** when it starts with a usable wired connection.
+- The [offline editor](development/tools.md#offline-network-demo) simulates setup, Ethernet failover and network confirmation
+  with a controllable clock on Windows. Only Python is required to run the demo.
 - The [web editor](editor.md) shows hardware-specific settings for the connected firmware. Panels without built-in image output can still configure external camera tiles. Saving display settings preserves unsupported hardware fields.
   [Brightness](display.md#brightness) keeps the last slider value when Settings is reopened or Save is pressed immediately.
 - [Firmware updates](editor.md#firmware-updates) protect compiled Ethernet, camera sensing and output,

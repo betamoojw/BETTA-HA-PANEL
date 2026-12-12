@@ -1,0 +1,26 @@
+{
+  "scenarios": {
+    "setup":    {"setup": true, "ethernet": "down"},
+    "dhcp":     {},
+    "static":   {"static": true},
+    "ap-only":  {"always": true, "uplinks": false},
+    "ap-sta":   {"always": true, "ethernet": "down"},
+    "fallback": {"ethernet": "down"},
+    "no-lease": {"ethernet": "no_lease"}
+  },
+  "scan": [
+    {"ssid": "BETTA Studio", "bssid": "02:42:00:00:01:06", "rssi": -43, "channel": 6, "authmode": "WPA2-PSK"},
+    {"ssid": "BETTA Guest", "bssid": "02:42:00:00:02:11", "rssi": -61, "channel": 11, "authmode": "OPEN"}
+  ],
+  "wifi": {
+    "mac": "02:42:00:10:00:01",
+    "lease": {"address": "192.0.2.24", "netmask": "255.255.255.0", "gateway": "192.0.2.1", "dns1": "192.0.2.1", "dns2": ""},
+    "static": {"address": "192.0.2.42", "netmask": "255.255.255.0", "gateway": "192.0.2.1", "dns1": "192.0.2.1", "dns2": ""}
+  },
+  "ethernet": {
+    "mac": "02:42:00:10:00:02",
+    "lease": {"address": "198.51.100.18", "netmask": "255.255.255.0", "gateway": "198.51.100.1", "dns1": "198.51.100.1", "dns2": ""},
+    "static": {"address": "198.51.100.42", "netmask": "255.255.255.0", "gateway": "198.51.100.1", "dns1": "198.51.100.1", "dns2": ""}
+  },
+  "ap": {"ssid": "BETTA-Setup-1A2B", "addresses": ["192.168.4.1", "172.31.255.1", "10.255.255.1"]}
+}

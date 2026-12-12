@@ -145,13 +145,13 @@ bindings and house/energy pages on eleven pages, including the alarm dashboard. 
 with the same sensors; the local search offers ten synthetic quotes, including unbound choices. Save writes `.local/editor-local/paneljc-all-widgets-state.json`; Export downloads
 JSON. The local toolbar identifies the test environment. Ctrl+C stops the server.
 
-- `--variant panel4|panel10|paneljc|paneljc-v2|tab5|panels3` selects geometry, page limits and text-role metadata.
+- `--variant panel4|panel86-v1|panel86-v3|panel10|paneljc|paneljc-v2|tab5|panels3` selects geometry and capabilities.
   The S3 demo includes Wallbox, printer, forecast and Energy pages on its 480 × 360 canvas.
 - `--fixture path/to/layout.json` replaces the demo layout; an optional `states` array supplies synthetic readings.
   Layout-only files use the demo states, so unknown bindings show missing readings.
 - `--demo all` explicitly selects the default all-widgets layout for wide variants.
-  `--demo compact` selects the smaller example with its own save file. Panel4 defaults to compact;
-  its small geometry does not support the all-widgets layout.
+  `--demo compact` has its own save file and is the default for Panel4, ETH-2RO and S3.
+- [Offline network demo](development/tools.md#offline-network-demo) covers Windows startup, scenarios, clock controls and Playwright.
 - `--state-file path` isolates saves; an existing save takes precedence over the fixture.
   `--reset` replaces that save with the supplied/default fixture. The default save file is separate per variant.
 - `--port 0` selects a free port, printed on startup; the default is 8766.
@@ -174,10 +174,9 @@ The demo reuses widget templates and synthetic states from the Gallery and docum
 page arrangement and extra bindings for Inspector testing. Documentation captures are generated separately;
 existing local saves retain their edits until an explicit `--reset`.
 
-The API serves local fixtures and accepts local layout/UI-setting saves only. Device commands, firmware uploads,
-network setup and HA service calls are unavailable. Brightness tests are explicitly labelled as local simulations; their transient state is not saved. There is no device proxy; external connections are blocked by
-CSP. Its validation checks page/widget/JSON limits, not the firmware's complete contract. Geometry/text metadata
-follow current firmware profiles; the browser preview still approximates LVGL and does not establish hardware behavior.
+The API saves layouts and confirmed settings locally. Network trials and brightness tests are simulated. Device commands,
+firmware uploads and HA service calls are unavailable. There is no device proxy. CSP limits requests to the local origin.
+Validation covers the demo inputs. The browser preview approximates LVGL and does not establish hardware behavior.
 
 ## Parallel development
 

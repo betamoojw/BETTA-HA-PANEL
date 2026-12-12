@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 KNX_MAX_OBJECTS = 512
 KNX_MAX_CONFIG_BYTES = 262144
 
+from editor_local_network import NetworkDemo, NetworkError, SCENARIOS, seed_network
 from generate_docs_examples import DemoHTTPServer, WWW, demo_api, fixtures
 from generate_timezones import DB, load_date_patterns
 from generate_simulator_gallery import DATA, FIXED_NOW, GEOMETRY, build_simulator, demo_page, prepare_fixture
@@ -94,7 +95,9 @@ def demo_fixture(variant):
     return fixture, templates
 
 
-def demo_responses(variant, fixture_path=None, all_widgets=False):
+def demo_responses(variant, fixture_path=None, all_widgets=False, panel10_ethernet=False, scenario='dhcp'):
+    if panel10_ethernet and variant != 'panel10':
+        raise ValueError('--panel10-ethernet is only available for panel10')
     geometry_variant = 'panel4' if variant in PANEL86_PROFILES else variant
     fixture, templates = demo_fixture(geometry_variant)
     templates['empty_tile'] = {'type': 'empty_tile', 'entity_id': '', 'rect': {'x': 0, 'y': 0, 'w': 200, 'h': 120}}
@@ -114,7 +117,7 @@ def demo_responses(variant, fixture_path=None, all_widgets=False):
     for state in fixture['states']:
         # Synthetic picture URLs are unnecessary here; no external resource is fetched.
         if 'entity_picture' in state.get('attributes', {}): state['attributes']['entity_picture'] = ''
-    responses = demo_api(fixture, variant)
+    responses = demo_api(fixture, variant, panel10_ethernet)
     # What the LVGL preview adds around the edited layout: the demo's states and its other simulator inputs.
     responses['__simulator__'] = {key: copy.deepcopy(value) for key, value in fixture.items() if key not in ('pages', 'alerts')}
     # Explicit synthetic integration metadata also makes unbound quote samples searchable.
@@ -152,6 +155,7 @@ def demo_responses(variant, fixture_path=None, all_widgets=False):
                              'transport_mode': 'routing', 'interface_identifier': 'Local simulation', 'nat': False},
         'comObjects': []}
     features = version['capabilities']['features']
+    seed_network(responses['/api/settings'], features['ethernet_ipv4'], scenario)
     # The local server has no display transport. Preserve the distinction from compiled support.
     version['remote_display_supported'] = False
     if features['local_relay'] or features['rs485']:
@@ -201,10 +205,11 @@ def built_in_camera_ids(layout):
 
 
 class Store:
-    def __init__(self, responses, path, reset=False):
+    def __init__(self, responses, path, reset=False, scenario='dhcp', manual=False, language=None):
         self.responses, self.seed = responses, copy.deepcopy(responses)
         self.path, self.lock = Path(path), threading.RLock()
         self.knx_generation = 1
+        self.network = NetworkDemo(scenario, manual)
         self.display_test = {"kind": "active", "percent": 0, "until": 0.0}
         if self.path.exists() and not reset:
             saved = json.loads(self.path.read_text(encoding='utf-8'))
@@ -214,6 +219,16 @@ class Store:
                 responses['/api/settings'].setdefault('hardware', {})[key] = self.seed['/api/settings']['hardware'][key]
             for key in ('supported', 'motion_supported', 'defaults'):
                 responses['/api/camera/config'][key] = self.seed['/api/camera/config'][key]
+            # Migrate pre-trial fixtures. A state file cannot enable an uncompiled interface.
+            settings, seed = responses['/api/settings'], self.seed['/api/settings']
+            if 'ipv4' not in settings.get('wifi', {}):
+                settings['wifi'] = copy.deepcopy(seed['wifi'])
+            if 'ethernet' in seed:
+                settings.setdefault('ethernet', copy.deepcopy(seed['ethernet']))
+            else:
+                settings.pop('ethernet', None)
+        if language:
+            responses['/api/settings']['ui']['language'] = self.seed['/api/settings']['ui']['language'] = language
         self.knx_instance = secrets.randbits(32)
         self.knx_session = int(responses['/api/knx']['enabled'])
         if reset: self.persist()
@@ -235,12 +250,17 @@ class Store:
         return {'active': remaining > 0, 'remaining_s': remaining, 'kind': self.display_test['kind'],
                 'brightness_percent': self.display_test['percent'], 'local_only': True}
 
-    def persist(self):
+    def persist(self, settings=None):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         saved = {key: self.responses[key] for key in ('/api/layout', '/api/settings', '/api/knx', '/api/knx/config', '/api/camera/config')}
+        if settings is not None:
+            saved['/api/settings'] = settings
         temporary = self.path.with_suffix('.tmp')
         temporary.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding='utf-8')
         temporary.replace(self.path)
+        if settings is not None:
+            self.responses['/api/settings'].clear()
+            self.responses['/api/settings'].update(settings)
 
 
 SIMULATOR_SOURCE_DIRS = ('main', 'components', 'tests/simulator')
@@ -296,11 +316,21 @@ def render_lvgl(variant, layout, base, page_id, style, text_step, language, time
 
 
 def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=None, spike_dir=None,
-                 default_ui='classic', reset=False, all_widgets=False):
-    responses, templates = demo_responses(variant, fixture_path, all_widgets)
+                 default_ui='classic', reset=False, all_widgets=False, network_scenario=None,
+                 panel10_ethernet=False, manual_clock=False, language=None):
+    scenario = network_scenario or 'dhcp'
+    responses, templates = demo_responses(variant, fixture_path, all_widgets, panel10_ethernet, scenario)
+    if network_scenario:
+        responses['/api/settings']['device']['room'] = 'Studio'
+        responses['/api/settings']['ui']['language'] = 'en'
     geometry_variant = 'panel4' if variant in PANEL86_PROFILES else variant
     suffix = 'all-widgets-state' if all_widgets else 'state'
-    store = Store(responses, state_path or ROOT / '.local/editor-local' / f'{variant}-{suffix}.json', reset)
+    if panel10_ethernet: suffix += '-eth'
+    if network_scenario: suffix += '-network-' + scenario
+    store = Store(responses, state_path or ROOT / '.local/editor-local' / f'{variant}-{suffix}.json', reset,
+                  scenario, manual_clock, language)
+    network = store.network
+    wired = responses['/api/version']['capabilities']['features']['ethernet_ipv4']
     extra = Path(spike_dir).resolve() if spike_dir else None
     extra_files = ('spike.css', 'widget-icons.js', 'spike.js')
     if extra and any(not (extra / name).is_file() for name in extra_files):
@@ -337,7 +367,9 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
             if ui not in ('classic', 'spike') or (ui == 'spike' and extra is None):
                 return self.reply({'error': 'Requested editor view is unavailable'}, 404)
             text = (WWW / 'index.html').read_text(encoding='utf-8')
-            text = text.replace('<body>', f'<body data-local-ui="{ui}">')
+            clock_mode = 'manual' if manual_clock else 'real'
+            text = text.replace('<body>', f'<body data-local-ui="{ui}" data-local-language="{language or ""}" '
+                                f'data-local-clock="{clock_mode}">')
             css = '<link rel="stylesheet" href="/__local__/local-editor.css">'
             scripts = ''
             if ui == 'spike':
@@ -347,7 +379,8 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     scripts += '\n<script src="/__local__/entity-fields.js"></script>'
                 scripts += '\n<script src="/__local__/spike.js"></script>'
             main = '<script src="/js/main.js"></script>'
-            text = text.replace(main, '<script src="/__local__/local-editor.js"></script>\n' + main)
+            text = text.replace(main, '<script src="/__local__/local-network.js"></script>\n'
+                                '<script src="/__local__/local-editor.js"></script>\n' + main)
             text = text.replace('</head>', css + '\n</head>').replace('</body>', scripts + '\n</body>')
             self.send(text.encode(), 'text/html; charset=utf-8')
 
@@ -361,13 +394,14 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
             if url.path.startswith('/__local__/') and url.path not in (
                     '/__local__/config.json', '/__local__/templates.json'):
                 name = url.path[len('/__local__/'):]
-                allowed = {'local-editor.js': SUPPORT / 'local-editor.js', 'local-editor.css': SUPPORT / 'local-editor.css'}
+                allowed = {key: SUPPORT / key for key in ('local-editor.js', 'local-editor.css', 'local-network.js')}
                 if extra: allowed.update({name: extra / name for name in extra_files})
                 if name not in allowed: return self.reply({'error': 'Unknown local asset'}, 404)
                 return self.send(allowed[name].read_bytes(), 'text/css' if name.endswith('.css') else 'text/javascript')
             if url.path in ('/spike-templates.json', '/__local__/templates.json'): return self.reply(templates)
             if url.path == '/__local__/config.json':
                 return self.reply({'spike': bool(extra), 'ui': default_ui, 'variant': variant, 'lvgl_preview': True,
+                                   'network_scenario': network_scenario,
                                    'canvas_w': GEOMETRY[geometry_variant][0], 'canvas_h': GEOMETRY[geometry_variant][2]})
             if not url.path.startswith('/api/'): return super().do_GET()
             if url.path == '/api/board/io' and url.path not in responses:
@@ -375,6 +409,11 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
             if url.path in ('/api/camera/snapshot', '/api/camera/stream'):
                 return self.reply({'error': 'Local simulation has no camera image'}, 503)
             with store.lock:
+                if url.path == '/api/local/network':
+                    return self.reply(network.controls(wired))
+                if url.path == '/api/wifi/scan':
+                    try: return self.reply(network.scan(responses['/api/settings']))
+                    except NetworkError as error: return self.reply(error.data, error.status)
                 status = store.ha_status()
                 if not status['ha_enabled']:
                     if url.path == '/api/state':
@@ -400,9 +439,13 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     return self.reply({'items': items, 'status': 'ready', 'pending': False,
                                        'total': len(items), 'loaded': len(items)})
                 if url.path == '/api/settings':
-                    value = copy.deepcopy(responses[url.path])
-                    clock = local_clock_status(value.get('time', {}).get('timezone', ''))
+                    if query.get('network_only') == ['1']:
+                        current = network.status(responses[url.path])
+                        if network.offline: return self.reply({'error': 'Simulated connection interrupted'}, 503)
+                        return self.reply(dict(ok=True, network=current))
+                    clock = local_clock_status(responses[url.path].get('time', {}).get('timezone', ''))
                     if query.get('time_only') == ['1']: return self.reply(dict(clock, **status))
+                    value = network.full_settings(responses[url.path])
                     value.setdefault('ha', {}).update(enabled=status['ha_enabled'], epoch=status['ha_epoch'],
                                                       connected=status['ha_connected'])
                     value.setdefault('time', {}).update(clock)
@@ -457,6 +500,9 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     return self.reply({'error': 'The simulator could not render the page: ' + str(error)[:300]}, 500)
                 return self.send(image, 'image/bmp')
             with store.lock:
+                if path == '/api/local/network' and self.command == 'POST':
+                    try: return self.reply(network.control(body, responses['/api/settings']))
+                    except NetworkError as error: return self.reply(error.data, error.status)
                 if path == '/api/camera/config' and self.command == 'PUT':
                     value = responses[path]
                     if (not body or not set(body) <= {'sources', 'local'} or
@@ -544,13 +590,21 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     choice = body.get('ha', {})
                     if not isinstance(choice, dict) or ('enabled' in choice and type(choice['enabled']) is not bool):
                         return self.reply({'error': 'Expected boolean ha.enabled'}, 400)
+                    candidate = copy.deepcopy(responses[path])
                     if 'enabled' in choice:
                         previous = store.ha_status()
                         epoch = previous['ha_epoch'] + int(previous['ha_enabled'] != choice['enabled'])
-                        responses[path].setdefault('ha', {}).update(enabled=choice['enabled'], epoch=epoch, setup_complete=True)
+                        candidate.setdefault('ha', {}).update(enabled=choice['enabled'], epoch=epoch, setup_complete=True)
                     for group in ('ui', 'hardware', 'topbar', 'time'):
-                        if isinstance(body.get(group), dict): responses[path].setdefault(group, {}).update(body[group])
-                    store.persist()
+                        if isinstance(body.get(group), dict): candidate.setdefault(group, {}).update(body[group])
+                    try:
+                        trial = network.write(responses[path], body, candidate, store.persist)
+                    except NetworkError as error:
+                        return self.reply(error.data, error.status)
+                    except OSError:
+                        return self.reply({'error': 'Could not save local settings'}, 500)
+                    if trial:
+                        return self.reply(dict(ok=True, rebooting=False, local_only=True, network_apply=trial))
                     if isinstance(body.get('time'), dict) and 'timezone' in body['time'] and not body.get('reboot'):
                         return self.reply(dict(ok=True, local_only=True, **local_clock_status(body['time']['timezone'])))
                     return self.reply(dict(ok=True, rebooting=False, local_only=True, **store.ha_status()))
@@ -560,6 +614,7 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     store.knx_generation += 1
                     responses.clear()
                     responses.update(copy.deepcopy(store.seed))
+                    network.reset()
                     store.persist()
                     return self.reply({'ok': True})
                 if path == '/api/ha/light_entities' and self.command == 'DELETE': return self.reply({'ok': True})
@@ -591,6 +646,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8766, help='localhost port (default 8766; 0 chooses a free port)')
     parser.add_argument('--variant', choices=sorted((*GEOMETRY, *PANEL86_PROFILES)), default='paneljc')
+    parser.add_argument('--network-scenario', choices=SCENARIOS, help='open Network or first setup with a synthetic profile')
+    parser.add_argument('--panel10-ethernet', action='store_true', help='simulate the optional Panel10 Ethernet build')
+    parser.add_argument('--manual-clock', action='store_true', help='advance network trials only with local time controls')
+    parser.add_argument('--language', choices=('en', 'zh-cn', 'de'), help='initial local editor language')
     parser.add_argument('--fixture', type=Path, help='layout JSON; optional synthetic states array')
     parser.add_argument('--demo', choices=('all', 'compact'),
                         help='demo layout (default: all widgets on wide boards, compact on panel4); all requires a wide board')
@@ -600,10 +659,12 @@ def main():
                         help='initial view; spike loads the bundled local prototype unless --spike overrides it')
     parser.add_argument('--reset', action='store_true', help='replace local saved state with the supplied/default fixture')
     args = parser.parse_args()
-    all_widgets = args.demo == 'all' or (args.demo is None and args.fixture is None and args.variant != 'panel4')
+    wide = args.variant not in (*PANEL86_PROFILES, 'panel4', 'panels3')
+    all_widgets = args.demo == 'all' or (args.demo is None and args.fixture is None and wide)
     try:
         server = build_server(args.port, args.variant, args.fixture, args.state_file, args.spike, args.ui, args.reset,
-                              all_widgets=all_widgets)
+                              all_widgets=all_widgets, network_scenario=args.network_scenario, panel10_ethernet=args.panel10_ethernet,
+                              manual_clock=args.manual_clock, language=args.language)
     except (OSError, ValueError) as error:
         parser.exit(2, f'Cannot start local editor: {error}\n')
     url = f'http://127.0.0.1:{server.server_port}/'

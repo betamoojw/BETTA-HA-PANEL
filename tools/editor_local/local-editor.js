@@ -14,6 +14,7 @@ const localEditorOriginalStart = startEditor;
 startEditor = async function (...args) {
   try {
     const value = await localEditorOriginalStart(...args);
+    if (window.localNetworkStart) window.localNetworkStart();
     window.localEditorStartupComplete = true;
     return value;
   } catch (error) {
@@ -33,6 +34,7 @@ startEditor = async function (...args) {
   if (config.spike) select.add(new Option('Spike', 'spike'));
   select.value = active;
   select.disabled = !config.spike;
+  await localNetworkToolbar(config, toolbar);
   const key = 'betta-local-editor-view-transfer';
   while (!window.localEditorStartupComplete || !editor.layout) {
     if (window.localEditorStartupError) {

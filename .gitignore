@@ -33,6 +33,7 @@ tools/*
 !tools/check_web.py
 !tools/check_camera_editor.py
 !tools/check_clock_editor.py
+!tools/check_network_editor.cjs
 !tools/check_page_animation_editor.py
 !tools/editor_local.py
 !tools/test_host.sh
@@ -40,6 +41,7 @@ tools/*
 !tools/license_issuer.py
 !tools/generate_license_agreement.py
 !tools/editor_local_demo.py
+!tools/editor_local_network.py
 !tools/editor_local/
 !tools/editor_local/**
 !tools/check_source_sizes.py

@@ -20,6 +20,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from editor_local_network import NetworkDemo, seed_network
 from generate_simulator_gallery import (DATA, FIXED_NOW, REPO, TOP_BAR_H, build_simulator, check_run, demo_page, prepare_fixture,
                                         use_fixed_clock)
 
@@ -37,7 +38,7 @@ class DemoHTTPServer(ThreadingHTTPServer):
 
 
 def fixtures():
-    data = json.loads(DATA.read_text())
+    data = json.loads(DATA.read_text(encoding="utf-8"))
     _, gallery = prepare_fixture(data)
     templates = {p["title"]: p["widgets"][0] for p in gallery["pages"] if p["widgets"]}
 
@@ -229,13 +230,15 @@ def render_panels(wide, compact, devices, output, appearance_only=False, setup_o
             print(f"Rendered {name} ({variant}, {style})")
 
 
-def demo_capabilities(variant):
+def demo_capabilities(variant, panel10_ethernet=False):
     """Synthetic default-build responses for editor exercises; never used by firmware or the web bundle."""
     panel86 = variant in ("panel86-v1", "panel86-v3")
     jc = variant in ("paneljc", "paneljc-v2")
     voice = panel86 or variant == "panel10"
     ambient = jc or variant in ("panel10", "tab5")
-    features = dict(wifi=True, ethernet=panel86, sound=panel86 or variant in ("tab5", "panel4"),
+    wired = panel86 or (variant == "panel10" and panel10_ethernet)
+    features = dict(wifi=True, ethernet=wired, wifi_ipv4=True, ethernet_ipv4=wired, wifi_ap=True,
+                    sound=panel86 or variant in ("tab5", "panel4"),
                     local_camera=variant == "panel10", ambient_camera=ambient, auto_brightness=ambient,
                     presence_detection=ambient, rotation=True, auto_rotation=variant == "tab5",
                     voice_assistant=voice, wake_word=voice, microphone=voice,
@@ -246,7 +249,7 @@ def demo_capabilities(variant):
                 defaults=dict(auto_brightness=jc, presence_wake=jc, auto_rotation=variant == "tab5"))
 
 
-def demo_api(fixture, variant="panel4"):
+def demo_api(fixture, variant="panel4", panel10_ethernet=False):
     """Only public synthetic responses; no credentials, proxy or external calls."""
     layout = {k: v for k, v in fixture.items() if k in ("version", "alerts", "pages")}
     states = []
@@ -299,13 +302,13 @@ def demo_api(fixture, variant="panel4"):
                  "has_solar_forecast": isinstance(s["attributes"].get("detailedForecast", s["attributes"].get("fc_kw")), list), "area_id": "living_room",
                  "area_name": "Living room"} for s in states]
     # Read the firmware's Dark palette, so the editor preview and LVGL use the same colors.
-    source = (REPO / "main/ui/theme/theme_palette.c").read_text().split("k_preset_classic_v1")[0]
+    source = (REPO / "main/ui/theme/theme_palette.c").read_text(encoding="utf-8").split("k_preset_classic_v1")[0]
     palette = {key: "#" + value for key, value in re.findall(r"\.(\w+)\s*=\s*0x([0-9A-Fa-f]{6})", source)}
     theme = {"id": "dark_v2", "name": "Dark", "builtin": True, "colors": palette}
     return {
         "/api/display/test": {"active": False},
         "/api/version": {"version": "0.9.0", "project": "BETTA HA Panel", "board": variant,
-                         "capabilities": demo_capabilities(variant),
+                         "capabilities": demo_capabilities(variant, panel10_ethernet),
                          "screen_w": 720, "screen_h": 720, "canvas_w": 720, "canvas_h": 600,
                          "max_pages": 8, "full_nav_pages": 5, "layout_max_bytes": 32768,
                          "text": {"board": "panel4", "floor": 20,
@@ -436,13 +439,16 @@ def capture_editor(fixture, output, executable, setup_only=False, hero=False, fi
                 page.evaluate("setActiveSettingsSection('settingsHardwareSection')")
                 page.locator("#settingsHardwareSection").screenshot(path=str(output / "editor-display.png"))
             page.set_viewport_size({"width": 800, "height": 720})
-            responses["/api/settings"]["wifi"] = {"configured": False, "setup_ap_active": True,
-                                                   "setup_ap_ssid": "BETTA-Setup-1A2B", "country_code": "DE"}
-            responses["/api/settings"]["ha"] = {"configured": False}
+            # Keep the read-only guide captures on the same profiles as the interactive local editor.
+            # tools/check_network_editor.cjs drives the live scan, apply, confirm and rollback sequence.
+            settings = responses["/api/settings"]
+            seed_network(settings, False, "setup")
+            responses["/api/settings"] = NetworkDemo("setup").full_settings(settings)
             page.goto(url, wait_until="networkidle")
             page.locator("#provisioningWifiPage:not(.hidden)").wait_for()
             page.screenshot(path=str(output / "setup-webui-wifi.png"))
-            responses["/api/settings"]["wifi"] = {"configured": True, "ssid": "Demo home", "country_code": "DE"}
+            seed_network(settings, False, "dhcp")
+            responses["/api/settings"] = NetworkDemo("dhcp").full_settings(settings)
             page.goto(url, wait_until="networkidle")
             page.locator("#provisioningHaPage:not(.hidden)").wait_for()
             page.screenshot(path=str(output / "setup-webui-ha.png"))

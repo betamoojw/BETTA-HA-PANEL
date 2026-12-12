@@ -39,6 +39,49 @@ Each run gets a log directory under `${TMPDIR:-/tmp}/betta-check.*`; `BETTA_CHEC
 retain stamps in `build/check-stamps/`. Commands, input contents, locked metadata and tool versions decide reuse;
 `tool-versions.log` records tool versions and the effective shared simulator clock. `--force` reruns everything. CI never reuses local stamps.
 
+## Offline network demo
+
+From the repository root on Windows, run one command in PowerShell with Python 3.11 or newer.
+Open the printed loopback URL. Stop the server with Ctrl+C before reusing its port.
+
+```powershell
+python -X utf8 tools/editor_local.py --variant panels3 --network-scenario setup --language zh-cn
+python -X utf8 tools/editor_local.py --variant panel86-v1 --network-scenario dhcp --language en
+python -X utf8 tools/editor_local.py --variant panel10 --network-scenario dhcp
+python -X utf8 tools/editor_local.py --variant panel10 --panel10-ethernet --network-scenario static
+```
+
+- **First setup** — Scan, choose BETTA Studio, use a sample password such as `DemoOnly123`, then apply and confirm.
+  Skip Home Assistant. The editor opens **Settings → Network**. Use sample data only. Passwords become presence flags.
+- **Network profiles** — `dhcp` and `static` configure each supported uplink. ETH-2RO v1 and v3 have Ethernet.
+  Panel10 needs `--panel10-ethernet`. `fallback` starts with a disconnected cable and `no-lease` with no wired DHCP lease.
+  The toolbar changes link availability. Ethernet takes priority once it has an address.
+- **Access point** — `ap-only` disables both uplinks. `ap-sta` keeps the management AP active alongside Wi-Fi.
+  The simulator switches recovery AP availability immediately. It never changes host adapters or routes.
+- **Trials** — Save a change, then keep it or roll back. Select **Interrupt browser** to simulate a lost status poll.
+  Reconnect links select a simulated destination on loopback. Each changed, enabled path must be ready.
+  Unconfirmed changes expire after 180 seconds even with the browser closed. Use **+180 s** to jump to expiry.
+  With `--manual-clock`, time advances only by button or API. Press **+1 s** after Save to reach confirmation.
+- **Replay** — The scenario JSON is in `tools/editor_local/network-scenarios.json`. Each board, Ethernet option,
+  scenario and layout demo has a separate save. `--reset` replaces the selected save. Use `--state-file` to isolate it.
+  A restart drops an unconfirmed trial. After rollback the browser retains the draft. Reload settings to discard it.
+
+The [local editor](../editor-source.md#local-test-server) serves the real WebUI. Only its adapter supplies simulation controls.
+`POST /api/local/network` accepts one control per call, for example `{"advance":180}`, `{"ethernet":"down"}`,
+`{"wifi":"no_lease"}`, `{"offline":true}` or `{"destination":"198.51.100.18"}`. Use `"up"` to restore a link.
+
+Run the HTTP tests with Python alone. The optional browser check needs Node.js 22+ and Playwright.
+Install them before working offline. Use `--browser` with an installed Chromium executable or install Playwright Chromium.
+Add `--video` to record desktop WebM walkthroughs with Playwright's FFmpeg. Output defaults to `.local/network-demo/`.
+
+```powershell
+python -X utf8 -m unittest discover -s tests/tools -p "test_editor_local*.py"
+npm install --prefix .local/network-tools --no-save playwright
+$env:NODE_PATH = (Resolve-Path .local/network-tools/node_modules).Path
+& .local/network-tools/node_modules/.bin/playwright.cmd install chromium
+node tools/check_network_editor.cjs --video
+```
+
 ## Home Assistant Template export
 
 If HA works in the browser but an API client or connector cannot reach it, the owner

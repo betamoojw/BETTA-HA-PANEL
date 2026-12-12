@@ -6,3 +6,27 @@
 .local-editor-bar + .shell { min-height:calc(100vh - 32px); }
 @media(min-width:1101px) { .compact-inspector .local-editor-bar + .shell .sidebar { height:calc(100dvh - 32px); } }
 @media(max-width:650px) { .local-editor-bar { padding:0 10px; gap:8px; } .local-editor-bar > span { display:none; } }
+
+.local-editor-bar.network-demo:not(:has(#localEditorError)):has(select:disabled) { display:none; }
+.local-network-bar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; padding:8px 18px;
+  color:#d2e4f5; background:#142538; border-bottom:1px solid #345068;
+  font:13px/1.3 "Segoe UI",sans-serif;
+}
+body:not(:has(.network-demo, #provisioningRoot:not(.hidden), #settingsContentPane:not(.hidden) #settingsWifiSection:not(.hidden))) .local-network-bar { display:none; }
+.local-network-bar strong { margin-right:auto; color:#87e7cc; white-space:nowrap; }
+.local-network-bar :is(label,div) { display:flex; align-items:center; gap:6px; font:inherit; color:inherit; }
+.local-network-bar :is(select,button) {
+  width:auto; padding:5px 8px; min-height:32px; border:1px solid #52697e; border-radius:6px;
+  background:#203950; color:#f0f8ff; font:inherit; cursor:pointer;
+}
+.local-network-bar button:hover { background:#345a79; }
+.local-network-bar input { width:16px; height:16px; accent-color:#6bdac0; }
+.local-network-bar ~ .provisioning-shell { min-height:calc(100dvh - 49px); }
+@media(max-width:700px) {
+  .local-network-bar { padding:9px 12px; gap:7px 10px; justify-content:space-between; font-size:12px; }
+  .local-network-bar strong { flex-basis:100%; }
+  .local-network-bar :is(select,button) { min-height:36px; padding:4px 6px; }
+  .local-network-bar div { width:100%; justify-content:space-between; }
+  .local-network-bar button { flex:1; }
+}

@@ -66,7 +66,9 @@ static esp_err_t send_json(httpd_req_t *req, cJSON *root)
     cJSON_Delete(root);
     if (!payload)
     {
-        return httpd_resp_send_500(req);
+        /* Delivering an HTTP 500 does not mean the requested JSON was sent. */
+        (void) httpd_resp_send_500(req);
+        return ESP_ERR_NO_MEM;
     }
     set_json_headers(req);
     esp_err_t err = httpd_resp_sendstr(req, payload);
@@ -815,6 +817,20 @@ static esp_err_t send_commit_result(httpd_req_t *req, esp_err_t err, bool reboot
     return sent;
 }
 
+static esp_err_t send_network_trial_reply(httpd_req_t *req, uint32_t response_id)
+{
+    cJSON *resp = cJSON_CreateObject();
+    if (!resp || !cJSON_AddBoolToObject(resp, "ok", true) || !cJSON_AddBoolToObject(resp, "rebooting", false) ||
+        !network_service_add_trial(resp, "network_apply", 0))
+    {
+        cJSON_Delete(resp);
+        resp = NULL;
+    }
+    esp_err_t sent = send_json(req, resp);
+    network_service_release(response_id, sent == ESP_OK);
+    return sent;
+}
+
 static esp_err_t handle_network_control(httpd_req_t *req, cJSON *root, const cJSON *confirm, const cJSON *cancel)
 {
     const bool valid = cJSON_GetArraySize(root) == 1 && cJSON_IsTrue(confirm ? confirm : cancel);
@@ -826,18 +842,12 @@ static esp_err_t handle_network_control(httpd_req_t *req, cJSON *root, const cJS
     }
     if (!commit)
     {
-        if (!network_service_cancel())
+        uint32_t response_id;
+        if (!network_service_cancel(&response_id))
         {
             return send_json_error(req, "409 Conflict", "No network settings trial is active");
         }
-        cJSON *resp = cJSON_CreateObject();
-        if (!resp || !cJSON_AddBoolToObject(resp, "ok", true) || !cJSON_AddBoolToObject(resp, "rebooting", false) ||
-            !network_service_add_trial(resp, "network_apply", 0))
-        {
-            cJSON_Delete(resp);
-            return httpd_resp_send_500(req);
-        }
-        return send_json(req, resp);
+        return send_network_trial_reply(req, response_id);
     }
     network_trial_t trial;
     if (!network_service_confirm(management_destination(req), &trial))
@@ -1482,22 +1492,13 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
                                        .changes = network_changes,
                                        .reboot = reboot,
                                        .timezone_requested = timezone_requested};
-        if (network_service_prepare(trial) != ESP_OK)
+        uint32_t response_id;
+        if (network_service_prepare(trial, &response_id) != ESP_OK)
         {
             free(settings);
             return send_json_error(req, "503 Service Unavailable", "Network configuration service is not available");
         }
-        cJSON *resp = cJSON_CreateObject();
-        if (!resp || !cJSON_AddBoolToObject(resp, "ok", true) || !cJSON_AddBoolToObject(resp, "rebooting", false) ||
-            !network_service_add_trial(resp, "network_apply", 0))
-        {
-            cJSON_Delete(resp);
-            network_service_release(false);
-            return httpd_resp_send_500(req);
-        }
-        esp_err_t sent = send_json(req, resp);
-        network_service_release(sent == ESP_OK);
-        return sent;
+        return send_network_trial_reply(req, response_id);
     }
     esp_err_t err = commit_settings(settings, revision, reboot, toggle_only, change_admin_password ? admin_password : NULL);
     free(settings);

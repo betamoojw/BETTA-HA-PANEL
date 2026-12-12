@@ -2270,6 +2270,7 @@ WEB_I18N_BUILTIN["zh-cn"] = {
   "network.no_management_path": "请至少保留一个可用于管理面板的网络接口。",
   "network.invalid_field": "此值无效。",
   "network.apply_pending": "网络更改等待应用。",
+  "network.cancel_checking": "正在检查面板是否已恢复原来的网络设置…",
   "network.apply_applying": "面板正在应用网络更改。",
   "network.apply_awaiting_confirmation": "请通过可访问的地址确认网络更改。",
   "network.apply_confirmed": "面板已保留网络更改。",

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 typedef struct cJSON cJSON;
 #include "net/network_service.h"
 
@@ -13,12 +15,15 @@ static const int64_t APPLY_DELAY_US = 400000;
 static trial_state_t s_state;
 static network_trial_t s_trial;
 static esp_err_t s_trial_error, fail_apply;
-static int64_t s_start_at, s_deadline, clock_us;
+static int64_t s_start_at, s_rollback_at, s_deadline, clock_us;
+static uint32_t s_response_id, start_reply, cancel_reply;
 static bool s_sta_expected, s_eth_enabled, s_ap_always, locked;
+static bool cancel_during_apply;
+static int64_t apply_time;
 static const int s_lock = 1, s_worker = 1;
 static uint32_t addresses[3];
 static unsigned applied;
-static uint32_t live_address;
+static uint32_t live_address, wired_address;
 
 #define portMAX_DELAY 0
 #define ESP_LOGE(...) ((void) 0)
@@ -30,11 +35,88 @@ static int64_t esp_timer_get_time(void) { return clock_us; }
 static uint32_t interface_address(unsigned mask) { return addresses[mask == NETWORK_CHANGE_STA ? 0 : mask == NETWORK_CHANGE_ETH ? 1 : 2]; }
 static esp_err_t apply_profiles(const runtime_settings_t *settings, unsigned changes, bool boot)
 {
-    assert(!boot && !locked && (changes & NETWORK_CHANGE_STA));
+    assert(!boot && !locked);
     ++applied;
+    clock_us += apply_time;
+    if (changes & NETWORK_CHANGE_ETH)
+    {
+        s_eth_enabled = settings->ethernet_ipv4.enabled;
+        wired_address = settings->ethernet_ipv4.address;
+    }
+    if (!(changes & NETWORK_CHANGE_STA)) return ESP_OK;
     live_address = settings->wifi_ipv4.address;
     s_sta_expected = settings->wifi_ipv4.enabled;
+    if (cancel_during_apply)
+    {
+        cancel_during_apply = false;
+        assert(network_service_cancel(&cancel_reply));
+    }
     if (fail_apply && live_address == 2) return fail_apply;
+    return ESP_OK;
+}
+
+/* Run the real settings control handler with a deterministic task switch
+ * while it builds the reply. Losing the changed route breaks this socket. */
+struct cJSON { bool yes; };
+typedef struct { uint32_t destination; int status; } httpd_req_t;
+static cJSON json = {true};
+static enum { SEND_OK, DISCONNECT, NO_OBJECT, NO_PAYLOAD } fault;
+static trial_state_t reply_state;
+static int64_t send_time;
+static unsigned commits;
+static void network_trial_step(int64_t now);
+static int cJSON_GetArraySize(const cJSON *j) { assert(j); return 1; }
+static bool cJSON_IsTrue(const cJSON *j) { return j && j->yes; }
+static void cJSON_Delete(cJSON *j) { (void)j; }
+static cJSON *cJSON_CreateObject(void) { return fault == NO_OBJECT ? NULL : &json; }
+static char *cJSON_PrintUnformatted(cJSON *j) { assert(j); return fault == NO_PAYLOAD ? NULL : "reply"; }
+static void cJSON_free(char *payload) { assert(payload); }
+static void set_json_headers(httpd_req_t *req) { assert(req); }
+static cJSON *cJSON_AddBoolToObject(cJSON *j, const char *key, bool value)
+{
+    assert((!strcmp(key, "ok") && value) || (!strcmp(key, "rebooting") && !value));
+    return j;
+}
+bool network_service_add_trial(cJSON *obj, const char *key, uint32_t destination)
+{
+    assert(obj && !strcmp(key, "network_apply") && !destination && !locked);
+    network_trial_step(clock_us);
+    reply_state = s_state;
+    return true;
+}
+static esp_err_t httpd_resp_sendstr(httpd_req_t *req, const char *response)
+{
+    assert(response && !locked);
+    clock_us += send_time;
+    network_trial_step(clock_us);
+    if (req->destination == 42 && wired_address != 42)
+    {
+        fprintf(stderr, "Simulated send error 113: changed Ethernet route lost before cancel response\n");
+        req->status = -113;
+        return ESP_FAIL;
+    }
+    if (fault == DISCONNECT) return ESP_FAIL;
+    req->status = 200;
+    return ESP_OK;
+}
+static esp_err_t send_json_error(httpd_req_t *req, const char *status, const char *message)
+{
+    assert(message && !locked);
+    req->status = atoi(status);
+    return ESP_OK;
+}
+static esp_err_t httpd_resp_send_500(httpd_req_t *req) { req->status = 500; return ESP_OK; }
+static uint32_t management_destination(httpd_req_t *req) { return req->destination; }
+static esp_err_t commit_settings(const runtime_settings_t *settings, uint32_t revision, bool reboot, bool toggle, const char *password)
+{
+    assert(settings && revision == 7 && !reboot && !toggle && !password && !locked);
+    ++commits;
+    return ESP_OK;
+}
+static esp_err_t send_commit_result(httpd_req_t *req, esp_err_t err, bool reboot, bool timezone, bool confirmed)
+{
+    assert(err == ESP_OK && !reboot && !timezone && confirmed);
+    req->status = 200;
     return ESP_OK;
 }
 #include "firmware.inc"
@@ -45,24 +127,25 @@ static void prepare(void)
     assert(settings);
     settings[0].wifi_ipv4 = (ipv4_profile_t){.enabled = true, .static_ip = true, .address = 2};
     settings[1].wifi_ipv4 = (ipv4_profile_t){.enabled = true, .address = 1};
-    assert(network_service_prepare((network_trial_t){.settings = settings, .changes = NETWORK_CHANGE_STA, .revision = 7}) == ESP_OK);
+    assert(network_service_prepare((network_trial_t){.settings = settings, .changes = NETWORK_CHANGE_STA, .revision = 7},
+                                   &start_reply) == ESP_OK);
 }
 
 static void start_candidate(void)
 {
-    network_service_release(true);
+    network_service_release(start_reply, true);
     clock_us += APPLY_DELAY_US;
     network_trial_step(clock_us);
 }
 
-int main(void)
+static void test_trial_and_confirmation(void)
 {
     network_trial_t confirmation;
     prepare();
     clock_us = 500000;
     network_trial_step(clock_us); /* HTTP has not finished; live state unchanged. */
     assert(!applied && !network_service_confirm(2, &confirmation));
-    network_service_release(false);
+    network_service_release(start_reply, false);
     assert(!network_service_busy() && !applied);
 
     prepare();
@@ -79,8 +162,9 @@ int main(void)
     addresses[1] = 42;
     clock_us = s_deadline;
     assert(!network_service_confirm(2, &confirmation));
+    assert(!network_service_cancel(&cancel_reply));
     network_trial_step(clock_us);
-    assert(live_address == 1 && s_state == TRIAL_ROLLED_BACK);
+    assert(live_address == 1 && s_state == TRIAL_ROLLED_BACK && s_trial_error == ESP_ERR_TIMEOUT);
 
     prepare();
     start_candidate();
@@ -98,12 +182,126 @@ int main(void)
     prepare();
     start_candidate();
     assert(network_service_confirm(2, &confirmation));
+    assert(!network_service_cancel(&cancel_reply));
     network_service_finish(ESP_OK);
     network_trial_step(s_deadline + 1);
     assert(live_address == 2 && s_state == TRIAL_CONFIRMED && !network_service_busy());
     prepare();
     const unsigned before_cancel = applied;
-    assert(network_service_cancel());
+    assert(network_service_cancel(&cancel_reply));
+    network_service_release(start_reply, true);
+    network_service_release(cancel_reply, true);
     network_trial_step(clock_us);
-    assert(applied == before_cancel);
+    assert(applied == before_cancel && !network_service_busy());
+}
+
+static void start_ethernet(void)
+{
+    live_address = 2;
+    s_sta_expected = true;
+    runtime_settings_t *settings = calloc(2, sizeof(*settings));
+    assert(settings);
+    settings[0].ethernet_ipv4 = (ipv4_profile_t){.enabled = true, .static_ip = true, .address = 42};
+    settings[1].ethernet_ipv4 = (ipv4_profile_t){.enabled = true};
+    assert(network_service_prepare((network_trial_t){.settings = settings, .changes = NETWORK_CHANGE_ETH, .revision = 7},
+                                   &start_reply) == ESP_OK);
+    start_candidate();
+    addresses[0] = 2;
+    addresses[1] = 42;
+    assert(live_address == 2 && wired_address == 42 && !confirmable(2) && confirmable(42));
+}
+
+static void test_cancel_order(void)
+{
+    start_ethernet();
+    const unsigned before = applied;
+    httpd_req_t req = {.destination = 42};
+    send_time = 7000000; /* Force periodic worker activity during a slow send. */
+    assert(handle_network_control(&req, &json, NULL, &json) == ESP_OK && req.status == 200);
+    send_time = 0;
+    assert(reply_state == TRIAL_ROLLBACK && network_service_busy());
+    assert(handle_network_control(&req, &json, NULL, &json) == ESP_OK && req.status == 409);
+    assert(handle_network_control(&req, &json, &json, NULL) == ESP_OK && req.status == 409 && !commits);
+    clock_us += APPLY_DELAY_US - 1;
+    network_trial_step(clock_us);
+    assert(wired_address == 42 && applied == before);
+    network_trial_step(++clock_us);
+    network_trial_step(clock_us);
+    assert(wired_address == 0 && live_address == 2 && applied == before + 1);
+    assert(s_state == TRIAL_ROLLED_BACK && s_trial_error == ESP_OK && !s_trial.settings);
+
+    start_ethernet();
+    req.destination = 2;
+    assert(handle_network_control(&req, &json, &json, NULL) == ESP_OK && req.status == 409);
+    req.destination = 42;
+    assert(handle_network_control(&req, &json, &json, NULL) == ESP_OK && req.status == 200 && commits == 1);
+    assert(handle_network_control(&req, &json, NULL, &json) == ESP_OK && req.status == 409);
+    assert(s_state == TRIAL_CONFIRMED && !s_trial.settings);
+}
+
+static void test_failed_replies(void)
+{
+    for (fault = DISCONNECT; fault <= NO_PAYLOAD; ++fault)
+    {
+        prepare();
+        httpd_req_t req = {.destination = 2};
+        assert(send_network_trial_reply(&req, start_reply) != ESP_OK);
+        assert(s_state == TRIAL_FAILED && !s_trial.settings);
+        prepare();
+        start_candidate();
+        assert(handle_network_control(&req, &json, NULL, &json) != ESP_OK);
+        assert(req.status == (fault == DISCONNECT ? 0 : 500));
+        network_trial_step(clock_us);
+        assert(s_state == TRIAL_ROLLED_BACK && !s_trial.settings && live_address == 1);
+    }
+    fault = SEND_OK;
+}
+
+static void test_stalled_and_superseded_replies(void)
+{
+    prepare();
+    cancel_during_apply = true;
+    start_candidate();
+    assert(s_state == TRIAL_ROLLBACK && !cancel_during_apply && !confirmable(2));
+    clock_us += NETWORK_CANCEL_REPLY_SECONDS * 1000000LL - 1;
+    network_trial_step(clock_us);
+    assert(live_address == 2 && network_service_busy());
+    network_trial_step(++clock_us); /* No HTTP completion at all. */
+    assert(live_address == 1 && !network_service_busy());
+    prepare();
+    network_service_release(cancel_reply, false); /* Late completion cannot fail a new trial. */
+    assert(s_state == TRIAL_PENDING && !s_start_at);
+    start_candidate();
+    clock_us = s_deadline - 100;
+    assert(network_service_cancel(&cancel_reply));
+    network_service_release(cancel_reply, true);
+    network_trial_step(clock_us);
+    assert(live_address == 2);
+    clock_us = s_deadline;
+    network_trial_step(clock_us);
+    assert(live_address == 1 && !s_trial.settings);
+    prepare();
+    clock_us = s_deadline;
+    network_trial_step(clock_us); /* Initial reply never returned. */
+    network_service_release(start_reply, true);
+    network_trial_step(clock_us);
+    assert(live_address == 1 && s_trial_error == ESP_ERR_TIMEOUT && !network_service_busy());
+
+    prepare();
+    const int64_t deadline = s_deadline;
+    assert(deadline - clock_us == 180000000LL);
+    clock_us = deadline - APPLY_DELAY_US - 1;
+    apply_time = 1;
+    start_candidate(); /* The deadline passed during the driver call. */
+    apply_time = 0;
+    assert(live_address == 1 && s_trial_error == ESP_ERR_TIMEOUT && !network_service_busy());
+}
+
+int main(void)
+{
+    test_trial_and_confirmation();
+    test_cancel_order();
+    test_failed_replies();
+    test_stalled_and_superseded_replies();
+    puts("PASS: dual-interface reply ordering, arbitration, disconnects, allocation failures and deadlines");
 }

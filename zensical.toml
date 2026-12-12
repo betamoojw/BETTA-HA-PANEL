@@ -100,6 +100,7 @@ nav = [
       { "Checks and device tests" = "development/testing.md" },
       { "Panel86 I/O and network acceptance" = "development/panel86-io-network-acceptance.md" },
       { "Panel86 offline checks and acceptance JSON" = "development/panel86-acceptance-replay.md" },
+      { "Panel86 IPv4 cancellation validation" = "development/panel86-ipv4-cancel-validation.md" },
       { "Panel86 JD9365DA display validation" = "development/panel86-jd9365da-validation.md" },
       { "Panel86 System settings validation" = "development/panel86-system-settings-validation.md" },
       { "Panel86 voice and chime validation" = "development/panel86-voice-validation.md" },

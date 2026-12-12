@@ -2168,6 +2168,7 @@ Object.assign(WEB_I18N_BUILTIN["en"], {
   "network.no_management_path": "Keep at least one network interface available for management.",
   "network.invalid_field": "This value was not accepted.",
   "network.apply_pending": "Network changes are pending.",
+  "network.cancel_checking": "Checking whether the panel restored the previous network settings…",
   "network.apply_applying": "The panel is applying network changes.",
   "network.apply_awaiting_confirmation": "Confirm the network changes from a reachable address.",
   "network.apply_confirmed": "The panel kept the network changes.",

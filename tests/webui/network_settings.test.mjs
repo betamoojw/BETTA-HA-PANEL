@@ -299,6 +299,121 @@ test("a trial uses device confirmation, filters reconnect links, and resolves pe
   assert.equal(s.run("editor.settingsDirty"), true);
 });
 
+function liveTrial() {
+  const apply = { state: "awaiting_confirmation", seconds_remaining: 174, confirmable: true,
+    reconnect: ["192.0.2.146", "192.0.2.147"] };
+  const network = { connected: true, interface: "ethernet", ip: apply.reconnect[0],
+    ethernet: { enabled: true, state: "static_ready", ip: apply.reconnect[0], has_ip: true },
+    wifi: { state: "dhcp_ready", ip: apply.reconnect[1], has_ip: true }, apply };
+  const s = setup(fullFeatures, { ...saved, network });
+  s.run("editor.activePane = 'settings'; editor.activeSettingsSection = 'settingsWifiSection'");
+  const root = s.html.settingsNetworkApply;
+  const part = key => root.querySelector(`[data-network-${key}]`);
+  const status = (state, error = "ESP_OK") => ({ ok: true, json: async () => ({ network: { ...network,
+    ethernet: { ...network.ethernet, state: state === "rolled_back" ? "dhcp_ready" : "static_ready" },
+    apply: { ...apply, state, error, confirmable: state === "awaiting_confirmation" } } }) });
+  return { ...s, part, status, title: () => root.querySelector(".network-apply-title").textContent };
+}
+
+test("lost cancel reply locks both actions through status recovery and never replays the PUT", async () => {
+  const s = liveTrial();
+  const cancel = s.part("cancel"), confirm = s.part("confirm");
+  let loseReply, finishPoll;
+  s.response((_path, options) => new Promise((resolve, reject) => {
+    if (options.method === "PUT") loseReply = reject;
+    else finishPoll = resolve;
+  }));
+  const action = cancel.onclick();
+  await cancel.onclick();
+  await confirm.onclick();
+  assert.deepEqual(s.payloads(), [{ network_cancel: true }]);
+  s.tick(3871); // An independent observer already saw DHCP return on COM27.
+  s.tick(7000 - 3871);
+  loseReply(new TypeError("Read timeout"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof finishPoll, "function");
+  assert.match(s.title(), /Checking whether/);
+  assert.equal(s.part("action-error").textContent, "");
+  assert.equal(cancel.disabled, true);
+  assert.equal(confirm.disabled, true);
+  await cancel.onclick();
+  await confirm.onclick();
+  finishPoll(s.status("rolled_back"));
+  await action;
+  assert.match(s.title(), /restored/);
+  assert.equal(s.part("action-error").textContent, "");
+  assert.equal(s.run("el.saveSettingsBtn.disabled"), false);
+  assert.deepEqual(s.payloads(), [{ network_cancel: true }]);
+});
+
+test("an aborted cancel uses GET only across an outage, stale responses and automatic rollback", async () => {
+  const s = liveTrial();
+  const cancel = s.part("cancel");
+  let oldResponse, putSignal;
+  s.response(() => new Promise(resolve => { oldResponse = resolve; }));
+  const oldPoll = s.poll();
+  const revision = s.run("networkStatus.revision");
+  s.response((_path, options) => {
+    if (options.method !== "PUT") throw new TypeError("Link down");
+    putSignal = options.signal;
+    return new Promise((_, reject) => putSignal.addEventListener("abort", () => reject(putSignal.reason)));
+  });
+  const operation = cancel.onclick();
+  s.tick(8000);
+  [...s.timers.values()].find(t => t.delay === 8000).fn();
+  await operation;
+  assert.equal(putSignal.aborted, true);
+  assert.match(s.part("action-error").textContent, /cannot reach/);
+  assert.ok([...s.timers.values()].some(t => t.delay === 1500));
+  oldResponse(s.status("confirmed"));
+  await oldPoll;
+  s.run(`networkReceiveSettings({network:{apply:{state:"idle"}}}, ${revision})`);
+  assert.match(s.title(), /Checking whether/);
+  s.response(() => s.status("awaiting_confirmation"));
+  await s.poll();
+  await cancel.onclick();
+  await s.part("confirm").onclick();
+  assert.equal(cancel.disabled, true);
+  assert.deepEqual(s.payloads(), [{ network_cancel: true }]);
+  s.response(() => s.status("rolling_back"));
+  await s.poll();
+  assert.match(s.title(), /restoring/);
+  s.response(() => s.status("rolled_back", "ESP_ERR_TIMEOUT"));
+  await s.poll();
+  assert.match(s.title(), /restored/);
+  assert.equal(s.part("action-error").textContent, "ESP_ERR_TIMEOUT");
+  assert.equal(s.run("el.saveSettingsBtn.disabled"), false);
+  assert.equal(s.requests.filter(r => !r.body).every(r => r.path === "/api/settings?network_only=1"), true);
+  s.run('acceptNetworkSaveResult({ network_apply: { state: "pending", seconds_remaining: 180 } })');
+  assert.equal(cancel.disabled, false);
+});
+
+test("a competing confirmation wins without a second cancellation or a stale error", async () => {
+  const s = liveTrial();
+  s.response((_path, options) => options.method === "PUT"
+    ? { ok: false, status: 409, text: async () => JSON.stringify({ ok: false }) }
+    : s.status("confirmed"));
+  await s.part("cancel").onclick();
+  assert.match(s.title(), /kept/);
+  assert.equal(s.part("action-error").textContent, "");
+  assert.equal(s.part("cancel").hidden, true);
+  assert.deepEqual(s.payloads(), [{ network_cancel: true }]);
+});
+
+test("an error carrying the completed rollback is authoritative even if a later GET fails", async () => {
+  const s = liveTrial();
+  s.response((_path, options) => {
+    if (options.method !== "PUT") throw new TypeError("Offline");
+    return { ok: false, status: 409, text: async () => JSON.stringify({
+      ok: false, network_apply: { state: "rolled_back", error: "ESP_OK" },
+    }) };
+  });
+  await s.part("cancel").onclick();
+  assert.match(s.title(), /restored/);
+  assert.equal(s.part("action-error").textContent, "");
+  assert.equal(s.part("cancel").hidden, true);
+});
+
 test("an active AP does not force provisioning, but fresh setup can apply Ethernet and confirm after reconnect", async () => {
   const s = setup();
   assert.equal(s.run(`provisioningStageForSettings({wifi:{provisioning_required:false, setup_ap_active:true}, ha:{setup_complete:true}})`), null);

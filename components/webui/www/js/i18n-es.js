@@ -2270,6 +2270,7 @@ WEB_I18N_BUILTIN["es"] = {
   "network.no_management_path": "Mantén al menos una interfaz de red disponible para la administración.",
   "network.invalid_field": "No se aceptó este valor.",
   "network.apply_pending": "Los cambios de red están pendientes.",
+  "network.cancel_checking": "Comprobando si el panel ha restaurado los ajustes de red anteriores…",
   "network.apply_applying": "El panel está aplicando los cambios de red.",
   "network.apply_awaiting_confirmation": "Confirma los cambios de red desde una dirección accesible.",
   "network.apply_confirmed": "El panel ha conservado los cambios de red.",

@@ -2168,6 +2168,7 @@ Object.assign(WEB_I18N_BUILTIN["de"], {
   "network.no_management_path": "Lass mindestens eine Netzwerkschnittstelle für die Verwaltung verfügbar.",
   "network.invalid_field": "Dieser Wert wurde nicht akzeptiert.",
   "network.apply_pending": "Die Netzwerkänderungen stehen aus.",
+  "network.cancel_checking": "Es wird geprüft, ob das Panel die vorherigen Netzwerkeinstellungen wiederhergestellt hat…",
   "network.apply_applying": "Das Panel wendet die Netzwerkänderungen an.",
   "network.apply_awaiting_confirmation": "Bestätige die Netzwerkänderungen von einer erreichbaren Adresse aus.",
   "network.apply_confirmed": "Das Panel hat die Netzwerkänderungen übernommen.",

@@ -210,6 +210,9 @@ Ethernet takes priority only once it has a usable address. An unplugged cable or
   ready; for example, a working cable alone does not confirm new Wi-Fi credentials. If a DHCP address is not known in advance,
   find it on the panel or router. Unconfirmed changes roll back after three minutes, including if the browser closes. Power loss
   before confirmation resumes the last saved configuration.
+- To restore the saved profiles sooner, select **Roll back** once. The connection may drop briefly.
+  The editor checks the result without sending another cancellation. If the address changes, reopen the editor at the
+  address shown on the panel. The original three-minute deadline still applies.
 
 ## Backups and restore
 

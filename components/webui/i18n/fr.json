@@ -2266,6 +2266,7 @@
   "network.no_management_path": "Laissez au moins une interface réseau disponible pour l’administration.",
   "network.invalid_field": "Cette valeur n’a pas été acceptée.",
   "network.apply_pending": "Les modifications réseau sont en attente.",
+  "network.cancel_checking": "Vérification du rétablissement des paramètres réseau précédents par le panneau…",
   "network.apply_applying": "Le panneau applique les modifications réseau.",
   "network.apply_awaiting_confirmation": "Confirmez les modifications réseau depuis une adresse accessible.",
   "network.apply_confirmed": "Le panneau a conservé les modifications réseau.",

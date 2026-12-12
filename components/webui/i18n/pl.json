@@ -2266,6 +2266,7 @@
   "network.no_management_path": "Pozostaw co najmniej jeden interfejs sieciowy dostępny do zarządzania.",
   "network.invalid_field": "Ta wartość nie została zaakceptowana.",
   "network.apply_pending": "Zmiany ustawień sieciowych oczekują na zastosowanie.",
+  "network.cancel_checking": "Sprawdzanie, czy panel przywrócił poprzednie ustawienia sieci…",
   "network.apply_applying": "Panel stosuje zmiany ustawień sieciowych.",
   "network.apply_awaiting_confirmation": "Potwierdź zmiany ustawień sieciowych z dostępnego adresu.",
   "network.apply_confirmed": "Panel zachował zmiany ustawień sieciowych.",

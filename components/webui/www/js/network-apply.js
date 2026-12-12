@@ -10,7 +10,7 @@ let networkProvisioningSaving = false;
 const networkStatus = {
   generation: -1, revision: 0, loaded: false, network: null, wifi: null, apply: null, deadline: null,
   timer: null, controller: null, panels: [], unreachable: false, busy: false, settle: null, notice: "",
-  dismiss: false, rebooting: false, refreshing: false,
+  dismiss: false, rebooting: false, refreshing: false, cancelPending: false,
 };
 
 function networkApplyActive() {
@@ -34,7 +34,7 @@ function networkCapabilitiesChanged() {
     stopNetworkStatusPoll();
     Object.assign(networkStatus, { generation, revision: networkStatus.revision + 1, loaded: false, network: null,
       wifi: null, apply: null, deadline: null, unreachable: false, busy: false, settle: null, notice: "",
-      dismiss: false, rebooting: false, refreshing: false });
+      dismiss: false, rebooting: false, refreshing: false, cancelPending: false });
   }
   syncNetworkFormVisibility();
   renderNetworkApply();
@@ -60,7 +60,7 @@ function syncNetworkStatusPoll(delay = 0) {
 
 function networkReceiveSettings(settings, revision = networkStatus.revision) {
   networkStatus.loaded = true;
-  if (revision === networkStatus.revision) {
+  if (revision === networkStatus.revision && !networkStatus.busy) {
     receiveNetworkStatus(settings.network, settings.wifi);
   } else if (!networkStatus.wifi) {
     networkStatus.wifi = networkFields(settings.wifi, networkWifiStatusFields);
@@ -124,6 +124,7 @@ function receiveNetworkApply(apply, rebooting = false) {
     networkStatus.rebooting = rebooting;
   }
   networkStatus.apply = apply;
+  if (!networkApplyActive()) networkStatus.cancelPending = false;
   if (Number.isFinite(apply.seconds_remaining)) {
     networkStatus.deadline = Date.now() + Math.max(0, apply.seconds_remaining) * 1000;
   } else if (!networkApplyActive()) {
@@ -142,6 +143,7 @@ function acceptNetworkSaveResult(result, settle) {
   networkStatus.revision++;
   networkStatus.loaded = true;
   networkStatus.notice = "";
+  networkStatus.cancelPending = false;
   networkStatus.dismiss = false;
   networkStatus.unreachable = false;
   receiveNetworkApply(result.network_apply, result.rebooting === true);
@@ -157,12 +159,12 @@ function networkRemainingSeconds() {
 }
 
 function networkCanConfirm() {
-  return !networkStatus.unreachable && networkStatus.apply?.state === "awaiting_confirmation" &&
+  return !networkStatus.cancelPending && !networkStatus.unreachable && networkStatus.apply?.state === "awaiting_confirmation" &&
     networkStatus.apply.confirmable === true && networkRemainingSeconds() !== 0;
 }
 
 function networkCanCancel() {
-  return !networkStatus.unreachable && networkApplyActive() && networkStatus.apply.state !== "rolling_back";
+  return !networkStatus.cancelPending && !networkStatus.unreachable && networkApplyActive() && networkStatus.apply.state !== "rolling_back";
 }
 
 function renderNetworkApply() {
@@ -176,9 +178,10 @@ function renderNetworkApply() {
     root.hidden = !visible || panel.provisioning !== provisioning;
     if (root.hidden) continue;
     const key = networkStatus.rebooting && apply.state === "confirmed" ? "confirmed_reboot" : apply.state;
-    const heading = t(`network.apply_${key}`);
+    const checking = networkStatus.cancelPending && apply.state !== "rolling_back";
+    const heading = checking ? t("network.cancel_checking") : t(`network.apply_${key}`);
     if (title.textContent !== heading) title.textContent = heading;
-    const seconds = active ? networkRemainingSeconds() : null;
+    const seconds = active && !networkStatus.cancelPending ? networkRemainingSeconds() : null;
     deadline.textContent = seconds !== null ? t("network.seconds_remaining", { seconds }) : "";
     hint.textContent = active ? t("network.reconnect_hint") : "";
     const reported = Array.isArray(apply.reconnect) ? apply.reconnect : [];
@@ -223,7 +226,10 @@ async function requestNetworkApplyAction(confirm) {
   if (!networkAdmin() || networkStatus.busy || !(confirm ? networkCanConfirm() : networkCanCancel())) return;
   const generation = deviceCapabilityGeneration();
   stopNetworkStatusPoll();
+  networkStatus.revision++;
   networkStatus.busy = true;
+  // Losing the reply does not mean the panel missed the cancel. Only poll until a terminal state.
+  if (!confirm) networkStatus.cancelPending = true;
   networkStatus.notice = "";
   renderNetworkApply();
   const controller = new AbortController();
@@ -244,7 +250,9 @@ async function requestNetworkApplyAction(confirm) {
       networkStatus.revision++;
       receiveNetworkApply(error.networkApply);
     }
-    networkStatus.notice = error.status === 409 ? "network.not_ready" : "common.request_failed";
+    if (networkApplyActive() && (confirm || (error.status && error.status !== 409))) {
+      networkStatus.notice = error.status === 409 ? "network.not_ready" : "common.request_failed";
+    }
   } finally {
     clearTimeout(timeout);
     if (generation === deviceCapabilityGeneration()) {

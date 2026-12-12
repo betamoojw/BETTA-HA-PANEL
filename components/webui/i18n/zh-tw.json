@@ -2266,6 +2266,7 @@
   "network.no_management_path": "請至少保留一個可用於管理面板的網路介面。",
   "network.invalid_field": "不接受此值。",
   "network.apply_pending": "網路變更等候套用。",
+  "network.cancel_checking": "正在檢查面板是否已還原原本的網路設定…",
   "network.apply_applying": "面板正在套用網路變更。",
   "network.apply_awaiting_confirmation": "請從可連線的位址確認網路變更。",
   "network.apply_confirmed": "面板已保留網路變更。",

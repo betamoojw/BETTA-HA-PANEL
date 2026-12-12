@@ -48,7 +48,9 @@ static TaskHandle_t s_worker;
 static _Atomic trial_state_t s_state;
 static network_trial_t s_trial;
 static esp_err_t s_trial_error;
+static uint32_t s_response_id;
 static int64_t s_start_at;
+static int64_t s_rollback_at;
 static int64_t s_deadline;
 
 /* The worker owns radio configuration. Readers need only small independent
@@ -354,15 +356,10 @@ static void forget_trial(trial_state_t result)
 static void network_trial_step(int64_t now)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (s_state == TRIAL_PENDING && s_start_at && now >= s_deadline)
+    if (s_state == TRIAL_PENDING && now >= s_deadline)
     {
         s_trial_error = ESP_ERR_TIMEOUT;
         forget_trial(TRIAL_ROLLED_BACK);
-    }
-    if (s_state == TRIAL_AWAITING && now >= s_deadline)
-    {
-        s_trial_error = ESP_ERR_TIMEOUT;
-        s_state = TRIAL_ROLLBACK;
     }
     if (s_state == TRIAL_PENDING && s_start_at && now >= s_start_at)
     {
@@ -370,13 +367,19 @@ static void network_trial_step(int64_t now)
         xSemaphoreGive(s_lock);
         esp_err_t err = apply_profiles(&s_trial.settings[0], s_trial.changes, false);
         xSemaphoreTake(s_lock, portMAX_DELAY);
+        now = esp_timer_get_time();
         if (s_state == TRIAL_APPLYING)
         {
             s_trial_error = err;
             s_state = err == ESP_OK ? TRIAL_AWAITING : TRIAL_ROLLBACK;
         }
     }
-    if (s_state == TRIAL_ROLLBACK)
+    if (s_state == TRIAL_AWAITING && now >= s_deadline)
+    {
+        s_trial_error = ESP_ERR_TIMEOUT;
+        s_state = TRIAL_ROLLBACK;
+    }
+    if (s_state == TRIAL_ROLLBACK && (now >= s_rollback_at || now >= s_deadline))
     {
         xSemaphoreGive(s_lock);
         esp_err_t err = apply_profiles(&s_trial.settings[1], s_trial.changes, false);
@@ -433,7 +436,7 @@ bool network_service_busy(void)
            state == TRIAL_ROLLBACK;
 }
 
-esp_err_t network_service_prepare(network_trial_t trial)
+esp_err_t network_service_prepare(network_trial_t trial, uint32_t *response_id)
 {
     if (!s_worker)
     {
@@ -446,7 +449,9 @@ esp_err_t network_service_prepare(network_trial_t trial)
         s_trial = trial;
         s_trial_error = ESP_OK;
         s_start_at = 0;
+        s_rollback_at = 0;
         s_deadline = esp_timer_get_time() + NETWORK_CONFIRM_SECONDS * 1000000LL;
+        *response_id = ++s_response_id;
         s_state = TRIAL_PENDING;
         err = ESP_OK;
     }
@@ -454,17 +459,36 @@ esp_err_t network_service_prepare(network_trial_t trial)
     return err;
 }
 
-void network_service_release(bool response_sent)
+void network_service_release(uint32_t response_id, bool response_sent)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (response_sent)
+    /* A stalled send can finish after the deadline or even during another trial. */
+    if (response_id != s_response_id)
     {
-        s_start_at = esp_timer_get_time() + APPLY_DELAY_US;
+        xSemaphoreGive(s_lock);
+        return;
     }
-    else
+    ++s_response_id;
+    if (s_state == TRIAL_PENDING)
     {
-        s_trial_error = ESP_FAIL;
-        forget_trial(TRIAL_FAILED);
+        if (response_sent)
+        {
+            s_start_at = esp_timer_get_time() + APPLY_DELAY_US;
+        }
+        else
+        {
+            s_trial_error = ESP_FAIL;
+            forget_trial(TRIAL_FAILED);
+        }
+    }
+    else if (s_state == TRIAL_ROLLBACK)
+    {
+        /* Give TCP the same drain time as a start reply. A failed send still cancels. */
+        const int64_t ready = response_sent ? esp_timer_get_time() + APPLY_DELAY_US : 0;
+        if (ready < s_rollback_at)
+        {
+            s_rollback_at = ready;
+        }
     }
     xSemaphoreGive(s_lock);
     xTaskNotifyGive(s_worker);
@@ -503,27 +527,31 @@ void network_service_finish(esp_err_t commit_error)
     xTaskNotifyGive(s_worker);
 }
 
-bool network_service_cancel(void)
+bool network_service_cancel(uint32_t *response_id)
 {
     if (!s_worker)
     {
         return false;
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    bool active = s_state == TRIAL_PENDING || s_state == TRIAL_APPLYING || s_state == TRIAL_AWAITING;
+    const int64_t now = esp_timer_get_time();
+    const bool active = now < s_deadline && (s_state == TRIAL_PENDING || s_state == TRIAL_APPLYING || s_state == TRIAL_AWAITING);
     if (active)
     {
+        *response_id = ++s_response_id;
         if (s_state == TRIAL_PENDING)
         {
             forget_trial(TRIAL_ROLLED_BACK);
         }
         else
         {
+            /* Keep the reply route up even on a periodic worker tick. If HTTP stalls,
+             * the worker restores it independently at this limit or the original deadline. */
+            s_rollback_at = now + NETWORK_CANCEL_REPLY_SECONDS * 1000000LL;
             s_state = TRIAL_ROLLBACK;
         }
     }
     xSemaphoreGive(s_lock);
-    xTaskNotifyGive(s_worker);
     return active;
 }
 

@@ -12,7 +12,11 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
 - [Network settings](editor.md#network-settings) now offer independent DHCP/static IPv4 profiles for Wi-Fi and supported Ethernet,
   plus an optional persistent access point policy. Confirm changes from a usable address within three minutes; unconfirmed changes
   roll back without restarting the panel. After **Roll back**, the editor checks the outcome even if the reply is lost
-  and does not repeat the cancellation.
+  and does not repeat the cancellation. Reset now indicates when defaults are already saved and keeps the generated
+  access point passphrase option selected when retrying after a rollback. Reopening Settings and immediately
+  resetting, editing or saving a network profile now preserves the new values when an older response arrives.
+  Wi-Fi-only panels keep Wi-Fi enabled. Dual-interface panels require Ethernet or Wi-Fi with an SSID, even when the
+  access point is **Always on**. The editor checks network edits and backups. The panel checks direct API changes.
   The LCD startup screen shows **Ethernet connected** when it starts with a usable wired connection.
 - The [offline editor](development/tools.md#offline-network-demo) simulates setup, Ethernet failover and network confirmation
   with a controllable clock on Windows. Only Python is required to run the demo.

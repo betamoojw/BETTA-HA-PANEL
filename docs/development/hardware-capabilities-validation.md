@@ -113,6 +113,174 @@ The offline archive includes a hash for each BIN and ELF, both raw sdkconfig has
 
 Candidate production source manifest SHA-256: `b7d1418a737a8638ee1c35c68bc5399c567d94e55bb895535a4f4bb90c0495f1`.
 
+## Network interface protection, 2026-12-12
+
+These checks used the local changes on `dev` at `d36424c2` with ESP-IDF 6.1.1. Both archived builds report `d36424c2-dirty`. Each embedded ELF
+digest matched the archived ELF. Each OTA slot holds 6,815,744 bytes.
+
+| Target | Build time | BIN bytes | Free per slot, bytes | BIN SHA-256 |
+| --- | --- | ---: | ---: | --- |
+| `panel86-v1` | 21:19:05 | 6,605,664 | 210,080 | `6ab23f4f7e161d3c6d8267f41463888cee345d12496073d734ecaed6c4d257d9` |
+| `panels3` | 21:14:33 | 4,656,544 | 2,159,200 | `af235dac9feeb153f29762acfddaeb260630a494cb7ceafb17993102ac63d332` |
+
+### Panel86 on COM27
+
+The Waveshare ETH-2RO, P4 revision 1.3, ran the 18:41:38 build from valid `ota_0`. Ethernet and Wi-Fi both had DHCP leases. The panel granted
+administrator access in open mode. No account was added. The preflight archived the HTTP exports and matched the USB bridge, eFuse identity
+and Ethernet address. The 32 MiB backup used fresh serial reads and blocks checked against the chip before reuse. Whole-flash MD5, disk
+readback, 23 live NVS entries, 56 common settings fields, layout, registry and installed font passed verification. The previous application
+matched the archived `ad3eef8b` BIN.
+
+Only `ota_0` was written. Its complete readback matched the candidate, 1,184 bytes of erased sector padding and the unchanged 208,896-byte
+tail. The slot SHA-256 was `d67f3874a4527c9956d7eb6731bfa7e641bc6ebf510d96186684575914f7c567`. All six other partitions and the expected
+whole-flash digest matched before reset. Serial reported offset `0x20000` and ELF prefix `ba388145d`. The API reported 21:19:05, valid
+`ota_0`, OTA idle, safe mode off and boot sequence 52 → 53. Both interfaces obtained DHCP leases again.
+
+Chrome loaded the device editor at 1440 × 980 and 390 × 844. English used the device language. For Simplified Chinese only the browser's copy
+of the language setting changed. The served script matched the embedded bundle. Subsequent checks reused the verified script with live HTTP
+APIs. Both access point policies locked the last enabled uplink in either order. Clearing the draft SSID locked Ethernet. Reset cleared draft
+static addresses, selected DHCP and automatic access point mode, and retained the station SSID. All four checks passed the control bounds
+checks and sent no writes.
+
+An initial browser probe of an invalid request produced no usable response record. A separate GET showed idle dual DHCP. Two independent API
+checks submitted both uplinks disabled, once per access point policy. Both returned HTTP 400 with `no_management_path`. Each readback matched
+the original profiles, with no pending trial or active access point.
+
+On boot 53 one settings PUT disabled the Wi-Fi station and temporarily enabled the always-on access point. Ethernet remained on DHCP. A
+read-only editor showed the active access point and locked Save and Reset buttons. No confirm or cancel was sent. Measured from the PUT,
+polling first saw `rolled_back` with `ESP_ERR_TIMEOUT` at 180.798 s, an inactive access point at 183.072 s and both interfaces DHCP-ready at
+185.325 s. Full readback at 191.303 s matched the original network profiles. The Wi-Fi lease changed. The subsequent boot 54 recorded power-on
+and the operator confirmed manual intervention. This was separate from the automatic rollback.
+
+The serial log on boot 53 recorded the station disconnect at 608.039 s and reconnect at 792.063 s. It ended after 1,800.022 s. Six HTTP send
+warnings included error 104. The log does not identify which HTTP request each warning affected. The remaining switch tests used HTTP and
+Chrome on boot 54. A read-only preflight timed out earlier and sent no settings PUT. After verifying the new boot record, firmware, interface
+addresses and unchanged profiles, the tests continued.
+
+| Requested state | Save, confirmation and fresh read |
+| --- | --- |
+| Ethernet only | One settings PUT disabled the station. Confirmation over Ethernet returned HTTP 200. The editor locked Ethernet and allowed enabling Wi-Fi. |
+| Both on DHCP | The station rejoined with its saved credentials. Confirmation via Wi-Fi returned HTTP 200. Both switches were editable after reload. |
+| Wi-Fi only | Saving and confirming over Wi-Fi returned HTTP 200. Several status GETs timed out. No PUT was retried. Readback at 52.162 s showed Ethernet disabled. The editor locked Wi-Fi. |
+| Reset to dual DHCP | Once settings had loaded, the browser reset the profiles and submitted only the Ethernet enablement change to the network fields. Both links were DHCP-ready by the 3.680 s poll after the reply. The browser harness timed out before confirmation. With 37 s still available, a separate check verified the device and both links, then sent one confirm via Ethernet. HTTP 200 returned `confirmed`. A new editor showed both enabled and unlocked. |
+
+The final API check reported boot 54, valid `ota_0`, idle OTA, no retained crash and an inactive automatic access point. The original DHCP
+profiles, SSID and stored-password indicator matched. The only settings differences were the lease, RSSI, local time and trial status or
+reconnect information. The layout (zero configured pages), empty KNX registry, account and access state, theme, cameras, voice options,
+pairing, font and board I/O matched the original exports. Both relays remained off and RS485 stayed at 115200. No local chart history existed
+for a sample comparison.
+
+### Guition on COM28
+
+Windows assigned the Guition ESP32-S3-4848S040 to COM28 instead of the previously used COM26. The operator confirmed the port change. The
+browser address, USB bridge, chip revision 0.2 and eFuse MAC identified the same panel. The previous `936d7e32-dirty` build at 06:12:19 ran
+from valid `ota_1` on boot 179. An anonymous layout request returned HTTP 401. Administrator login and verification of 14 exported files
+succeeded. The old settings did not expose separate IPv4 or access point profiles. The KNX registry was empty and had no initial sync
+selection.
+
+The 16 MiB backup combined 786,432 fresh serial bytes with previously archived blocks verified against device digests. The full-chip digest,
+disk readback, partition table, OTA selection and original `37078d7d` application matched. The data check verified 90 NVS entries, 53
+overlapping settings fields, the saved layout and empty registry. There were five pages, 13 widgets, no graph widgets, no local graph history
+and no retained crash reports.
+
+Only the current `ota_1` application was replaced. The 6,815,744-byte readback matched the new BIN and 2,159,200 original tail bytes,
+including the last written sector's 608 trailing bytes. The slot SHA-256 was
+`dabf632e77e230d6a12d2e7f4318d75ff2172c5cd72b5508ff0138caf519ae31`. All six other partition digests and the expected full-chip digest matched
+before reset. The 171.213 s serial capture showed `0x6a0000`, ELF prefix `4c10c4195`, a station DHCP lease and a valid running image. The API
+reported 21:14:33, valid `ota_1`, idle OTA and safe mode off. Boot 180 remained current.
+
+Chrome used the verified device script and live APIs at 1440 × 980 and 390 × 844. Language overrides stayed in the browser.
+All four English and Simplified Chinese sessions passed with zero writes and controls within their groups.
+
+- Wi-Fi stayed checked and locked with a single-interface explanation under both AP policies. Ethernet was unsupported and hidden.
+- SSID, addressing, mask, gateway, DNS and AP options remained editable. The test restored the SSID before Reset, which retained it and selected DHCP.
+
+Two authenticated API attempts to disable Wi-Fi (one per AP policy) returned HTTP 400, `no_management_path` at `wifi.ipv4.enabled`.
+Both readbacks showed the original profile, idle trial and inactive automatic AP.
+
+The layout, KNX registry, user list, login policy, camera settings, license, languages and themes matched the original exports. Only time and
+signal strength changed among pre-existing settings fields. The new API added network status and profile fields. The station stayed connected
+on DHCP. The board does not support the voice assistant, so no cloud pairing test applied. The tests did not apply a static address to either
+board or start the Guition hotspot.
+
+### Offline Guition editor check
+
+In a separate loopback check the HTML, script and CSS matched the compressed entries in the `af235dac` BIN. Chrome used synthetic Guition
+responses. English and Simplified Chinese at 1440 × 980 and 390 × 844 kept Wi-Fi locked for both access point policies and hid Ethernet.
+Editing the draft SSID and static IP fields, then resetting to DHCP, issued no writes.
+
+### Reset timing, offline reproduction
+
+The first Wi-Fi-only browser check on COM27 did not see both switches checked immediately after Reset. It sent no write. A repeat after
+settings loaded retained the draft through the 2.2 s check. The first trace alone does not establish the response order.
+
+Chrome reopened Network with a synthetic Wi-Fi-only Panel86 profile. Reset selected both uplinks and showed `network.reset_pending`.
+Releasing the tab's settings GET 400 ms later undid both changes. Releasing it before the click kept them. Neither case wrote settings.
+The old `loadSettings()` render replaced the form and dirty baseline. Its status poll counter did not track edits.
+
+### Network draft revision, offline checks (2026-12-13)
+
+The editor tracks edits, Reset and saves separately from polls. It checks for newer edits after version, settings and language loads
+and before refreshing confirmed profiles. The form can already be clean when an older response arrives after Save.
+Both loopback cases kept the selected uplinks and pending hint with zero writes. Node covered rapid credential edits, the last uplink
+lock, immediate Save, confirmation and reload. Reset requested a generated AP password without replacing station credentials.
+A late confirmation refresh preserved the hint even at saved defaults.
+
+The offline browser matrix passed 16 cases across Guition, Panel86 and two Panel10 configurations in English and Simplified Chinese at desktop
+and mobile widths. The simulated network service passed all 10 checks. These tests used synthetic profiles and did not change either panel.
+
+In a Panel86 loopback run, Chrome reopened a Wi-Fi-only profile and saved 45 ms after Reset. The previous GET arrived 400 ms into the trial.
+One profile PUT omitted station credentials. One confirmation PUT followed. Reload retained both uplinks, the SSID and automatic hotspot mode.
+The host trial, 17 network validation tests and 799 Web tests passed, including two KNX cases run separately.
+
+Windows ESP-IDF 6.1.1 built the following working tree images from `d36424c2-dirty`. Each OTA slot holds 6,815,744 bytes. All three contain
+`app.2c1ac68b0ee4b812.js`. The 06:47:57 Panel86 build remained offline.
+
+| Target | Build time | BIN bytes | Free per slot | BIN SHA-256 |
+| --- | --- | ---: | ---: | --- |
+| Panel86 v1 | 06:47:57 | 6,605,936 | 209,808 | `eb3d251d9d311c1864995eab037d07a8a917de03cb217059ce54e352f327329e` |
+| Guition S3 | 06:49:44 | 4,656,832 | 2,158,912 | `06f1cafbb1a14cfc265f301baeba34151afa283e542b48f1a223e7018cd63dd6` |
+| Panel86 v1, COM27 | 07:14:13 | 6,605,936 | 209,808 | `6c31e611a5727896e3f7deffbf7a52ca5c2604949c9f59a008e2e59857b8ca9e` |
+
+### Guition COM28, 2026-12-13
+
+On the Guition, the verified 16 MiB backup preceded a single write to `ota_1` at `0x6a0000`. Two serial read interruptions required smaller
+blocks and a lower baud rate. All 104 blocks matched (slot SHA-256 `8b85d32345f52285d065011b65b5546ffec162648eb118c048535fad412514e0`). All
+six other partitions and the full expected Flash digest matched before boot. The 120.010 s log showed one boot from that slot, ELF
+`c09ef0b49`, 13 widgets and valid OTA. The API stamp was 06:49:44. The incremental IDF descriptor still showed Dec 12, 21:09:56. The owner
+confirmed normal startup, display and touch navigation.
+
+Chrome reused the verified device script and held the real settings GET until 400 ms after Reset. The saved-defaults hint survived. Reset
+preserved a draft SSID. Reload restored the saved SSID. Wi-Fi stayed locked on and Ethernet hidden. No settings writes occurred. Five pages,
+login protection and the empty KNX registry matched. Only clock and signal readings changed in settings. No graph history samples existed. The
+immediate Save and confirmation used the offline simulator only.
+
+### Panel86 v1.3 COM27, 2026-12-13
+
+The 32 MiB backup retained the previous `6ab23f4f` application. Only `ota_0` at `0x20000` changed. All 104 blocks of 65,536 bytes
+matched, including sector padding and the original tail. Slot SHA-256 was `752a00797fccf2271fb71569fa81acb2cdd69c7a4d39b16b78e2dfc0361fc0b0`.
+All six other partition digests and the expected whole-chip digest matched before reset.
+
+The 120.164 s serial capture showed a single boot from that offset, ELF prefix `a6573c392`, JD9365DA selection, IP101 link up and both DHCP
+leases. There was no panic or MAC type 0 error. The IDF compile time was 07:14:12. The API reported 07:14:13, valid `ota_0`, idle OTA and safe
+mode off. Boot 55 advanced to 56 and stayed there. There was no rollback.
+
+Ethernet was preferred at 100 Mbit/s full duplex (address ending in .143). Wi-Fi was DHCP-ready on .146. The owner confirmed normal startup,
+the flip clock, the Ethernet address and touch operation on the physical panel.
+
+Chrome released the real settings GET 400 ms after Reset. Both DHCP switches, SSID, automatic AP policy and `network.reset_default`
+survived. Either switch locked when the other was unchecked under both AP policies. The panel editor attempted zero non-GET requests.
+Both December 13 checks were draft-only. The live handoffs and device-side timeout were measured on the December 12 Panel86 build.
+
+The layout and empty KNX registry matched byte for byte. There were no pages or local graph samples. Only signal readings and local time
+changed in settings. Open access, pairing, voice options, installed font and board I/O matched the original exports.
+
+### Host handoff regression, offline
+
+The host fixture reads the candidate and retained profiles for each handoff, including the SSID check. A simulated always-on AP alone could
+not confirm removal of the station while Ethernet lacked a lease. Ethernet became eligible after receiving an address. Without confirmation,
+the original dual DHCP configuration returned at the simulated 180 s deadline.
+
 ## Reproduction
 
 Run `node --test tests/webui/*.test.mjs`, `python tools/check_web.py`, and `python -m unittest discover -s tests/tools -p test_editor_local.py`. Use `python tools/editor_local.py --variant panels3` or `--variant panel10` to repeat the camera workflow in a local browser. The native capability and camera store tests run in `tools/test_host.sh`.

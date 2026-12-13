@@ -29,7 +29,7 @@ function setup(features = fullFeatures, initial = saved, schema = 1) {
       focus() { this.focused = true; },
       closest(selector) { return selector === "#provisioningWifiPage" && scope === "provisioning" ? this : null; },
       addEventListener(kind, handler) { (listeners[kind] ||= []).push(handler); },
-      fire(kind, target = this) { for (const handler of listeners[kind] || []) handler({ target }); },
+      fire(kind, target = this) { for (const handler of listeners[kind] || []) handler({ target, type: kind }); },
     };
   }
   for (const scope of ["settings", "provisioning"]) {
@@ -56,8 +56,9 @@ function setup(features = fullFeatures, initial = saved, schema = 1) {
     "settingsNetworkApError", "settingsNetworkApPasswordInfo", "settingsNetworkApInfo", "settingsEthernetInfo",
     "settingsNetworkOverview", "settingsNetworkDraftInfo", "settingsNetworkWifiGroup", "settingsNetworkEthernetGroup",
     "settingsNetworkApGroup", "settingsNetworkReset", "settingsWifiCredentials", "provWifiCredentials",
-    "provWifiStationFields", "provisioningNetworkApPolicy", "settingsBackupMsg", "settingsBackupFile", "settingsBackupRestore"]) {
-    htmlModel[id] = node(id, id.endsWith("ClearPassword") ? "checkbox" : "text");
+    "provWifiStationFields", "provisioningNetworkApPolicy",
+    "settingsBackupMsg", "settingsBackupFile", "settingsBackupRestore"]) {
+    htmlModel[id] = node(id, id.endsWith("ClearPassword") ? "checkbox" : "text", id.startsWith("prov") ? "provisioning" : "settings");
   }
   const requests = [];
   let respond = (_path, options) => {
@@ -155,10 +156,188 @@ test("unsupported or unknown settings are not sent; an explicit Wi-Fi opt-out ke
   }
   const wired = setup({ wifi: false, ethernet_ipv4: true });
   wired.html.settingsNetworkEthernet.edit("enabled", false);
+  assert.equal(wired.field("settings", "ethernet", "enabled").checked, true);
+  assert.match(wired.html.settingsNetworkEthernet.querySelector("[data-network-field-error]").textContent, /at least one network/);
   await wired.save();
   assert.equal(wired.html.settingsWifiCredentials.hidden, true);
   assert.equal(wired.payloads()[0].wifi, undefined);
-  assert.deepEqual(wired.payloads()[0].ethernet.ipv4, { enabled: false });
+  assert.equal(wired.payloads()[0].ethernet, undefined);
+});
+
+test("dual boards lock the last uplink in either order regardless of AP policy, including first setup", async () => {
+  for (const scope of ["settings", "provisioning"]) for (const last of ["Wifi", "Ethernet"]) {
+    const s = setup();
+    if (scope === "provisioning") s.run("showProvisioningStage('wifi', settingsFixture)");
+    const edit = (name, enabled) => s.html[scope + "Network" + name].edit("enabled", enabled);
+    const policy = s.html[scope + "NetworkApPolicy"];
+    const first = last === "Wifi" ? "Ethernet" : "Wifi";
+    const field = s.field(scope, last.toLowerCase(), "enabled");
+    const hint = s.html[scope + "Network" + last].querySelector("[data-network-uplink-hint]");
+    assert.equal(field.disabled, false);
+    edit(first, false);
+    assert.equal(field.disabled, true);
+    assert.equal(hint.hidden, false);
+    assert.match(hint.textContent, /Ethernet.*Wi-Fi.*SSID/);
+    for (const mode of ["auto", "always"]) {
+      policy.value = mode;
+      policy.fire("change");
+      edit(last, false); // A synthetic event bypasses the browser's disabled checkbox.
+      assert.equal(field.checked, true);
+      assert.equal(field.disabled, true);
+      assert.equal(policy.value, mode);
+    }
+    edit(first, true);
+    assert.equal(field.disabled, false);
+    assert.equal(hint.hidden, true);
+    edit(first, false);
+    assert.deepEqual(s.requests, []);
+    if (scope === "settings") await s.save();
+    else await s.run("el.provWifiSaveBtn.onclick()");
+    const [payload] = s.payloads();
+    assert.equal(payload[first.toLowerCase()].ipv4.enabled, false);
+    assert.equal(payload[last.toLowerCase()]?.ipv4, undefined);
+    assert.deepEqual(payload.wifi.ap, { policy: "always" });
+  }
+});
+
+test("Wi-Fi-only boards keep Wi-Fi enabled while allowing SSID, IP and AP changes", async () => {
+  const features = { wifi: true, wifi_ipv4: true, wifi_ap: true, ethernet_ipv4: false };
+  const initial = { wifi: saved.wifi, ha: saved.ha };
+  for (const scope of ["settings", "provisioning"]) {
+    const s = setup(features, initial);
+    if (scope === "provisioning") s.run("showProvisioningStage('wifi', settingsFixture)");
+    const form = s.html[scope + "NetworkWifi"];
+    const field = s.field(scope, "wifi", "enabled");
+    assert.equal(field.disabled, true);
+    assert.equal(field.checked, true);
+    assert.match(form.querySelector("[data-network-uplink-hint]").textContent, /cannot turn Wi-Fi off/);
+    const policy = s.html[scope + "NetworkApPolicy"];
+    policy.value = "always";
+    policy.fire("change");
+    assert.equal(field.disabled, true);
+    form.edit("enabled", false);
+    assert.equal(field.checked, true);
+    field.checked = false;
+    const save = () => scope === "settings" ? s.save() : s.run("el.provWifiSaveBtn.onclick()");
+    await save();
+    assert.equal(s.requests.length, 0);
+    form.edit("enabled", true);
+    form.edit("mode", "static");
+    form.edit("address", "192.0.2.10");
+    form.edit("netmask", "255.255.255.0");
+    s.run(scope === "settings" ? "el.settingsWifiSsid.value = 'replacement'" : "el.provWifiSsid.value = 'replacement'");
+    await save();
+    const [payload] = s.payloads();
+    assert.equal(payload.ethernet, undefined);
+    assert.equal(payload.wifi.ipv4.enabled, undefined);
+    assert.equal(payload.wifi.ssid, "replacement");
+    assert.equal(payload.wifi.ipv4.address, "192.0.2.10");
+    assert.equal(payload.wifi.ap.policy, "always");
+    const reload = setup(features, { wifi: { ...initial.wifi, ...payload.wifi, ipv4: { ...dhcp, ...payload.wifi.ipv4 } } });
+    assert.equal(reload.field("settings", "wifi", "enabled").disabled, true);
+    assert.equal(reload.field("settings", "wifi", "enabled").checked, true);
+    assert.equal(reload.field("settings", "wifi", "address").value, "192.0.2.10");
+  }
+});
+
+test("a legacy AP-only profile can re-enable an uplink without implicit writes", async () => {
+  const off = { ...dhcp, enabled: false };
+  for (const wired of [true, false]) {
+    const s = setup({ ...fullFeatures, ethernet_ipv4: wired }, {
+      ...saved, wifi: { ...saved.wifi, ipv4: off, ap: { policy: "always" } }, ethernet: { ipv4: off },
+    });
+    const field = s.field("settings", "wifi", "enabled");
+    assert.equal(field.checked, false);
+    assert.equal(field.disabled, false);
+    assert.equal(s.html.settingsWifiCredentials.hidden, true);
+    assert.deepEqual(s.requests, []);
+    s.html.settingsNetworkWifi.edit("enabled", true);
+    assert.equal(field.disabled, true);
+    assert.equal(s.html.settingsWifiCredentials.hidden, false);
+    await s.save();
+    assert.deepEqual(s.payloads()[0].wifi, { ipv4: { enabled: true } });
+  }
+});
+
+test("Ethernet can be disabled only once Wi-Fi has an SSID, including a scan selection", async () => {
+  const initial = { ...saved, wifi: { ...saved.wifi, ssid: "", configured: false, ap: { policy: "always" } } };
+  for (const scope of ["settings", "provisioning"]) {
+    const s = setup(fullFeatures, initial);
+    if (scope === "provisioning") s.run("showProvisioningStage('wifi', settingsFixture)");
+    const field = s.field(scope, "ethernet", "enabled");
+    const station = scope === "settings" ? s.html.settingsWifiCredentials : s.html.provWifiStationFields;
+    const prefix = scope === "settings" ? "settings" : "prov";
+    const save = () => scope === "settings" ? s.save() : s.run("el.provWifiSaveBtn.onclick()");
+    assert.equal(field.disabled, true);
+    field.checked = false;
+    await save();
+    assert.equal(s.requests.length, 0);
+    field.checked = true;
+    const scan = s.run("el." + prefix + "WifiScanResults");
+    scan.selectedOptions = [{ dataset: { ssid: "fixture" } }];
+    scan.onchange();
+    station.fire("change", station);
+    assert.equal(field.disabled, false);
+    s.run("el." + prefix + "WifiSsid.value = '  '");
+    station.fire("input", station);
+    assert.equal(field.disabled, true);
+    scan.onchange();
+    station.fire("change", station);
+    s.html[scope + "NetworkEthernet"].edit("enabled", false);
+    await save();
+    assert.equal(s.payloads()[0].wifi.ssid, "fixture");
+    assert.equal(s.payloads()[0].ethernet.ipv4.enabled, false);
+  }
+});
+
+test("hidden station edits never erase or replace saved credentials in settings or first setup", async () => {
+  for (const scope of ["settings", "provisioning"]) {
+    const s = setup();
+    if (scope === "provisioning") s.run("showProvisioningStage('wifi', settingsFixture)");
+    const prefix = scope === "settings" ? "settings" : "prov";
+    s.run(`el.${prefix}WifiSsid.value = "${scope === "settings" ? "" : "draft"}";
+      el.${prefix}WifiPassword.value = "draft-only"; el.${prefix}WifiCountryCode.value = "";`);
+    s.html[scope + "NetworkWifi"].edit("enabled", false);
+    if (scope === "settings") await s.save();
+    else await s.run("el.provWifiSaveBtn.onclick()");
+    assert.deepEqual(s.payloads()[0].wifi, { ipv4: { enabled: false } });
+  }
+});
+
+test("a dormant malformed IPv4 draft cannot hide a blocking validation error", async () => {
+  const s = setup(fullFeatures, { ...saved, ethernet: { ipv4: { ...dhcp, mode: "static",
+    address: "192.0.2.2", netmask: "255.255.255.0" } } });
+  const eth = s.html.settingsNetworkEthernet;
+  eth.edit("address", "192.0.2.");
+  eth.edit("netmask", "255.0.255.0");
+  eth.edit("dns2", "192.0.2.1");
+  eth.edit("mode", "dhcp");
+  assert.equal(s.field("settings", "ethernet", "address").value, "192.0.2.2");
+  assert.equal(s.field("settings", "ethernet", "netmask").value, "255.255.255.0");
+  await s.save();
+  assert.deepEqual(s.payloads()[0].ethernet.ipv4, { mode: "dhcp", dns2: "192.0.2.1" });
+});
+
+test("restore checks management access after capability filtering before any writes", async () => {
+  for (const features of [fullFeatures, { wifi: true, wifi_ipv4: true, wifi_ap: true }]) {
+    const s = setup(features);
+    const settings = { wifi: { ipv4: { enabled: false }, ap: { policy: "always" } },
+      ethernet: { ipv4: { enabled: !features.ethernet_ipv4 } } };
+    const backup = { format: "betta-panel-backup", layout: { pages: [] }, settings };
+    s.html.settingsBackupFile.files = [{ text: async () => JSON.stringify(backup) }];
+    await s.run("restoreBackup()");
+    assert.match(s.html.settingsBackupMsg.textContent, features.ethernet_ipv4 ? /Keep Ethernet/ : /cannot turn Wi-Fi off/);
+    assert.deepEqual(s.requests, []);
+  }
+  for (const wifi of [{ ssid: null }, { ssid: " " }, { ipv4: { enabled: "false" } }]) {
+    const s = setup();
+    const settings = { wifi, ethernet: { ipv4: { enabled: false } } };
+    const backup = { format: "betta-panel-backup", layout: { pages: [] }, settings };
+    s.html.settingsBackupFile.files = [{ text: async () => JSON.stringify(backup) }];
+    await s.run("restoreBackup()");
+    assert.match(s.html.settingsBackupMsg.textContent, /SSID|Wi-Fi IPv4/);
+    assert.deepEqual(s.requests, []);
+  }
 });
 
 test("validation uses current active fields, allows independent DNS, and focuses backend field errors", async () => {
@@ -215,6 +394,200 @@ test("AP preference changes omit stored secrets, replace explicitly, and reset t
   await s.save();
   assert.deepEqual(s.payloads()[2].wifi.ap, { policy: "auto", clear_password: true });
   assert.match(s.html.settingsNetworkApPasswordInfo.textContent, /generated passphrase/);
+});
+
+test("reset gives feedback at DHCP defaults and leaves station credentials alone", () => {
+  const initial = { ...saved, wifi: { ...saved.wifi, ap: { policy: "auto", password_set: false } } };
+  const s = setup(fullFeatures, initial);
+  const { settingsNetworkReset: reset, settingsNetworkDraftInfo: info } = s.html;
+  reset.fire("click");
+  assert.equal(info.hidden, false);
+  assert.match(info.textContent, /saved defaults/);
+  assert.equal(s.run("editor.settingsDirty"), false);
+  s.html.settingsNetworkWifi.edit("enabled", false);
+  s.html.settingsNetworkEthernet.edit("mode", "static");
+  s.html.settingsNetworkEthernet.edit("address", "198.51.100.44");
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPassword.value = "discard-this-draft";
+  reset.fire("click");
+  assert.equal(s.run("editor.settingsDirty"), false);
+  assert.equal(s.html.settingsNetworkApPolicy.value, "auto");
+  assert.equal(s.html.settingsNetworkApPassword.value, "");
+  assert.equal(s.html.settingsNetworkApClearPassword.checked, false);
+  assert.equal(s.run("JSON.stringify(networkProfilesPayload('settings'))"), "{}");
+  const credentials = `[el.settingsWifiSsid, el.settingsWifiPassword, el.settingsWifiCountryCode, el.settingsWifiBssid]`;
+  s.run(`${credentials}.forEach((field, i) => field.value = ["new-station", "station-draft", "DE", "02:00:00:00:00:01"][i])`);
+  reset.fire("click");
+  assert.deepEqual([...s.run(`${credentials}.map(field => field.value)`)], ["new-station", "station-draft", "DE", "02:00:00:00:00:01"]);
+  assert.equal(s.run("editor.settingsDirty"), true);
+  assert.deepEqual(s.requests, []);
+});
+
+function reopenNetwork(s, delay) {
+  s.run(`
+    setActivePane = pane => { editor.activePane = pane; };
+    const holdNetworkRead = new Promise(resolve => { globalThis.releaseRead = resolve; });
+    loadAppVersion = async () => ${delay === "version" ? "holdNetworkRead" : "undefined"};
+    apiGet = async () => {
+      const old = JSON.parse(JSON.stringify(settingsFixture));
+      ${delay === "settings" ? "await holdNetworkRead;" : ""}
+      return old;
+    };
+    loadI18nLanguage = async () => ${delay === "language" ? "holdNetworkRead" : "undefined"};
+  `);
+  return s.run("el.settingsTabBtn.onclick()");
+}
+
+test("reopening settings cannot undo Reset during version, settings or translation loading", async () => {
+  for (const delay of ["version", "settings", "language"]) {
+    const s = setup(fullFeatures, { ...saved, ethernet: { ipv4: { ...dhcp, enabled: false } } });
+    const read = reopenNetwork(s, delay);
+    await new Promise(resolve => setImmediate(resolve));
+    s.html.settingsNetworkReset.fire("click");
+    s.run("releaseRead()");
+    await read;
+    assert.equal(s.field("settings", "ethernet", "enabled").checked, true, delay);
+    assert.equal(s.html.settingsNetworkApClearPassword.checked, true, delay);
+    assert.equal(s.run("editor.settingsDirty"), true, delay);
+    assert.equal(s.run("el.settingsWifiSsid.value"), "synthetic");
+    assert.deepEqual(s.payloads(), []);
+    s.html.settingsNetworkWifi.edit("enabled", false);
+    assert.equal(s.field("settings", "ethernet", "enabled").disabled, true);
+  }
+});
+
+test("a delayed settings response preserves rapid station edits and single-uplink protection", async () => {
+  const s = setup({ ...fullFeatures, ethernet_ipv4: false });
+  const read = reopenNetwork(s, "settings");
+  await new Promise(resolve => setImmediate(resolve));
+  for (const ssid of ["draft", "new-station"]) {
+    s.run(`el.settingsWifiSsid.value = "${ssid}"; el.settingsWifiPassword.value = "station-draft";`);
+    s.html.settingsWifiCredentials.fire("input");
+  }
+  s.html.settingsNetworkReset.fire("click");
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPolicy.fire("change");
+  s.run("releaseRead()");
+  await read;
+  assert.equal(s.field("settings", "wifi", "enabled").checked, true);
+  assert.equal(s.field("settings", "wifi", "enabled").disabled, true);
+  assert.equal(s.html.settingsNetworkApPolicy.value, "always");
+  assert.equal(s.run("el.settingsWifiPassword.value"), "station-draft");
+  await s.save();
+  const [payload] = s.payloads();
+  assert.equal(payload.wifi.ssid, "new-station");
+  assert.equal(payload.wifi.password, "station-draft");
+  assert.equal(payload.ethernet, undefined);
+});
+
+test("immediate Save survives an older read even after the draft becomes clean, then reloads", async () => {
+  const s = setup(fullFeatures, { ...saved, ethernet: { ipv4: { ...dhcp, enabled: false } } });
+  const read = reopenNetwork(s, "settings");
+  await new Promise(resolve => setImmediate(resolve));
+  s.html.settingsNetworkReset.fire("click");
+  s.response(() => ({ ok: true, json: async () => ({ network_apply: { state: "pending", seconds_remaining: 180 } }) }));
+  await s.save();
+  assert.equal(s.payloads().length, 1);
+  assert.deepEqual(s.payloads()[0].wifi, { ap: { clear_password: true } });
+  assert.deepEqual(s.payloads()[0].ethernet, { ipv4: { enabled: true } });
+  assert.equal(s.run("editor.settingsDirty"), false);
+  s.run("releaseRead()");
+  await read;
+  assert.equal(s.field("settings", "ethernet", "enabled").checked, true);
+  assert.equal(s.html.settingsNetworkApClearPassword.checked, true);
+  s.run(`
+    settingsFixture.ethernet.ipv4.enabled = true;
+    settingsFixture.wifi.ap.password_set = false;
+    receiveNetworkStatus({ apply: { state: "confirmed" } });
+  `);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(await s.run("loadSettings()"), s.run("editor.settingsLoadError"));
+  assert.equal(s.field("settings", "ethernet", "enabled").checked, true);
+  assert.equal(s.html.settingsNetworkApClearPassword.checked, false);
+  assert.equal(s.run("el.settingsWifiSsid.value"), "synthetic");
+  assert.equal(s.run("editor.settingsDirty"), false);
+  assert.equal(s.payloads().length, 1);
+});
+
+test("a late confirmation refresh cannot consume Reset at saved defaults", async () => {
+  const s = setup(fullFeatures, { ...saved, wifi: { ...saved.wifi, ap: { policy: "auto", password_set: false } } });
+  s.run("apiGet = () => new Promise(resolve => { globalThis.finishRefresh = () => resolve(settingsFixture); })");
+  const refresh = s.run("refreshAfterNetworkConfirmation()");
+  s.html.settingsNetworkReset.fire("click");
+  assert.equal(s.run("editor.settingsDirty"), false);
+  s.run("finishRefresh()");
+  await refresh;
+  assert.match(s.html.settingsNetworkDraftInfo.textContent, /saved defaults/);
+  assert.equal(s.html.settingsNetworkDraftInfo.hidden, false);
+  assert.deepEqual(s.payloads(), []);
+});
+
+test("an AP-only reset stays dirty after rollback and a new typed password can override it", async () => {
+  const s = setup({ wifi: true, wifi_ipv4: true, wifi_ap: true });
+  const { settingsNetworkReset: reset, settingsNetworkApClearPassword: clear, settingsNetworkApPassword: password } = s.html;
+  reset.fire("click");
+  s.response(() => ({ ok: true, json: async () => ({ network_apply: { state: "pending", seconds_remaining: 180 } }) }));
+  await s.save();
+  assert.deepEqual(s.payloads()[0].wifi, { ap: { clear_password: true } });
+  assert.equal(s.payloads()[0].ethernet, undefined);
+  s.run("receiveNetworkStatus({ apply: { state: 'rolled_back' } })");
+  assert.equal(s.run("editor.settingsDirty"), true);
+  assert.equal(s.html.settingsNetworkDraftInfo.hidden, false);
+  assert.equal(clear.checked, true);
+  await s.save();
+  assert.deepEqual(s.payloads()[1].wifi, { ap: { clear_password: true } });
+  clear.checked = false;
+  clear.fire("input");
+  password.value = "new-draft-after-save";
+  password.fire("input");
+  s.run("receiveNetworkStatus({ apply: { state: 'confirmed' } })");
+  assert.equal(s.run("editor.settingsDirty"), true);
+  assert.equal(password.value, "new-draft-after-save");
+  await s.save();
+  assert.deepEqual(s.payloads()[2].wifi, { ap: { password: "new-draft-after-save" } });
+  assert.equal(password.value, "");
+});
+
+test("reset keeps the generated AP passphrase choice across rollback and timeout until confirmed", async () => {
+  for (const cancel of [true, false]) {
+    const initial = { ...saved, wifi: { ...saved.wifi, ap: { policy: "always", password_set: true } },
+      ethernet: { ipv4: { ...dhcp, enabled: false, mode: "static", address: "192.0.2.42", netmask: "255.255.255.0", dns1: "192.0.2.1" } } };
+    const s = setup(fullFeatures, initial);
+    const { settingsNetworkReset: reset, settingsNetworkDraftInfo: info, settingsNetworkApClearPassword: clear } = s.html;
+    let apply;
+    s.response((_path, options) => {
+      if (options.method !== "PUT") return { ok: true, json: async () => ({ network: { apply } }) };
+      apply = JSON.parse(options.body).network_cancel ? { state: "rolling_back" } : { state: "pending", seconds_remaining: 180 };
+      return { ok: true, json: async () => ({ ok: true, network_apply: apply }) };
+    });
+    reset.fire("click");
+    assert.match(info.textContent, /Save/);
+    assert.match(s.html.settingsNetworkApPasswordInfo.textContent, /replace.*generated/);
+    assert.equal(s.requests.length, 0);
+    await s.save();
+    assert.deepEqual(s.payloads()[0].wifi, { ap: { policy: "auto", clear_password: true } });
+    assert.deepEqual(s.payloads()[0].ethernet.ipv4, { enabled: true, mode: "dhcp", address: "", netmask: "", dns1: "" });
+    assert.equal(reset.disabled, true);
+    assert.equal(info.hidden, true);
+    assert.equal(s.run("editor.settingsDirty"), false);
+    if (cancel) await s.html.settingsNetworkApply.querySelector("[data-network-cancel]").onclick();
+    else s.tick(180000);
+    apply = { state: "rolled_back", error: cancel ? "ESP_OK" : "ESP_ERR_TIMEOUT" };
+    await s.poll();
+    assert.equal(reset.disabled, false);
+    assert.equal(clear.checked, true);
+    assert.equal(s.run("editor.settingsDirty"), true);
+    assert.equal(s.payloads().length, cancel ? 2 : 1);
+    await s.save();
+    assert.deepEqual(s.payloads().at(-1).wifi, s.payloads()[0].wifi);
+    assert.deepEqual(s.payloads().at(-1).ethernet, s.payloads()[0].ethernet);
+    s.run("receiveNetworkStatus({ apply: { state: 'confirmed' } })");
+    assert.equal(clear.checked, false);
+    assert.equal(s.html.settingsNetworkApPassword.disabled, false);
+    assert.equal(s.run("editor.settingsDirty"), false);
+    assert.equal(s.run("JSON.stringify(networkProfilesPayload('settings'))"), "{}");
+    assert.match(s.html.settingsNetworkApPasswordInfo.textContent, /uses a generated/);
+  }
 });
 
 test("status-only polling hides stale addresses, preserves typed fields, and distinguishes temporary scan limits", async () => {
@@ -289,13 +662,16 @@ test("a trial uses device confirmation, filters reconnect links, and resolves pe
   assert.deepEqual(s.payloads()[2], { network_cancel: true });
   assert.match(panel.querySelector(".network-apply-title").textContent, /restoring/);
   assert.equal(part("confirm").hidden, true);
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPolicy.fire("change");
   s.html.settingsNetworkEthernet.edit("enabled", false);
   action = { state: "rolled_back", seconds_remaining: 0 };
   await s.poll();
   assert.match(panel.querySelector(".network-apply-title").textContent, /restored/);
   assert.equal(s.run("el.saveSettingsBtn.disabled"), false);
   assert.equal(s.field("settings", "wifi", "enabled").checked, false);
-  assert.equal(s.field("settings", "ethernet", "enabled").checked, false);
+  assert.equal(s.field("settings", "ethernet", "enabled").checked, true);
+  assert.equal(s.field("settings", "ethernet", "enabled").disabled, true);
   assert.equal(s.run("editor.settingsDirty"), true);
 });
 
@@ -443,15 +819,15 @@ test("an active AP does not force provisioning, but fresh setup can apply Ethern
   assert.equal(reopened.run("started"), true);
 });
 
-test("first setup can keep the management AP without supplying upstream Wi-Fi credentials", async () => {
+test("an always-on access point cannot bypass Wi-Fi setup on a Wi-Fi-only board", async () => {
   const s = setup({ wifi: true, wifi_ipv4: true, wifi_ap: true, ethernet_ipv4: false });
   s.run("showProvisioningStage('wifi', { wifi: { provisioning_required: true } })");
   s.html.provisioningNetworkApPolicy.value = "always";
   s.html.provisioningNetworkApPolicy.fire("change");
-  s.response(() => ({ ok: true, json: async () => ({ ok: true, rebooting: false, network_apply: { state: "pending", seconds_remaining: 180 } }) }));
   await s.run("el.provWifiSaveBtn.onclick()");
-  assert.deepEqual(s.payloads(), [{ wifi: { ap: { policy: "always" } }, reboot: false }]);
-  assert.equal(s.html.provisioningNetworkApply.hidden, false);
+  assert.deepEqual(s.requests, []);
+  assert.match(s.run("el.provWifiInfo.textContent"), /SSID/);
+  assert.equal(s.html.provisioningNetworkApply.hidden, true);
 });
 
 test("a late poll after logout cannot expose trial details or issue another request", async () => {

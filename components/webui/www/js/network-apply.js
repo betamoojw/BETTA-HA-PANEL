@@ -213,7 +213,7 @@ function renderNetworkApply() {
     dismiss.hidden = active;
   }
   const blocked = allowed && active;
-  for (const node of [el.saveSettingsBtn, el.stackedSaveBtn, networkNode("settingsBackupRestore")]) {
+  for (const node of [el.saveSettingsBtn, el.stackedSaveBtn, networkNode("settingsBackupRestore"), networkNode("settingsNetworkReset")]) {
     if (node) node.disabled = blocked;
   }
   if (el.provWifiSaveBtn) {
@@ -268,7 +268,9 @@ function refreshAfterNetworkConfirmation() {
   if (editor.provisioningStage === "wifi") return advanceAfterNetworkProvisioning();
   if (editor.provisioningStage || editor.settingsDirty || networkStatus.refreshing) return;
   const snapshot = settingsFormSnapshot();
-  const safe = () => !editor.settingsDirty && settingsFormSnapshot() === snapshot && !networkApplyActive();
+  const revision = networkDraftRevision;
+  const safe = () => revision === networkDraftRevision && !editor.settingsDirty &&
+    settingsFormSnapshot() === snapshot && !networkApplyActive();
   return refreshConfirmedNetworkDraft(safe);
 }
 

@@ -176,15 +176,72 @@ class OfflineNetworkTest(unittest.TestCase):
         self.assertEqual(self.request()['ethernet']['ipv4']['address'], '198.51.100.42')
         self.assertEqual(self.network()['wifi']['state'], 'static_ready')
 
-    def test_access_point_only_management_shared_channel_and_clear_password(self):
-        self.start('panels3')
-        self.trial({'wifi': {'ipv4': {'enabled': False}, 'ap': {'policy': 'always', 'password': 'demo-test'}}})
+    def test_last_uplink_is_required_for_either_ap_policy(self):
+        off = {'ipv4': {'enabled': False}}
+        for variant, optional_wired in [('panel86-v1', False), ('panel86-v3', False), ('panel10', True),
+                                        ('panels3', False), ('panel10', False), ('panel4', False),
+                                        ('paneljc', False), ('paneljc-v2', False), ('tab5', False)]:
+            with self.subTest(variant=variant, optional_wired=optional_wired):
+                self.start(variant, wired=optional_wired)
+                wired = 'ethernet' in self.request()
+                other = {'ethernet': off} if wired else {}
+                for policy in ['auto', 'always']:
+                    before = self.path.read_bytes()
+                    for wifi, field in [(off, 'ethernet.ipv4.enabled' if wired else 'wifi.ipv4.enabled'),
+                                        ({'ssid': ''}, 'wifi.ssid'), ({'ssid': '  '}, 'wifi.ssid')]:
+                        result = self.put({'wifi': {**wifi, 'ap': {'policy': policy}}, **other}, 400)
+                        self.assertEqual((result['field'], result['error']), (field, 'no_management_path'))
+                        self.assertEqual(self.network()['apply']['state'], 'idle')
+                        self.assertEqual(self.path.read_bytes(), before)
+                self.trial({'wifi': {'ap': {'policy': 'always'}}})
+                self.put(CONFIRM)
+                if wired:
+                    self.trial({'ethernet': off})
+                    self.put(CONFIRM)
+                before = self.path.read_bytes()
+                self.assertEqual(self.put({'wifi': off}, 400)['error'], 'no_management_path')
+                self.assertEqual(self.path.read_bytes(), before)
+                self.start(variant, wired=optional_wired, reset=False)
+                self.assertTrue(self.request()['wifi']['ipv4']['enabled'])
+                self.assertEqual(self.network()['interface'], 'wifi')
+
+    def test_retained_uplink_required_on_handoff_and_after_timeout(self):
+        self.start()
+        self.trial({'wifi': {'ap': {'policy': 'always'}}})
         self.put(CONFIRM)
+        before = self.path.read_bytes()
+        off = {'ipv4': {'enabled': False}}
+        self.control(wifi='down')
+        self.assertFalse(self.trial({'ethernet': off})['confirmable'])
+        self.control(destination=self.network()['ap']['ip'])
+        self.put(CONFIRM, 409)
+        self.control(advance=179)
+        self.assertEqual(self.network()['apply']['error'], 'ESP_ERR_TIMEOUT')
+        self.assertEqual(self.network()['interface'], 'ethernet')
+        self.assertEqual(self.path.read_bytes(), before)
+        self.control(wifi='up')
+        self.trial({'ethernet': off})
+        self.control(destination=self.network()['ap']['ip'])
+        self.put(CONFIRM, 409)
+        self.control(destination=self.network()['wifi']['ip'])
+        self.put(CONFIRM)
+        self.assertEqual(self.network()['interface'], 'wifi')
+        self.trial({'ethernet': {'ipv4': {'enabled': True}}, 'wifi': off})
+        self.put(CONFIRM)
+        self.assertEqual(self.network()['interface'], 'ethernet')
+        self.assertEqual(self.put({'ethernet': off}, 400)['error'], 'no_management_path')
+
+    def test_legacy_ap_only_recovery_shared_channel_and_clear_password(self):
+        self.start('panels3', 'ap-only')
         self.assertFalse(self.network()['connected'])
         self.assertFalse(self.request()['wifi']['provisioning_required'])
+        self.assertTrue(self.network()['ap']['active'])
+        self.put({'wifi': {'ap': {'policy': 'auto'}}}, 400)
+        self.trial({'wifi': {'ipv4': {'enabled': True}, 'ap': {'password': 'demo-test'}}})
+        self.put(CONFIRM)
         self.assertTrue(self.request()['wifi']['ap']['password_set'])
         self.assertNotIn('demo-test', self.path.read_text(encoding='utf-8'))
-        self.trial({'wifi': {'ipv4': {'enabled': True, 'mode': 'static', 'address': '192.168.4.40',
+        self.trial({'wifi': {'ipv4': {'mode': 'static', 'address': '192.168.4.40',
                                       'netmask': '255.255.255.0'}, 'ap': {'clear_password': True}}})
         self.put(CONFIRM)
         link = self.network()

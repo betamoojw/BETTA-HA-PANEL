@@ -79,6 +79,8 @@ An actual rejection must include the following HTTP status and fields. A browser
   and NTP records to establish actual service recovery. Clock validity alone cannot show a new SNTP exchange.
 - AP, CONFLICT and RECOVER need an independent client. Rejoin after a subnet move. A safe alternate subnet can
   remain in use. Do not assume an immediate move back. WIRED_ONLY uses a separate unprovisioned sample.
+  During AP, verify that the final uplink switch is locked. Interrupt the isolated test signal while keeping
+  the Wi-Fi profile enabled, verify local access, then restore the signal and check automatic reconnection.
 - TIMEOUT follows a Wi-Fi static candidate back to the original DHCP reservation. BROWSER observes an always-on
   AP candidate through the unchanged station after the operator closes the UI. Only the AP can confirm that change.
   Both require an initial reading of at least 165 s, a countdown consistent with an armed 180 s trial,

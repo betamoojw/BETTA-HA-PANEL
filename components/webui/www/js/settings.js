@@ -885,6 +885,8 @@ async function scanWifiNetworks(scope = "settings") {
 async function loadSettings(silent = false) {
   const generation = deviceCapabilityGeneration();
   const networkRevision = networkStatus.revision;
+  const draft = networkDraftReadRevision();
+  const staleDraft = () => draft === null || draft !== networkDraftReadRevision();
   // Only a read started after the latest write settled can replace its hardware values.
   const settledEdit = hardwareEdit?.pending ? null : hardwareEdit;
   if (!silent) {
@@ -899,7 +901,7 @@ async function loadSettings(silent = false) {
       settings.time = await apiGet("/api/settings?time_only=1").catch(() => ({}));
     }
     if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
-    if (haRequest < haAccess.applied || haAccess.saving) return editor.settings;
+    if (haRequest < haAccess.applied || haAccess.saving || staleDraft()) return editor.settings;
     if (typeof settings.ha?.enabled !== "boolean" && typeof settings.time?.ha_enabled === "boolean") {
       settings.ha = { ...settings.ha, enabled: settings.time.ha_enabled, epoch: settings.time.ha_epoch };
     }
@@ -914,6 +916,7 @@ async function loadSettings(silent = false) {
     receiveTimezoneClock(settings.time, clockRequest);
     await loadI18nLanguage(editor.settings?.ui?.language || DEFAULT_UI_LANGUAGE, true);
     if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
+    if (staleDraft()) return editor.settings;
     renderSettings();
     resetSettingsDirty();
     renderRestoreNotice();
@@ -1943,7 +1946,9 @@ async function putSettings(payload, signal) {
 // The Save button is highlighted while one of them
 // differs from what the panel has stored, and leaving the editor asks first, like unsaved layout edits.
 function settingsSaveFields() {
-  return [el.settingsWifiSsid, el.settingsWifiPassword, el.settingsWifiCountryCode, el.settingsWifiBssid,
+  const station = networkStationEnabled("settings")
+    ? [el.settingsWifiSsid, el.settingsWifiPassword, el.settingsWifiCountryCode, el.settingsWifiBssid] : [];
+  return [...station,
     ...networkFormFields(),
     el.settingsHaUrl, el.settingsHaToken, el.settingsHaRestEnabled, el.settingsMqttEnabled, el.settingsMqttHost,
     el.settingsMqttPort, el.settingsMqttTls, el.settingsMqttUsername, el.settingsMqttPassword,
@@ -2442,20 +2447,18 @@ async function saveWifiProvisioning() {
   clearNetworkFieldError("provisioning");
   const wifi = networkWifiValues("provisioning");
   const password = el.provWifiPassword?.value || "";
-  const supported = networkLegacyWifiAvailable();
-  const stationEnabled = networkDrafts.provisioning.profiles.wifi?.fields.enabled.checked !== false;
-  const wired = networkSupported("ethernet_ipv4");
-  const local = networkSupported("wifi_ap") && networkNode("provisioningNetworkApPolicy")?.value === "always";
-  if (supported && stationEnabled && !wifi.ssid && !wired && !local) {
+  const stationEnabled = networkStationEnabled("provisioning");
+  const wired = networkSupported("ethernet_ipv4") && networkDrafts.provisioning.profiles.ethernet?.fields.enabled.checked;
+  if (stationEnabled && !wifi.ssid && !wired) {
     setProvisioningInfo("wifi", t("provision.wifi.required_ssid"), true);
     return;
   }
-  if (supported && wifi.ssid && !wifi.country_code) {
+  if (stationEnabled && wifi.ssid && !wifi.country_code) {
     setProvisioningInfo("wifi", t("provision.wifi.required_country"), true);
     return;
   }
   const network = networkProfilesPayload("provisioning");
-  if (supported && wifi.ssid && (!networkEnhanced() || networkWifiChanged("provisioning", wifi) || password)) {
+  if (stationEnabled && wifi.ssid && (!networkEnhanced() || networkWifiChanged("provisioning", wifi) || password)) {
     network.wifi = { ...network.wifi, ...wifi, ...(password ? { password } : {}) };
   }
   if (!Object.keys(network).length) {
@@ -2546,7 +2549,7 @@ async function saveSettings() {
   const wifi = networkWifiValues("settings");
   const wifiPassword = el.settingsWifiPassword.value || "";
   const wifiBssidRaw = el.settingsWifiBssid?.value || "";
-  const writeWifi = networkLegacyWifiAvailable() && (!networkEnhanced() ||
+  const writeWifi = networkStationEnabled("settings") && (!networkEnhanced() ||
     networkWifiChanged("settings", wifi) || wifiPassword || (wifiBssidRaw.trim() && !wifi.bssid));
   const haUrl = el.settingsHaUrl.value.trim();
   const haToken = el.settingsHaToken.value.trim();
@@ -2634,32 +2637,36 @@ async function saveSettings() {
   const fields = settingsSaveFields().map(input => [input, settingsFieldValue(input)]);
   const before = editor.settingsBaseline;
   const generation = deviceCapabilityGeneration();
+  if (payload.wifi || payload.ethernet) networkDraftRevision++;
   settingsSaving = true;
   setStatus(t("status.saving_settings"));
   try {
     const result = await writeHardwareSettings(rememberHardwareEdit(payload.hardware), payload);
     if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return;
-    const clear = new Map();
-    if (payload.wifi?.password) clear.set(el.settingsWifiPassword, "");
-    if (payload.wifi?.ap?.password || payload.wifi?.ap?.clear_password) {
-      clear.set(networkNode(networkApInputs.password), "");
-      clear.set(networkNode(networkApInputs.clear_password), false);
-    }
-    const submitted = JSON.stringify(fields.map(([input, value]) => {
-      if (!clear.has(input)) return value;
-      const replacement = clear.get(input);
-      if (settingsFieldValue(input) === value) {
-        if (input.type === "checkbox") input.checked = replacement;
-        else input.value = replacement;
-      }
-      return replacement;
-    }));
+    const clearPasswords = new Set();
+    if (payload.wifi?.password) clearPasswords.add(el.settingsWifiPassword);
+    const ap = payload.wifi?.ap;
+    if (ap?.password || ap?.clear_password) clearPasswords.add(networkNode(networkApInputs.password));
+    const apReset = ap?.clear_password ? networkNode(networkApInputs.clear_password) : null;
+    const apResetIndex = apReset ? fields.findIndex(([input]) => input === apReset) : -1;
+    const values = fields.map(([input, value]) => {
+      if (!clearPasswords.has(input)) return value;
+      if (settingsFieldValue(input) === value) input.value = "";
+      return "";
+    });
+    const submitted = JSON.stringify(values);
     editor.settingsBaseline = submitted;
     updateSettingsDirty();
     const settleDraft = networkDraftAfterSave("settings", payload);
     const settled = confirmed => {
-      if (!confirmed && editor.settingsBaseline === submitted) {
-        editor.settingsBaseline = before;
+      if (editor.settingsBaseline === submitted) {
+        // Keep the non-secret choice in the draft on rollback. Only consume it on confirmation.
+        if (!confirmed) editor.settingsBaseline = before;
+        else if (apResetIndex >= 0) {
+          apReset.checked = false;
+          values[apResetIndex] = false;
+          editor.settingsBaseline = JSON.stringify(values);
+        }
         updateSettingsDirty();
       }
       settleDraft(confirmed);

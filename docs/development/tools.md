@@ -56,7 +56,8 @@ python -X utf8 tools/editor_local.py --variant panel10 --panel10-ethernet --netw
 - **Network profiles** — `dhcp` and `static` configure each supported uplink. ETH-2RO v1 and v3 have Ethernet.
   Panel10 needs `--panel10-ethernet`. `fallback` starts with a disconnected cable and `no-lease` with no wired DHCP lease.
   The toolbar changes link availability. Ethernet takes priority once it has an address.
-- **Access point** — `ap-only` disables both uplinks. `ap-sta` keeps the management AP active alongside Wi-Fi.
+- **Access point** — `ap-only` loads a legacy profile for testing recovery. Re-enable an uplink before saving network changes.
+  Use `ap-sta` to test an always-on management AP alongside Wi-Fi. Drop the simulated link to test an outage.
   The simulator switches recovery AP availability immediately. It never changes host adapters or routes.
 - **Trials** — Save a change, then keep it or roll back. Select **Interrupt browser** to simulate a lost status poll.
   Reconnect links select a simulated destination on loopback. Each changed, enabled path must be ready.

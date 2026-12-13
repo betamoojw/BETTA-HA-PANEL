@@ -64,8 +64,8 @@ class Transcript:
         net = {}
         for name in ("wifi", "ethernet"):
             wifi = name == "wifi"
-            enabled = (wifi or wired) and step != "only" and (wifi or case != "AP")
-            up = enabled and (step not in {"wired_only", "rescue"} if wifi else
+            enabled = (wifi or wired) and (wifi or case != "AP")
+            up = enabled and (step not in {"wired_only", "rescue", "only"} if wifi else
                               case in {"CAP", "ETH", "WIFI", "FAILOVER", "NOLEASE", "WIRED_ONLY"}
                               and step != "unplug")
             ready = up and (wifi or step != "no_lease")

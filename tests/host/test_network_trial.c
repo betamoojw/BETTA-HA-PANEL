@@ -5,6 +5,7 @@
 #include <string.h>
 typedef struct cJSON cJSON;
 #include "net/network_service.h"
+#include "device_capabilities.h"
 
 typedef enum
 {
@@ -33,19 +34,22 @@ static uint32_t live_address, wired_address;
 #define lwip_htonl(n) (n)
 static int64_t esp_timer_get_time(void) { return clock_us; }
 static uint32_t interface_address(unsigned mask) { return addresses[mask == NETWORK_CHANGE_STA ? 0 : mask == NETWORK_CHANGE_ETH ? 1 : 2]; }
+static bool station_expected(const runtime_settings_t *settings);
 static esp_err_t apply_profiles(const runtime_settings_t *settings, unsigned changes, bool boot)
 {
     assert(!boot && !locked);
     ++applied;
     clock_us += apply_time;
+    /* The worker loads both profiles, including the unchanged side of a handoff. */
+    s_sta_expected = station_expected(settings);
+    s_eth_enabled = settings->ethernet_ipv4.enabled;
+    s_ap_always = settings->wifi_ap_always;
     if (changes & NETWORK_CHANGE_ETH)
     {
-        s_eth_enabled = settings->ethernet_ipv4.enabled;
         wired_address = settings->ethernet_ipv4.address;
     }
     if (!(changes & NETWORK_CHANGE_STA)) return ESP_OK;
     live_address = settings->wifi_ipv4.address;
-    s_sta_expected = settings->wifi_ipv4.enabled;
     if (cancel_during_apply)
     {
         cancel_during_apply = false;
@@ -127,6 +131,8 @@ static void prepare(void)
     assert(settings);
     settings[0].wifi_ipv4 = (ipv4_profile_t){.enabled = true, .static_ip = true, .address = 2};
     settings[1].wifi_ipv4 = (ipv4_profile_t){.enabled = true, .address = 1};
+    strcpy(settings[0].wifi_ssid, "fixture");
+    strcpy(settings[1].wifi_ssid, "fixture");
     assert(network_service_prepare((network_trial_t){.settings = settings, .changes = NETWORK_CHANGE_STA, .revision = 7},
                                    &start_reply) == ESP_OK);
 }
@@ -136,6 +142,81 @@ static void start_candidate(void)
     network_service_release(start_reply, true);
     clock_us += APPLY_DELAY_US;
     network_trial_step(clock_us);
+}
+
+static void test_management_path(void)
+{
+    device_capabilities_t caps = {.wifi = true, .wifi_ap = true, .ethernet = true};
+    runtime_settings_t candidate = {0};
+    network_field_error_t error = network_management_error(&candidate, &caps);
+    assert(!strcmp(error.code, "no_management_path") && !strcmp(error.field, "ethernet.ipv4.enabled"));
+    candidate.wifi_ap_always = true;
+    assert(network_management_error(&candidate, &caps).code);
+    candidate.wifi_ipv4.enabled = true;
+    assert(!strcmp(network_management_error(&candidate, &caps).field, "wifi.ssid"));
+    strcpy(candidate.wifi_ssid, "  ");
+    assert(network_management_error(&candidate, &caps).code);
+    strcpy(candidate.wifi_ssid, "fixture");
+    assert(!network_management_error(&candidate, &caps).code);
+    candidate.wifi_ipv4.enabled = false;
+    candidate.ethernet_ipv4.enabled = true;
+    assert(!network_management_error(&candidate, &caps).code);
+    caps.ethernet = false;
+    assert(!strcmp(network_management_error(&candidate, &caps).field, "wifi.ipv4.enabled"));
+    caps.wifi_ap = false;
+    assert(!strcmp(network_management_error(&candidate, &caps).field, "wifi.ipv4.enabled"));
+    candidate.wifi_ipv4.enabled = true;
+    assert(!network_management_error(&candidate, &caps).code);
+
+    /* AP already on. The old Ethernet address cannot confirm a transition to AP-only management. */
+    prepare();
+    s_trial.settings->wifi_ipv4.enabled = false;
+    s_trial.changes = NETWORK_CHANGE_STA | NETWORK_CHANGE_ETH;
+    s_trial.settings[0].wifi_ap_always = s_trial.settings[1].wifi_ap_always = true;
+    start_candidate();
+    addresses[1] = 42;
+    addresses[2] = 0;
+    assert(!confirmable(42));
+    addresses[2] = 77;
+    assert(!confirmable(42) && !confirmable(77));
+    assert(network_service_cancel(&cancel_reply));
+    network_service_release(cancel_reply, false);
+    network_trial_step(clock_us);
+
+    /* When dropping Ethernet, only a ready retained station can confirm. */
+    prepare();
+    s_trial.settings[1].ethernet_ipv4.enabled = true;
+    s_trial.settings[1].wifi_ipv4 = s_trial.settings[0].wifi_ipv4;
+    s_trial.settings[0].wifi_ap_always = s_trial.settings[1].wifi_ap_always = true;
+    s_trial.changes = NETWORK_CHANGE_ETH;
+    addresses[0] = 0;
+    start_candidate();
+    assert(!confirmable(42) && !confirmable(77));
+    addresses[0] = 2;
+    assert(confirmable(2) && !confirmable(42) && !confirmable(77));
+    assert(network_service_cancel(&cancel_reply));
+    network_service_release(cancel_reply, false);
+    network_trial_step(clock_us);
+    assert(!network_service_busy() && !s_trial.settings);
+
+    /* As on the dual-interface panel, try Ethernet alone with a newly enabled AP.
+     * An AP address cannot substitute for a missing lease. Do not confirm the trial. */
+    prepare();
+    s_trial.settings[0].ethernet_ipv4.enabled = s_trial.settings[1].ethernet_ipv4.enabled = true;
+    s_trial.settings[0].wifi_ipv4.enabled = false;
+    s_trial.settings[0].wifi_ap_always = true;
+    s_trial.changes = NETWORK_CHANGE_STA | NETWORK_CHANGE_AP;
+    addresses[0] = addresses[1] = 0;
+    addresses[2] = 77;
+    start_candidate();
+    assert(!confirmable(77));
+    addresses[1] = 42;
+    clock_us = s_deadline - 1;
+    assert(confirmable(42));
+    network_trial_step(++clock_us);
+    assert(s_state == TRIAL_ROLLED_BACK && s_trial_error == ESP_ERR_TIMEOUT);
+    assert(s_eth_enabled && s_sta_expected && !s_ap_always && !s_trial.settings);
+    puts("PASS: last uplink, blank SSID, both AP policies and dual DHCP rollback at 180 seconds");
 }
 
 static void test_trial_and_confirmation(void)
@@ -198,9 +279,11 @@ static void test_trial_and_confirmation(void)
 static void start_ethernet(void)
 {
     live_address = 2;
-    s_sta_expected = true;
     runtime_settings_t *settings = calloc(2, sizeof(*settings));
     assert(settings);
+    settings[0].wifi_ipv4.enabled = settings[1].wifi_ipv4.enabled = true;
+    strcpy(settings[0].wifi_ssid, "fixture");
+    strcpy(settings[1].wifi_ssid, "fixture");
     settings[0].ethernet_ipv4 = (ipv4_profile_t){.enabled = true, .static_ip = true, .address = 42};
     settings[1].ethernet_ipv4 = (ipv4_profile_t){.enabled = true};
     assert(network_service_prepare((network_trial_t){.settings = settings, .changes = NETWORK_CHANGE_ETH, .revision = 7},
@@ -303,5 +386,6 @@ int main(void)
     test_cancel_order();
     test_failed_replies();
     test_stalled_and_superseded_replies();
+    test_management_path();
     puts("PASS: dual-interface reply ordering, arbitration, disconnects, allocation failures and deadlines");
 }

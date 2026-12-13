@@ -221,7 +221,9 @@ class NetworkDVT(unittest.TestCase):
     def test_ap_and_rollback_faults(self):
         for case, step, path, keys, value in [
             ("AP", "dual", api.NETWORK, ["network", "ap", "channel"], 7),
-            ("AP", "only", api.NETWORK, ["network", "wifi", "configured_enabled"], True),
+            ("AP", "only", api.NETWORK, ["network", "wifi", "configured_enabled"], False),
+            ("AP", "only", api.SETTINGS, ["wifi", "ipv4", "enabled"], False),
+            ("AP", "only", api.NETWORK, ["network", "wifi", "link_up"], True),
             ("RECOVER", "rescue", api.NETWORK, ["network", "ap", "clients"], 0),
             ("CONFLICT", "conflict", api.NETWORK, ["network", "ap", "ip"], "192.168.4.1"),
             ("CANCEL", "cancelled", api.NETWORK, ["network", "apply", "error"], "ESP_ERR_TIMEOUT"),

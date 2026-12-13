@@ -82,14 +82,14 @@ CASES = {
     "WIRED_ONLY": Case("无 STA 凭据的有线启动", (
         Step("wired_only", "ethernet", "使用无 STA 凭据的独立样机，插线冷启动。不得清空在用面板。"),
     ), ("比对有线租约、启动日志和首次配网页面。",), True),
-    "AP": Case("AP+STA 与独立 AP", (
+    "AP": Case("常驻 AP 与 Wi-Fi 上行保护", (
         Step("base", "wifi", "从 Wi-Fi DHCP 和自动 AP 开始。在双接口板上先经授权禁用有线并确认。"),
         AP_TRIAL,
         Step("dual", "ap", "客户端加入 AP，从 AP 管理地址确认，再核对 STA 与 AP 同信道。"),
-        Step("only", "ap", "保持 AP 始终开启，禁用全部上游并通过 AP 确认。"),
-        Step("rejoin", "wifi", "仅恢复 STA，从 STA 地址确认后核对 AP+STA。"),
+        Step("only", "ap", "保持 AP 始终开启，检查网页无法关闭最后一个上行。仅中断隔离测试路由器的 Wi-Fi 信号，再经 AP 核对。"),
+        Step("rejoin", "wifi", "恢复测试路由器的 Wi-Fi 信号，等待 STA 自动重新连接，核对 AP+STA。"),
         Step("normal", "wifi", "断开 AP 客户端，恢复自动策略并确认，等待 AP 退出。"),
-    ), (AP_LEASE, "记录同信道和仅 AP 时无上游，确认原上游配置已恢复。")),
+    ), (AP_LEASE, "记录最后一个上行开关已锁定、同信道及掉线时 AP 仍可用，确认上行设置未变。")),
     "CONFLICT": Case("AP 子网冲突及备用地址", (
         Step("dual", "ap", "有线断开。开启常驻 AP 和 STA，先接无冲突的隔离路由器。"),
         Step("conflict", "backup_ap", "将测试 STA 租约切到 192.168.4.0/24，重新加入备用 AP。"),

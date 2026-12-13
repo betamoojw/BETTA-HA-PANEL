@@ -202,10 +202,19 @@ Ethernet takes priority only once it has a usable address. An unplugged cable or
 
 - **Wi-Fi station** and **Ethernet** have separate enable switches and IPv4 profiles. Use DHCP unless you know an unused address
   and the subnet mask. A gateway is optional; without one, access is limited to the local subnet. Use an IP address instead of a
-  hostname if no DNS server can resolve it. Switching to DHCP or disabling an interface retains its static entries.
-- **Access point** defaults to automatic setup/recovery. Select **Always on** for local management alongside an uplink or with
-  both uplinks disabled. It serves its own DHCP clients; it does not forward their traffic. Use the password set by the administrator,
-  or read the generated one in the panel's network popup. With Wi-Fi station connected, the station sets the shared radio channel.
+  hostname if no DNS server can resolve it. Switching to DHCP or disabling an interface keeps valid static entries
+  and restores the saved value of a malformed address. Disabling Wi-Fi leaves the saved station credentials untouched.
+- **Keep one connection enabled.** Wi-Fi stays enabled on Wi-Fi-only panels. You can still change its network and IPv4 settings.
+  On a dual-interface panel, enable Ethernet before turning off Wi-Fi. To turn off Ethernet, first enable Wi-Fi and enter its
+  network name (SSID). The editor locks the last switch. Confirm the change from the remaining connection.
+- **Access point** defaults to automatic setup and recovery. **Always on** adds a local management connection.
+  Neither option replaces Wi-Fi or Ethernet. The access point serves its own DHCP clients without forwarding traffic.
+  Use the administrator's password or read the generated one in the panel's network popup.
+  If an older configuration left both connections off, join the access point and enable one connection before saving network changes.
+- **Reset IPv4 and access point options** edits the form only. It enables supported uplinks, selects DHCP, clears static entries,
+  and selects automatic access point mode with a generated passphrase. Wi-Fi station credentials stay unchanged.
+  You can reset or edit the form as soon as you reopen Settings. A pending read keeps your changes.
+  Select **Save** to apply. If a trial rolls back, the same open form keeps the reset choices for another attempt.
 - Reconnect and sign in at a displayed management address to **Confirm network settings**. A changed, enabled uplink must be
   ready; for example, a working cable alone does not confirm new Wi-Fi credentials. If a DHCP address is not known in advance,
   find it on the panel or router. Unconfirmed changes roll back after three minutes, including if the browser closes. Power loss

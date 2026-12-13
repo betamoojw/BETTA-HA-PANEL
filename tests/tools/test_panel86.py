@@ -61,11 +61,12 @@ class Panel86Tests(unittest.TestCase):
 
     def test_bounded_network_trial(self):
         units = [("net/network_service.c", [
-            "network_service_busy", "confirmable", "forget_trial", "network_trial_step",
+            "station_expected", "network_service_busy", "confirmable", "forget_trial", "network_trial_step",
             "network_service_prepare", "network_service_release", "network_service_confirm",
             "network_service_finish", "network_service_cancel",
-        ]), ("api/api_settings.c", ["send_json", "send_network_trial_reply", "handle_network_control"])]
-        self.run_c("test_network_trial.c", units, stub_headers=("cJSON.h",))
+        ]), ("settings/runtime_settings.c", ["runtime_settings_has_wifi"]),
+            ("api/api_settings.c", ["send_json", "network_management_error", "send_network_trial_reply", "handle_network_control"])]
+        self.run_c("test_network_trial.c", units, flags=("-DAPP_NETWORK_WIFI=1",), stub_headers=("cJSON.h",))
 
     def test_ipv4_client_and_dns(self):
         units = [("net/ipv4_client.c", [

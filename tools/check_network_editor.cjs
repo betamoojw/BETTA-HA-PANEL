@@ -55,11 +55,12 @@ async function checkBounds(page) {
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push("horizontal document overflow");
     for (const group of document.querySelectorAll("#localNetworkBar,.network-apply,.provisioning-card," +
         "#settingsNetworkWifiGroup,#settingsNetworkEthernetGroup,#settingsNetworkApGroup,.network-ip-fields")) {
-      if (!group.getClientRects().length) continue;
+      if (!group.checkVisibility()) continue;
       const box = group.getBoundingClientRect();
       if (box.left < -1 || box.right > innerWidth + 1) issues.push(group.id || group.className);
       for (const field of group.querySelectorAll("input,select,button,a,summary")) {
-        if (!field.getClientRects().length) continue;
+        // Chromium can retain layout rectangles for controls inside a collapsed <details>.
+        if (!field.checkVisibility()) continue;
         const b = field.getBoundingClientRect();
         if (b.width && (b.left < box.left - 1 || b.right > box.right + 1 ||
             b.top < box.top - 1 || b.bottom > box.bottom + 1)) {
@@ -143,7 +144,7 @@ async function run(browser, url, name, lang, mobile) {
     const file = dest + "-" + id + ".png";
     await page.screenshot({path: file, fullPage: !focus, animations: "disabled", style: "#demo-pointer{display:none}"});
     shots.push(path.basename(file));
-    if (video && /static|ap-sta|ap-only/.test(id)) {
+    if (video && /static|ap-sta|wifi-required/.test(id)) {
       const group = id.includes("static") ? "#settingsNetworkEthernetGroup" : "#settingsNetworkApGroup";
       await $(group).evaluate(node => node.scrollIntoView({block: "center", behavior: "instant"}));
     }
@@ -178,6 +179,12 @@ async function run(browser, url, name, lang, mobile) {
       await $("#provWifiSaveBtn").waitFor();
       assert.equal(await $("#provisioningNetworkEthernet").isVisible(), false);
       await shot("01-first-setup");
+      const wifiOptions = "#provWifiCredentials details > summary";
+      await click(wifiOptions);
+      const wifiSwitch = $('#provisioningNetworkWifi [data-network-field="enabled"]');
+      assert.ok(await wifiSwitch.isVisible() && await wifiSwitch.isChecked() && await wifiSwitch.isDisabled());
+      await checkBounds(page);
+      await click(wifiOptions);
       await click("#provScanWifiBtn");
       await $("#provWifiScanResults option:nth-child(3)").waitFor({state: "attached"});
       await select("#provWifiScanResults", {index: 1});
@@ -186,6 +193,9 @@ async function run(browser, url, name, lang, mobile) {
       await shot("02-scan");
       await trialStart("#provWifiSaveBtn");
       await shot("03-confirm");
+      await click(wifiOptions);
+      await checkBounds(page);
+      await click(wifiOptions);
       await click(prov + " [data-network-confirm]");
       await $("#provHaSkipBtn").waitFor();
       await shot("04-skip-ha");
@@ -197,6 +207,29 @@ async function run(browser, url, name, lang, mobile) {
     assert.equal(await $("#settingsNetworkWifi").isVisible(), true);
     assert.equal(await $("#settingsNetworkApGroup").isVisible(), true);
     await upstream(wired ? "ethernet" : "wifi");
+    const sta = '#settingsNetworkWifi [data-network-field="enabled"]';
+    const cable = field("enabled");
+    assert.ok(await $(sta).isChecked());
+    assert.equal(await $(sta).isDisabled(), !wired);
+    if (wired) {
+      for (const policy of ["auto", "always"]) {
+        await select("#settingsNetworkApPolicy", policy);
+        for (const [first, last] of [[sta, cable], [cable, sta]]) {
+          await click(first);
+          assert.ok(await $(last).isDisabled() && await $(last).isChecked());
+          await click(first);
+          assert.ok(await $(last).isEnabled());
+        }
+      }
+      await select("#settingsNetworkApPolicy", "auto");
+      const ssid = $("#settingsWifiSsid");
+      const previous = await ssid.inputValue();
+      await ssid.fill("");
+      assert.ok(await $(cable).isDisabled());
+      await ssid.fill(previous);
+      assert.ok(await $(cable).isEnabled());
+      assert.equal(await page.evaluate(() => editor.settingsDirty), false);
+    }
     if (name === "s3") {
       await state("confirmed");
       await shot("05-wifi", mobile ? "#settingsNetworkOverview" : null);
@@ -207,15 +240,16 @@ async function run(browser, url, name, lang, mobile) {
       await state("confirmed");
       await page.waitForFunction(() => networkStatus.network.ap.active && !networkStatus.refreshing);
       await shot("06-ap-sta", mobile ? "#settingsNetworkApGroup" : null);
-      await click('#settingsNetworkWifi [data-network-field="enabled"]');
-      await trialStart(save);
-      await click(apply + " [data-network-confirm]");
-      await state("confirmed");
-      await upstream("none");
+      assert.ok(await $(sta).isChecked() && await $(sta).isDisabled());
       await page.reload();
       await $("#settingsNetworkApInfo").waitFor();
-      assert.equal(await $("#settingsWifiCredentials").isVisible(), false);
-      await shot("07-ap-only", mobile ? "#settingsNetworkApGroup" : null);
+      await page.waitForFunction(() => window.localEditorReady);
+      await upstream("wifi");
+      assert.ok(await $(sta).isChecked() && await $(sta).isDisabled());
+      assert.equal(await $("#settingsNetworkApPolicy").inputValue(), "always");
+      assert.ok(await $("#settingsWifiCredentials").isVisible());
+      assert.ok(await $("#settingsNetworkWifi [data-network-uplink-hint]").isVisible());
+      await shot("07-wifi-required", mobile ? "#settingsNetworkWifiGroup" : null);
     } else if (name === "eth-2ro") {
       await shot("01-priority", mobile ? "#settingsNetworkOverview" : null);
       await select("#local-ethernet", "no_lease");
@@ -270,6 +304,30 @@ async function run(browser, url, name, lang, mobile) {
                  mobile ? (wired ? "#settingsNetworkEthernetGroup" : "#settingsNetworkWifiGroup") : null);
     }
     await checkBounds(page);
+    if (wired && !video) {
+      // Exercise the real form, trial and reload together, including an always-on management AP.
+      for (const [wifiOn, ethOn] of [[false, true], [true, false], [true, true]]) {
+        // Enable the replacement before unchecking the previous uplink.
+        if (wifiOn) await $(sta).check();
+        if (ethOn) await $(cable).check();
+        if (!wifiOn) await $(sta).uncheck();
+        if (!ethOn) await $(cable).uncheck();
+        const policy = wifiOn && ethOn ? "auto" : "always";
+        await select("#settingsNetworkApPolicy", policy);
+        await trialStart(save);
+        await click(apply + " [data-network-confirm]");
+        await state("confirmed");
+        await page.reload();
+        await page.waitForFunction(() => window.localEditorReady && networkStatus.loaded);
+        await upstream(ethOn ? "ethernet" : "wifi");
+        assert.equal(await $(sta).isChecked(), wifiOn);
+        assert.equal(await $(cable).isChecked(), ethOn);
+        assert.equal(await $(sta).isDisabled(), !ethOn);
+        assert.equal(await $(cable).isDisabled(), !wifiOn);
+        assert.equal(await $("#settingsNetworkApPolicy").inputValue(), policy);
+        await checkBounds(page);
+      }
+    }
     assert.deepEqual(errors, []);
     checks.push({name, lang, viewport, screenshots: shots});
     console.log("PASS", prefix, shots.length, "screenshots");

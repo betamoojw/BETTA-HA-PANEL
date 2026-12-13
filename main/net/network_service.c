@@ -234,14 +234,16 @@ static bool confirmable(uint32_t destination)
     {
         return false;
     }
-    unsigned required = 0, ready = 0, arrived = 0;
-    if (s_sta_expected)
+    const unsigned uplinks = (s_sta_expected ? NETWORK_CHANGE_STA : 0) | (s_eth_enabled ? NETWORK_CHANGE_ETH : 0);
+    if (!uplinks)
     {
-        required |= s_trial.changes & NETWORK_CHANGE_STA;
+        return false;
     }
-    if (s_eth_enabled)
+    unsigned required = s_trial.changes & uplinks, ready = 0, arrived = 0;
+    /* Dropping one path must leave a usable uplink, even if the AP stays reachable. */
+    if (!required && (s_trial.changes & (NETWORK_CHANGE_STA | NETWORK_CHANGE_ETH)))
     {
-        required |= s_trial.changes & NETWORK_CHANGE_ETH;
+        required = uplinks;
     }
     if (s_ap_always)
     {

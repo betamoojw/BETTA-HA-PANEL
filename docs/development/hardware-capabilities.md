@@ -74,6 +74,12 @@ is `auto` or `always`. An administrator can provide an AP `password` (8–63 pri
 `clear_password: true` to return to a random passphrase. The read response carries only `password_set`.
 STA retains its existing credential fields; an explicit empty `wifi.password` selects an open network.
 
+For a network trial, the merged candidate must enable supported Ethernet or a Wi-Fi station with a nonblank SSID.
+Wi-Fi-only panels must keep the station enabled. Both AP policies follow this rule. Otherwise the API returns
+HTTP 400 with `no_management_path` before starting the trial. Older AP-only configurations still load at boot.
+The editor allows re-enabling an uplink and checks restored profiles after filtering unsupported interfaces.
+Unrelated settings remain editable.
+
 The public file is version 2. Version 1 and missing network fields migrate to enabled DHCP clients on supported
 interfaces and automatic AP policy. Public JSON never carries the AP password. The AP NVS record uses the same
 alternating generation as the other secrets, without changing the older secret record's binary layout. Backup
@@ -97,7 +103,8 @@ eligibility separately from `scan_supported`; scanning retains the existing inst
 Once `apply.confirmable` is true, PUT `{"network_confirm":true}` alone on that address. Confirmation requires a request
 on a ready management address and each changed, enabled upstream with a configured target to be ready. If an intended
 interface changed and remains enabled, confirm there, not via an unchanged fallback. Changing a persistent AP also
-requires it to be up. Confirmation does not test Internet or Home Assistant access. An administrator may PUT
+requires it to be up. When disabling an uplink, the retained one must be ready. If only the uplink is disabled,
+confirm at the remaining address. Confirmation does not test Internet or Home Assistant access. An administrator may PUT
 `{"network_cancel":true}` alone to restore the previous live profiles. No second write is accepted while applying a trial.
 
 The candidate stays in RAM. Timeout, driver error, a rejected commit or an interrupted power supply before confirmation
@@ -124,7 +131,7 @@ coprocessor initialization request instead.
 
 | Physical check | Additional scenario |
 | --- | --- |
-| Native `panels3` | AP-only, AP+STA, off/on recovery, minimum free heap and network/HTTP stack after a trial |
+| Native `panels3` | Wi-Fi switch locked under both AP policies, AP+STA, recovery after signal loss, minimum free heap and network/HTTP stack after a trial |
 | Hosted P4: `panel4`, `paneljc`, `paneljc-v2`, `tab5` | AP+STA on the pinned C6 adapter; actual channel, failed C6 and recovery. Check Tab5 cold start and radio power ordering |
 | ETH-2RO v1 and v3 | Start without Wi-Fi credentials; cable down/up, no DHCP, fallback/failback, multicast and HA/MQTT/SNTP reconnection. Observe both relay outputs throughout |
 | `panel10` with the explicit IP101 overlay | Repeat cable/failover with the external PHY; also verify the default image offers no Ethernet controls |

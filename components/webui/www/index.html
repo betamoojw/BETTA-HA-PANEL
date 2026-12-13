@@ -88,6 +88,7 @@
     <label class="row"><input type="checkbox" data-network-field="enabled" />
       <span data-i18n-key="network.enabled">Enable interface</span>
     </label>
+    <p class="meta no-shorten" data-network-uplink-hint hidden></p>
     <div class="form" data-network-addressing>
       <label><span data-i18n-key="network.mode">IPv4 address mode</span>
         <select data-network-field="mode">
@@ -603,10 +604,10 @@
           <h2 id="settingsWifiHeading" data-i18n-key="settings.nav.network">Network</h2>
           <div class="form">
             <div id="settingsNetworkOverview" class="meta no-shorten"></div>
-            <div id="settingsNetworkDraftInfo" class="meta no-shorten" hidden data-i18n-key="network.unsaved">Network changes have not been saved.</div>
             <div id="settingsNetworkTrialHint" class="meta no-shorten" hidden data-i18n-key="network.review_hint">Saving network changes can disconnect this browser. Reconnect and confirm them before the panel rolls them back.</div>
             <div>
               <button id="settingsNetworkReset" class="btn small" type="button" hidden data-i18n-key="network.reset">Reset IPv4 and access point options</button>
+              <div id="settingsNetworkDraftInfo" class="meta no-shorten" role="status" hidden data-i18n-key="network.unsaved">Network changes have not been saved.</div>
             </div>
           </div>
           <div id="settingsNetworkWifiGroup" class="form">

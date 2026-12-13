@@ -14,6 +14,14 @@ const networkSupported = feature => !deviceCapabilitiesLegacy() && deviceCapabil
 const networkEnhanced = () => [...Object.values(networkProfileFeatures), "wifi_ap"].some(networkSupported);
 const networkLegacyWifiAvailable = () => deviceCapability("wifi") !== false;
 
+// Status polls do not edit the form. A reset can leave the same field values,
+// and Save can clear the dirty flag before a previous settings read returns.
+let networkDraftRevision = 0;
+
+function networkDraftReadRevision() {
+  return settingsSaving || networkStatus.settle ? null : networkDraftRevision;
+}
+
 function networkProfileDefaults() {
   return { enabled: true, mode: "dhcp", ...Object.fromEntries(networkIpFields.map(key => [key, ""])) };
 }
@@ -39,6 +47,28 @@ function networkWifiChanged(scope, values = networkWifiValues(scope)) {
   return Object.keys(networkDelta(networkDrafts[scope].wifi, values)).length > 0;
 }
 
+function networkStationEnabled(scope) {
+  return networkLegacyWifiAvailable() && (!networkSupported("wifi_ipv4") ||
+    networkDrafts[scope].profiles.wifi?.fields.enabled.checked !== false);
+}
+
+function networkUplinkHint() {
+  if (!networkLegacyWifiAvailable()) return "network.no_management_path";
+  return networkSupported("ethernet_ipv4") ? "network.uplink_required" : "network.wifi_required";
+}
+
+function networkManagementError(station, ssid, wired) {
+  if (!networkEnhanced() || (networkSupported("ethernet_ipv4") && wired) || (station && ssid)) return null;
+  const field = station ? "wifi.ssid" :
+    networkSupported("ethernet_ipv4") ? "ethernet.ipv4.enabled" : "wifi.ipv4.enabled";
+  return networkFieldError(field, "no_management_path");
+}
+
+function networkDraftManagementError(scope) {
+  return networkManagementError(networkStationEnabled(scope), networkWifiValues(scope).ssid,
+    networkDrafts[scope].profiles.ethernet?.fields.enabled.checked);
+}
+
 function bindNetworkProfiles(scope) {
   const template = networkNode("networkProfileTemplate");
   for (const iface of Object.keys(networkProfileFeatures)) {
@@ -50,7 +80,10 @@ function bindNetworkProfiles(scope) {
     const error = root.querySelector("[data-network-field-error]");
     error.id = root.id + "Error";
     for (const field of Object.values(fields)) field.setAttribute("aria-describedby", error.id);
-    networkDrafts[scope].profiles[iface] = { root, fields, error, saved: networkProfileDefaults() };
+    const hint = root.querySelector("[data-network-uplink-hint]");
+    hint.id = root.id + "Hint";
+    fields.enabled.setAttribute("aria-describedby", hint.id + " " + error.id);
+    networkDrafts[scope].profiles[iface] = { root, fields, error, hint, saved: networkProfileDefaults() };
     root.addEventListener("input", networkDraftChanged);
     root.addEventListener("change", networkDraftChanged);
   }
@@ -114,6 +147,7 @@ function networkFormFields() {
 }
 
 function resetNetworkDraft() {
+  if (!networkEnhanced() || networkApplyActive()) return;
   const draft = networkDrafts.settings;
   for (const [iface, form] of Object.entries(draft.profiles)) {
     if (networkSupported(networkProfileFeatures[iface])) setNetworkProfile(form);
@@ -123,7 +157,7 @@ function resetNetworkDraft() {
     networkNode(networkApInputs.password).value = "";
     networkNode(networkApInputs.clear_password).checked = draft.apPasswordSet;
   }
-  networkDraftChanged();
+  networkDraftChanged(null, true);
 }
 
 function networkProfilesPayload(scope, validate = true) {
@@ -156,6 +190,10 @@ function networkProfilesPayload(scope, validate = true) {
       ap.password = password;
     }
     if (Object.keys(ap).length) (payload.wifi ||= {}).ap = ap;
+  }
+  if (validate && (payload.wifi || payload.ethernet || networkStationDraftDirty(scope))) {
+    const error = networkDraftManagementError(scope);
+    if (error) throw error;
   }
   return payload;
 }
@@ -207,17 +245,22 @@ function networkHost(ip, mask) {
   return networkUnicast(ip) && host !== 0 && host !== (~mask >>> 0);
 }
 
+function networkAddressValid(key, text) {
+  if (!text) return true;
+  const ip = networkParseIpv4(text);
+  if (key !== "netmask") return networkUnicast(ip);
+  const hosts = ~ip >>> 0;
+  return ip && hosts >= 3 && (hosts & (hosts + 1)) === 0;
+}
+
 function validateNetworkProfile(iface, profile, delta) {
   const active = profile.enabled && profile.mode === "static";
   const fail = (field, code) => { throw networkFieldError(`${iface}.ipv4.${field}`, code); };
   const mask = networkParseIpv4(profile.netmask);
-  const hosts = ~mask >>> 0;
-  const validMask = mask && hosts >= 3 && (hosts & (hosts + 1)) === 0;
-  if ((active || (Object.hasOwn(delta, "netmask") && profile.netmask)) && !validMask)
-    fail("netmask", "invalid_netmask");
-  for (const key of ["address", "gateway", "dns1", "dns2"]) {
-    if ((active || Object.hasOwn(delta, key)) && profile[key] && !networkUnicast(networkParseIpv4(profile[key])))
-      fail(key, "invalid_ipv4");
+  if (active && !mask) fail("netmask", "invalid_netmask");
+  for (const key of networkIpFields) {
+    if ((active || Object.hasOwn(delta, key)) && !networkAddressValid(key, profile[key]))
+      fail(key, key === "netmask" ? "invalid_netmask" : "invalid_ipv4");
   }
   const ip = networkParseIpv4(profile.address);
   const gateway = networkParseIpv4(profile.gateway);
@@ -249,9 +292,10 @@ function networkFieldErrorText(error) {
   const label = networkFieldLabel(error?.field || "");
   if (!label) return "";
   const localized = ["invalid_ipv4", "invalid_netmask", "invalid_host", "invalid_gateway", "duplicate_address", "ap_subnet_conflict",
-    "no_management_path", "invalid_mode"];
+    "invalid_mode"];
   const legacy = { invalid_country: "settings.language.invalid_country", invalid_bssid: "settings.language.invalid_bssid" };
   const key = error.code === "invalid_password" ? (error.field === "wifi.ap.password" ? "network.invalid_password" : "network.invalid_station_password")
+    : error.code === "no_management_path" ? (error.field === "wifi.ssid" ? "provision.wifi.required_ssid" : networkUplinkHint())
     : Object.hasOwn(legacy, error.code) ? legacy[error.code]
     : error.code === "unsupported" ? "network.state_unsupported"
     : localized.includes(error.code) ? "network." + error.code : null;
@@ -313,8 +357,16 @@ function syncNetworkFormVisibility() {
   hidden("settingsNetworkReset", !networkEnhanced());
   hidden("provWifiCredentials", !wifi);
   hidden("provisioningEthernetHint", !wifi || !ethernet);
-  for (const draft of Object.values(networkDrafts)) {
-    for (const { root, fields } of Object.values(draft.profiles)) {
+  for (const [scope, draft] of Object.entries(networkDrafts)) {
+    const station = networkStationEnabled(scope) && networkWifiValues(scope).ssid;
+    const wired = ethernet && draft.profiles.ethernet?.fields.enabled.checked;
+    for (const [iface, { root, fields, hint }] of Object.entries(draft.profiles)) {
+      // Leave unchecked legacy profiles operable so the owner can restore an uplink.
+      const other = iface === "wifi" ? wired : station;
+      fields.enabled.disabled = fields.enabled.checked && !other;
+      const needsRecovery = !station && !wired && iface === "wifi";
+      hint.hidden = !fields.enabled.disabled && !needsRecovery;
+      if (!hint.hidden) hint.textContent = t(networkUplinkHint());
       root.querySelector("[data-network-addressing]").hidden = !fields.enabled.checked;
       root.querySelector("[data-network-static]").hidden = fields.mode.value !== "static";
     }
@@ -327,30 +379,60 @@ function syncNetworkFormVisibility() {
   const password = networkNode(networkApInputs.password);
   if (password) password.disabled = clear?.checked === true;
   const info = networkNode("settingsNetworkApPasswordInfo");
-  if (info) info.textContent = t(networkDrafts.settings.apPasswordSet ? "network.ap_custom" : "network.ap_generated");
+  if (info) info.textContent = t(!networkDrafts.settings.apPasswordSet ? "network.ap_generated" :
+    clear?.checked ? "network.ap_replace" : "network.ap_custom");
   const provisionEnhanced = networkEnhanced();
   if (el.provWifiSaveBtn) el.provWifiSaveBtn.textContent = t(provisionEnhanced ? "network.apply" : "common.save_reboot");
   setTextById("provWifiTitle", wifi ? "provision.wifi.title" : "settings.nav.network");
   setTextById("provWifiSubtitle", wifi ? "provision.wifi.subtitle" : "network.ethernet_recovery");
 }
 
-function renderNetworkDraftInfo() {
+function networkStationDraftDirty(scope) {
+  const password = scope === "settings" ? el.settingsWifiPassword : el.provWifiPassword;
+  return networkStationEnabled(scope) && (networkWifiChanged(scope) || Boolean(password?.value));
+}
+
+function renderNetworkDraftInfo(reset = false) {
   const info = networkNode("settingsNetworkDraftInfo");
-  if (info) info.hidden = !(networkEnhanced() && (Object.keys(networkProfilesPayload("settings", false)).length ||
-    (networkLegacyWifiAvailable() && (networkWifiChanged("settings") || el.settingsWifiPassword?.value))));
+  if (!info) return;
+  const changed = Object.keys(networkProfilesPayload("settings", false)).length > 0;
+  const station = networkStationDraftDirty("settings");
+  info.hidden = !networkEnhanced() || !(reset || changed || station) || (networkApplyActive() && !editor.settingsDirty);
+  info.dataset.i18nKey = reset && changed ? "network.reset_pending" :
+    reset && !station ? "network.reset_default" : "network.unsaved";
+  info.textContent = t(info.dataset.i18nKey);
 }
 
 function networkProvisioningDraftDirty() {
-  return Object.keys(networkProfilesPayload("provisioning", false)).length > 0 ||
-    (networkLegacyWifiAvailable() && (networkWifiChanged("provisioning") || Boolean(el.provWifiPassword?.value)));
+  return Object.keys(networkProfilesPayload("provisioning", false)).length > 0 || networkStationDraftDirty("provisioning");
 }
 
-function networkDraftChanged(event) {
-  const scope = event?.target?.closest?.("#provisioningWifiPage") ? "provisioning" : "settings";
+function networkDraftChanged(event, reset = false) {
+  const target = event?.target;
+  const scope = target?.closest?.("#provisioningWifiPage") ? "provisioning" : "settings";
   clearNetworkFieldError(scope);
+  const profiles = networkDrafts[scope].profiles;
+  const iface = Object.keys(profiles).find(name => profiles[name].fields.enabled === target);
+  if (iface && !target.checked && networkDraftManagementError(scope)) {
+    target.checked = true;
+    showNetworkFieldError(networkFieldError(iface + ".ipv4.enabled", "no_management_path"), scope);
+  }
+  if (target && event.type !== "input") {
+    for (const {fields, saved} of Object.values(profiles)) {
+      if (target !== fields.enabled && target !== fields.mode) continue;
+      if (fields.enabled.checked && fields.mode.value === "static") continue;
+      // Keep valid static entries. A malformed draft must not block Save from a hidden field.
+      for (const key of networkIpFields) {
+        if (!networkAddressValid(key, fields[key].value.trim())) fields[key].value = saved[key];
+      }
+    }
+  }
   syncNetworkFormVisibility();
-  if (scope === "settings") updateSettingsDirty();
-  renderNetworkDraftInfo();
+  if (scope === "settings") {
+    networkDraftRevision++;
+    updateSettingsDirty();
+  }
+  renderNetworkDraftInfo(reset);
 }
 
 function bindNetworkSettings() {
@@ -359,8 +441,10 @@ function bindNetworkSettings() {
   networkNode("settingsNetworkReset")?.addEventListener("click", resetNetworkDraft);
   networkNode("settingsWifiCredentials")?.addEventListener("input", networkDraftChanged);
   networkNode("settingsWifiCredentials")?.addEventListener("change", networkDraftChanged);
-  networkNode("provWifiCredentials")?.addEventListener("input", () => clearNetworkFieldError("provisioning"));
-  networkNode("provisioningNetworkApPolicy")?.addEventListener("change", () => clearNetworkFieldError("provisioning"));
+  networkNode("provWifiStationFields")?.addEventListener("input", networkDraftChanged);
+  networkNode("provWifiStationFields")?.addEventListener("change", networkDraftChanged);
+  for (const scope of ["settings", "provisioning"])
+    networkNode(scope + "NetworkApPolicy")?.addEventListener("change", networkDraftChanged);
   for (const input of Object.values(networkApInputs).map(networkNode)) input?.addEventListener("input", networkDraftChanged);
 }
 
@@ -472,6 +556,8 @@ function sanitizeNetworkRestore(settings, skipped) {
       if (!values || typeof values !== "object" || Array.isArray(values))
         throw networkFieldError(`${iface}.${group}`, "invalid_type");
       const fields = networkFields(values, keys);
+      if (Object.hasOwn(fields, "enabled") && typeof fields.enabled !== "boolean")
+        throw networkFieldError(`${iface}.${group}.enabled`, "invalid_type");
       if (!Object.keys(fields).length) continue;
       if (iface === "wifi") wifi[group] = fields;
       else ethernet = { [group]: fields };
@@ -481,4 +567,13 @@ function sanitizeNetworkRestore(settings, skipped) {
   else delete settings.ethernet;
   if (Object.keys(wifi).length) settings.wifi = wifi;
   else delete settings.wifi;
+  // Check the filtered backup against saved profiles before any layout or registry write.
+  if (settings.wifi || settings.ethernet) {
+    const saved = editor.settings || {};
+    const station = networkLegacyWifiAvailable() && (wifi.ipv4?.enabled ?? saved.wifi?.ipv4?.enabled ?? true);
+    const ssid = Object.hasOwn(wifi, "ssid") ? wifi.ssid : saved.wifi?.ssid;
+    const error = networkManagementError(station, typeof ssid === "string" && ssid.trim(),
+      ethernet?.ipv4?.enabled ?? saved.ethernet?.ipv4?.enabled ?? true);
+    if (error) throw error;
+  }
 }

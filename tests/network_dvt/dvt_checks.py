@@ -73,6 +73,8 @@ def compare_history(case, step, row, done):
     saved = row["saved"]
     if step.startswith("trial_"):
         invariant(saved == previous["saved"], "candidate_already_persisted")
+    elif case == "AP" and step in {"only", "rejoin"}:
+        invariant(saved == previous["saved"], "uplink_config_changed_during_outage")
     elif case not in {"WIFI", "ETH", "AP"} or reboot or step == "normal":
         expected = previous if reboot and case != "POWER" else first
         invariant(saved == expected["saved"], "saved_profiles_changed")
@@ -142,9 +144,9 @@ def check_ap(case, step, row, config):
         if step in {"only", "rescue"}:
             expect(net["interface"] == "none" and sta["provisioning"] == (step == "rescue"), "provisioning")
             if step == "only":
-                expect(all(not net[i]["configured_enabled"] for i in INTERFACES)
-                       and all(not row["saved"][i]["enabled"] for i in INTERFACES if i in row["saved"]),
-                       "ap_only_uplink_enabled")
+                expect(sta["configured_enabled"] and row["saved"]["wifi"]["enabled"]
+                       and row["saved"]["configured"] and not sta["link_up"] and not net["ethernet"]["configured_enabled"],
+                       "expected_station_link_loss")
         else:
             expect(sta["address_ready"] and ap["channel"] == sta["channel"] > 0, "ap_channel")
             shared = IPv4Network((ap["ip"], 24), strict=False).overlaps(

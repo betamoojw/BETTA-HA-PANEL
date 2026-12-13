@@ -147,6 +147,11 @@ def ap_address(profiles):
     raise NetworkError('ap_subnet_conflict', 'wifi.ap.policy')
 
 
+def configured_uplinks(config):
+    return {name for name in UPLINKS if name in config and config[name]['ipv4']['enabled']
+            and (name != 'wifi' or config['wifi']['ssid'].strip())}
+
+
 def apply_patch(saved, candidate, body):
     """Merge partial writes, retaining hidden static fields and ignoring runtime-only state."""
     changes = set()
@@ -186,6 +191,9 @@ def apply_patch(saved, candidate, body):
                 raise NetworkError('duplicate_address', path + '.address')
             static.append(profile)
     ap_address(static)
+    if changes and not configured_uplinks(candidate):
+        field = 'ethernet.ipv4.enabled' if 'ethernet' in candidate else 'wifi.ipv4.enabled'
+        raise NetworkError('no_management_path', 'wifi.ssid' if candidate['wifi']['ipv4']['enabled'] else field)
     return changes
 
 
@@ -277,8 +285,10 @@ class NetworkDemo:
                            ssid=FIXTURE['ap']['ssid'], ip=ap_address(profiles) if ap_active else '',
                            channel=(sta['channel'] or 1) if ap_active else 0, clients=int(ap_active), error='ESP_OK')
         ready = {key: link['ip'] for key, link in links.items() if link['ip']}
-        required = self.changes & {name for name in UPLINKS if links[name]['configured_enabled']
-                                   and (name != 'wifi' or wifi['ssid'])}
+        uplinks = configured_uplinks(config)
+        required = self.changes & uplinks
+        if not required and self.changes.intersection(UPLINKS):
+            required = uplinks
         if always and 'ap' in self.changes:
             required.add('ap')
         # Auto-reconnect to a changed interface unless the user picked a simulated address.

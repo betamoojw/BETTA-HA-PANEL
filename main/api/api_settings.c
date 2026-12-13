@@ -817,6 +817,19 @@ static esp_err_t send_commit_result(httpd_req_t *req, esp_err_t err, bool reboot
     return sent;
 }
 
+/** Require an uplink on the destination board. Neither AP policy is an uplink. */
+static network_field_error_t network_management_error(const runtime_settings_t *settings, const device_capabilities_t *caps)
+{
+    const bool station = caps->wifi && settings->wifi_ipv4.enabled;
+    if ((caps->ethernet && settings->ethernet_ipv4.enabled) ||
+        (station && runtime_settings_has_wifi(settings) && settings->wifi_ssid[strspn(settings->wifi_ssid, " \t\r\n\v\f")]))
+    {
+        return (network_field_error_t) {0};
+    }
+    const char *field = station ? "wifi.ssid" : caps->ethernet ? "ethernet.ipv4.enabled" : "wifi.ipv4.enabled";
+    return (network_field_error_t) {field, "no_management_path"};
+}
+
 static esp_err_t send_network_trial_reply(httpd_req_t *req, uint32_t response_id)
 {
     cJSON *resp = cJSON_CreateObject();
@@ -1480,12 +1493,11 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
                        ? send_json_error(req, "400 Bad Request", "Settings exceed the device's storage limit")
                        : send_json_error(req, "503 Service Unavailable", "Could not validate settings storage size");
         }
-        bool upstream_configured = (caps.wifi && settings->wifi_ipv4.enabled && runtime_settings_has_wifi(settings)) ||
-                                   (caps.ethernet && settings->ethernet_ipv4.enabled);
-        if (!upstream_configured && !caps.wifi_ap)
+        field_error = network_management_error(settings, &caps);
+        if (field_error.code)
         {
             free(settings);
-            return send_field_error(req, (network_field_error_t) {"ethernet.ipv4.enabled", "no_management_path"});
+            return send_field_error(req, field_error);
         }
         const network_trial_t trial = {.settings = settings,
                                        .revision = revision,

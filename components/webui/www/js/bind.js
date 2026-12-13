@@ -25,9 +25,12 @@ function bindUi() {
   el.layoutTabBtn.onclick = () => setActivePane("layout");
   document.getElementById("remoteTabBtn")?.addEventListener("click", () => setActivePane("remote"));
   el.settingsTabBtn.onclick = async () => {
+    const generation = deviceCapabilityGeneration();
+    const revision = networkDraftReadRevision();
     setActivePane("settings");
     await loadAppVersion();
-    await loadSettings(true);
+    if (generation !== deviceCapabilityGeneration() || (revision !== null && revision === networkDraftReadRevision()))
+      await loadSettings(true);
   };
   document.getElementById("deviceCapabilityRetry")?.addEventListener("click", async () => {
     await loadAppVersion();

@@ -69,13 +69,16 @@ Panel10 and paneljc-v2 are compile-checked only; host/SDL success does not estab
   audit outside check.sh, not a pixel-equality or hardware gate.
 - Editor source: update ordered WEBUI_JS_SOURCES/WEBUI_CSS_SOURCES and source index.html together; check_web compares
   them. Node tests derive that order and omit only main.js bootstrap. Text needs matching English/German keys.
-- Inspector help: standalone bold headings with a blank line and explanation; section info buttons own long help.
-  Warnings/status remain visible (warn/no-shorten); settings retain sentence summaries. Generated guide summaries equal English Inspector help; update German with them.
+- Prefer a clear label, a sensible default and a visible control state. Add a settings summary only when it helps someone choose.
+  Keep active warnings and status visible (`warn`/`no-shorten`). Put longer help behind the section info button.
+  In Inspector help, follow a bold heading with a blank line and its explanation. Match English help to generated guide summaries and update German.
 - Navigation: `ui/nav_layout.c`, APP_MAX_PAGES, editor maxPages/navIconIssue and /api/version limits stay in sync.
 - User-visible changes: update the matching guide and the current release delta. Tool/CI cleanup belongs in developer docs.
 
 ## Implementation rules
 
+- Keep the normal path easy to read. Validate untrusted input at the API even when the editor guides the user.
+  Reuse validated values internally. Tie extra retries, fallbacks and compatibility branches to a specific failure or supported version.
 - Only the UI task, or code holding the display lock, calls LVGL. Never wait indefinitely for hardware/locks under
   that lock. ESP-Hosted Wi-Fi RPCs use wifi_mgr serialization. Deliberate esp_restart calls mark the reboot cause first.
 - Internal RAM and task stacks are constrained. Keep large buffers in PSRAM, large structs off main task stacks;
@@ -149,7 +152,8 @@ Apply the root `.clang-format` to C/C++ source and header files under `main/` wh
 Limit formatting to changed code; do not reformat unrelated code, generated assets or third-party sources.
 Use the root `doxygen.conf` to generate API documentation for C/C++ source and header files under `main/`.
 Run `doxygen doxygen.conf` from the repository root.
-Retain SPDX headers/third-party attribution (LICENSE section12). Code/commits/comments/docs are English; maintainer conversation German.
+Retain SPDX headers and third-party attribution (LICENSE section 12). Write code, commits, comments and docs in English.
+Follow the user's language in conversation.
 Use andre68723 for fork authorship; one logical change per commit; when commits are separately authorized, use Conventional Commits and an English rationale.
 With shared checkouts, coordinate path/index ownership and prefer separate worktrees; explicit git add paths, inspect staged diff, git commit --only owned paths.
 Never unstage or rewrite others' work. Another agent can take staged files, so verify the resulting commit's file list.

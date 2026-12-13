@@ -47,12 +47,12 @@ static void apply(ui_widget_instance_t *widget, const char *status, const char *
     advance();
 }
 
-/* Sample the rendered tile away from the status label. No camera or file output. */
+/* Stay inside the image and above the two-line waiting label on compact tiles. */
 static uint32_t stripe(lv_obj_t *tile)
 {
     lv_draw_buf_t *shot = lv_snapshot_take(tile, LV_COLOR_FORMAT_RGB888);
     CHECK(shot && shot->header.w >= 100 && shot->header.h >= 80);
-    const uint8_t *p = shot->data + (shot->header.h / 4) * shot->header.stride;
+    const uint8_t *p = shot->data + (shot->header.h / 6) * shot->header.stride;
     uint32_t sum = 0;
     for (unsigned i = 24; i < (shot->header.w - 8U) * 3; ++i) sum = sum * 31 + p[i];
     lv_draw_buf_destroy(shot);
@@ -64,6 +64,7 @@ static void dual_camera(void)
     const char *first = "file:tests/simulator/camera_preview.png";
     const char *second = "file:tests/simulator/doorbell_camera.png";
     const char *failed = ui_i18n_get("camera.snapshot_failed", "Picture unavailable");
+    const char *waiting = ui_i18n_get("camera.waiting", "Waiting for camera");
     ui_widget_def_t def = {.w = 200, .h = 120, .hide_name = true, .camera_live = true};
     ui_widget_instance_t local = {0}, ha = {0};
     const bool native = lv_display_get_horizontal_resolution(NULL) == 1280 &&
@@ -125,7 +126,7 @@ static void dual_camera(void)
         apply(&ha, "idle", errors[i]);
         lv_obj_send_event(ha.obj, LV_EVENT_CLICKED, NULL); advance();
         CHECK(visible_text(ha.obj, failed) && visible_images(ha.obj) == 1 && stripe(ha.obj) == still);
-        CHECK(visible_images(local.obj) == 1 && stripe(local.obj) == live);
+        CHECK(visible_text(local.obj, waiting) && visible_images(local.obj) == 1 && stripe(local.obj) == live);
     }
     sim_camera_status(HA_CAMERA_LIVE);
     apply(&ha, "idle", second);

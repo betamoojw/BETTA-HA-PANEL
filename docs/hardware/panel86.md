@@ -67,7 +67,7 @@ covers v1.3 over Ethernet. Repeat these checks on v3.x and when changing interfa
 
 1. Pair over Ethernet. Tap the top-bar robot, press **Hold to talk**, ask for the
    panel's IP address and release. Check the transcript, audible reply and touch response.
-2. Enable **Voice wake-up** and **Full-duplex conversation**. Say the selected phrase, ask a question and speak
+2. Enable **Voice wake-up** and **Allow voice interruptions**. Say the selected phrase, ask a question and speak
    during the reply. Check that your speech interrupts it and that the panel
    does not transcribe its own voice.
 3. Close the dialogue. Use **Settings → Sound → Test chime**, then wake the

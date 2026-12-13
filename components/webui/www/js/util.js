@@ -265,6 +265,7 @@ function getWifiScanUi(scope = "settings") {
 function setWifiScanInfo(text, isError = false, scope = "settings") {
   const ui = getWifiScanUi(scope);
   if (!ui.info) return;
+  ui.info.hidden = !text;
   ui.info.textContent = text;
   ui.info.classList.toggle("error", isError);
 }

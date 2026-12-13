@@ -112,7 +112,7 @@
         <label><span data-i18n-key="network.dns2">Secondary DNS (optional)</span>
           <input type="text" inputmode="decimal" maxlength="15" autocomplete="off" spellcheck="false" data-network-field="dns2" />
         </label>
-        <p class="meta no-shorten" data-i18n-key="network.optional_hint">Without a gateway or DNS, access by local IP can still work; other networks or hostnames may be unreachable.</p>
+        <p class="meta no-shorten" data-i18n-key="network.optional_hint">Without a gateway, access is local. Without DNS, use IP addresses.</p>
       </div>
     </div>
     <p class="meta error no-shorten" role="alert" data-network-field-error hidden></p>
@@ -146,11 +146,9 @@
             </label>
             <div class="row">
               <button id="provScanWifiBtn" class="btn small" type="button">Scan</button>
-              <select id="provWifiScanResults">
-                <option value="">No scan yet</option>
-              </select>
+              <select id="provWifiScanResults" aria-labelledby="provScanWifiBtn" hidden></select>
             </div>
-            <div id="provWifiScanInfo" class="meta">Click "Scan" to list nearby networks.</div>
+            <div id="provWifiScanInfo" class="meta no-shorten" role="status" hidden></div>
             <label><span id="provWifiPasswordLabel">Password</span>
               <input id="provWifiPassword" type="password" placeholder="Wi-Fi password" maxlength="64" aria-describedby="provWifiInfo" />
             </label>
@@ -354,14 +352,19 @@
         </section>
         <section class="display-settings">
           <h2 id="settingsKnxHeading" data-i18n-key="knx.title">KNXnet/IP</h2>
-          <p class="meta" data-i18n-key="knx.about">Routing on your existing Wi-Fi network. Requires a multicast-capable KNX/IP router; tunneling and KNX Secure are not supported.</p>
-          <label class="row"><input id="knxEnabled" type="checkbox" disabled /><span data-i18n-key="knx.enable">Enable KNXnet/IP</span></label>
-          <p id="knxStatus" role="status"></p>
-          <p class="meta" data-i18n-key="knx.permissions">AI Assistant can use only configured objects and their read/write permissions. Sent commands are not confirmation of actuator state.</p>
+          <div class="service-line">
+            <label class="row"><input id="knxEnabled" type="checkbox" disabled /><span data-i18n-key="knx.enable">Enable KNXnet/IP</span></label>
+            <span id="knxStatus" class="meta no-shorten" role="status"></span>
+          </div>
+          <details>
+            <summary data-i18n-key="knx.setup">Requirements and permissions</summary>
+            <p class="meta no-shorten" data-i18n-key="knx.about">Requires a KNX/IP router with multicast support. Tunneling and KNX Secure are not supported.</p>
+            <p class="meta no-shorten" data-i18n-key="knx.permissions">AI Assistant respects each configured object’s read/write permissions. A sent command does not confirm actuator state.</p>
+            <p class="meta no-shorten" data-i18n-key="knx.edit_hint">Turning off KNX keeps the configuration. Limit of 512 objects and 262,144 UTF-8 bytes.</p>
+          </details>
           <label><span data-i18n-key="knx.configuration">Configuration (knxConfig.json)</span>
-            <textarea id="knxConfig" rows="18" spellcheck="false" autocomplete="off" style="width:100%;min-width:0;box-sizing:border-box;font-family:monospace"></textarea>
+            <textarea id="knxConfig" rows="10" spellcheck="false" autocomplete="off"></textarea>
           </label>
-          <p class="meta" data-i18n-key="knx.edit_hint">Import or edit JSON, then Save to apply. Disabling preserves the configuration. Maximum 512 objects and 262,144 UTF-8 bytes.</p>
           <div class="row">
             <button class="btn small" id="knxImport" type="button" data-i18n-key="knx.import">Import JSON</button>
             <button class="btn small" id="knxExport" type="button" data-i18n-key="knx.export">Export draft</button>
@@ -375,42 +378,28 @@
             <h3 data-i18n-key="knx.objects">Communication objects</h3>
             <label><span data-i18n-key="knx.object">Object</span><select id="knxObject"></select></label>
             <p id="knxObjectInfo" class="meta"></p>
-            <label><span data-i18n-key="knx.value">Value (DPT format)</span><input id="knxValue" type="text" maxlength="255" /></label>
+            <label id="knxWriteField"><span data-i18n-key="knx.value">Value (DPT format)</span><input id="knxValue" type="text" maxlength="255" /></label>
             <div class="row">
               <button class="btn small" id="knxRead" type="button" data-i18n-key="knx.read">Request read</button>
               <button class="btn small" id="knxWrite" type="button" data-i18n-key="knx.write">Send value</button>
               <button class="btn small" id="knxRefresh" type="button" data-i18n-key="knx.refresh">Refresh cached values</button>
             </div>
-            <pre id="knxCache" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+            <pre id="knxCache"></pre>
           </div>
         </section>
         <section class="display-settings" data-requires-capability="voice_assistant" hidden>
           <h2 id="settingsXiaozhiHeading" data-i18n-key="xiaozhi.title">AI Assistant</h2>
-          <div class="form">
-          <p class="meta" id="xiaozhiPrivacy" data-i18n-key="xiaozhi.privacy">Off by default. Optional wake-word detection stays on the panel. After wake-up or Talk, conversation audio is sent to the paired voice service. Pairing shares device identity.</p>
-          <label class="row"><input type="checkbox" id="xiaozhiEnabled" /> <span id="xiaozhiEnableLabel" data-i18n-key="xiaozhi.enable">Enable AI Assistant</span></label>
-          <details id="xiaozhiFont" hidden>
-            <summary>
-              <span id="xiaozhiFontLimited" data-i18n-key="xiaozhi.font_limited">Chinese font · Some characters may appear as boxes</span>
-              <span id="xiaozhiFontReady" data-i18n-key="xiaozhi.font_ready" hidden>Chinese font · Ready for questions and replies</span>
-            </summary>
-            <p class="meta" id="xiaozhiFontPrivacy" data-i18n-key="xiaozhi.font_privacy">Fonts stay on this panel. Voice conversations still use the paired service.</p>
-            <p class="meta" id="xiaozhiFontSpace"></p>
-            <p id="xiaozhiFontNote" hidden></p>
-            <div id="xiaozhiFontInstall" hidden>
-              <a href="https://github.com/betamoojw/BETTA-HA-PANEL/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
-              <label for="xiaozhiFontFile" id="xiaozhiFontLabel" data-i18n-key="xiaozhi.font_file">On GitHub Releases, download chinese-font.zip for your panel’s firmware version. Unzip it, select noto_cjk_reply.ttf.gz as is and click “Install on this panel”.</label>
-              <input id="xiaozhiFontFile" type="file" accept=".gz,.ttf" />
-              <button class="btn small" id="xiaozhiFontUpload" type="button" data-i18n-key="xiaozhi.font_install" disabled>Install on this panel</button>
-            </div>
-            <button class="btn small" id="xiaozhiFontRefresh" type="button" data-i18n-key="xiaozhi.font_refresh">Refresh</button>
-            <button class="btn small danger" id="xiaozhiFontRemove" type="button" data-i18n-key="xiaozhi.font_remove" hidden disabled>Remove font files</button>
-            <output id="xiaozhiFontProgress" aria-live="polite"></output>
-          </details>
+          <div class="service-line">
+            <label class="row"><input type="checkbox" id="xiaozhiEnabled" /> <span id="xiaozhiEnableLabel" data-i18n-key="xiaozhi.enable">Enable AI Assistant</span></label>
+            <span id="xiaozhiStatus" class="meta no-shorten" role="status"></span>
+          </div>
+          <p class="meta no-shorten" id="xiaozhiPrivacy" data-i18n-key="xiaozhi.privacy">Wake detection runs locally. Pairing shares the device ID. After wake-up or Hold to talk, audio goes to the paired voice service.</p>
           <div id="xiaozhiFields" class="form" hidden>
-            <button class="btn small" id="xiaozhiPair" type="button" data-i18n-key="xiaozhi.pair">Pair / check pairing</button>
-            <a href="https://xiaozhi.me" target="_blank" rel="noopener noreferrer">xiaozhi.me</a>
-            <output id="xiaozhiCode" aria-live="polite"></output>
+            <div class="row">
+              <button class="btn small" id="xiaozhiPair" type="button" data-i18n-key="xiaozhi.pair">Pair / check pairing</button>
+              <a href="https://xiaozhi.me" target="_blank" rel="noopener noreferrer">xiaozhi.me</a>
+              <output id="xiaozhiCode" aria-live="polite"></output>
+            </div>
             <label class="field-narrow"><span id="xiaozhiVolumeLabel" data-i18n-key="xiaozhi.volume">Speaker volume</span><input id="xiaozhiVolume" type="number" min="0" max="80" value="50" /></label>
             <label class="row"><input type="checkbox" id="xiaozhiWake" /><span id="xiaozhiWakeLabel" data-i18n-key="xiaozhi.wake">Voice wake-up</span></label>
             <div id="xiaozhiWakeSettings">
@@ -422,7 +411,7 @@
               <div id="xiaozhiCustomFields">
                 <label for="xiaozhiWakePhrase" id="xiaozhiPhraseLabel" data-i18n-key="xiaozhi.phrase">Pinyin phrase</label>
                 <input id="xiaozhiWakePhrase" type="text" maxlength="95" autocomplete="off" spellcheck="false" aria-describedby="xiaozhiPhraseHelp" />
-                <p class="meta" id="xiaozhiPhraseHelp" data-i18n-key="xiaozhi.phrase_help">Enter 3–12 lowercase pinyin syllables separated by spaces, without tones. Example: ni hao guan jia. Chinese only.</p>
+                <p class="meta" id="xiaozhiPhraseHelp" data-i18n-key="xiaozhi.phrase_help">Use 3–12 lowercase pinyin syllables without tones, separated by spaces. Example: ni hao guan jia.</p>
                 <div id="xiaozhiModelInstall">
                   <label for="xiaozhiModelFile" id="xiaozhiModelLabel" data-i18n-key="xiaozhi.model_install">Install the matching wake model once (.bin)</label>
                   <input id="xiaozhiModelFile" type="file" accept=".bin" />
@@ -431,15 +420,18 @@
               <button class="btn small" id="xiaozhiWakeSave" type="button" data-i18n-key="xiaozhi.wake_save">Save wake phrase</button>
               <p class="meta" id="xiaozhiWakeResult" role="status" aria-live="polite"></p>
             </div>
-            <p id="xiaozhiWakeHint" class="meta" data-i18n-key="xiaozhi.wake_hint">Say the saved wake phrase to start. Recognition runs locally.</p>
-            <label class="row"><input type="checkbox" id="xiaozhiDuplex" aria-describedby="xiaozhiDuplexHint" /><span id="xiaozhiDuplexLabel" data-i18n-key="xiaozhi.duplex">Full-duplex conversation</span></label>
-            <p id="xiaozhiDuplexHint" class="meta" data-i18n-key="xiaozhi.duplex_hint">In hands-free conversations, keep listening while replies play so you can interrupt. Uses local echo cancellation. Hold to talk remains manual.</p>
-            <p class="meta" id="xiaozhiTimeoutLabel" data-i18n-key="xiaozhi.timeout">Conversations end after a farewell or 30 seconds without speech or playback.</p>
+            <label class="row"><input type="checkbox" id="xiaozhiDuplex" aria-describedby="xiaozhiDuplexHint" /><span id="xiaozhiDuplexLabel" data-i18n-key="xiaozhi.duplex">Allow voice interruptions</span></label>
+            <details>
+              <summary data-i18n-key="xiaozhi.conversation_options">How conversations work</summary>
+              <p id="xiaozhiDuplexHint" class="meta no-shorten" data-i18n-key="xiaozhi.duplex_hint">In hands-free mode, the panel listens during replies and cancels echo locally. Hold to talk stays manual.</p>
+              <p class="meta no-shorten" id="xiaozhiTimeoutLabel" data-i18n-key="xiaozhi.timeout">Say goodbye to end the conversation. It also ends after 30 seconds without speech or playback.</p>
+            </details>
             <label class="field-narrow"><span id="xiaozhiEmojiLabel" data-i18n-key="xiaozhi.emoji_style">AI emotion style</span><select id="xiaozhiEmoji"><option value="0" id="xiaozhiEmojiOtto" data-i18n-key="xiaozhi.emoji_otto">Otto Robot</option><option value="1" id="xiaozhiEmojiClassic" data-i18n-key="xiaozhi.emoji_classic">Classic Emoji</option></select></label>
-            <button class="btn small" id="xiaozhiTalk" type="button" data-i18n-key="xiaozhi.talk">Hold to talk</button>
-            <button class="btn small" id="xiaozhiStop" type="button" data-i18n-key="xiaozhi.stop">Disconnect</button>
+            <div class="row">
+              <button class="btn small" id="xiaozhiTalk" type="button" data-i18n-key="xiaozhi.talk">Hold to talk</button>
+              <button class="btn small" id="xiaozhiStop" type="button" data-i18n-key="xiaozhi.stop">Disconnect</button>
+            </div>
           </div>
-          <p id="xiaozhiStatus" class="meta" role="status"></p>
           <div id="xiaozhiConversation" class="xiaozhi-conversation" hidden>
             <div class="xiaozhi-conversation-header">
               <div id="xiaozhiEmotion" class="xiaozhi-emotion" aria-hidden="true"></div>
@@ -453,8 +445,25 @@
             <div id="xiaozhiSpectrum" class="xiaozhi-spectrum" aria-hidden="true"></div>
             <p id="xiaozhiConversationHint" class="xiaozhi-conversation-hint"></p>
           </div>
+          <details id="xiaozhiFont" hidden>
+            <summary>
+              <span id="xiaozhiFontLimited" data-i18n-key="xiaozhi.font_limited">Chinese font · Some characters may appear as boxes</span>
+              <span id="xiaozhiFontReady" data-i18n-key="xiaozhi.font_ready" hidden>Chinese font · Ready for questions and replies</span>
+            </summary>
+            <p class="meta" id="xiaozhiFontPrivacy" data-i18n-key="xiaozhi.font_privacy">The font stays on this panel.</p>
+            <p class="meta" id="xiaozhiFontSpace"></p>
+            <p id="xiaozhiFontNote" hidden></p>
+            <div id="xiaozhiFontInstall" hidden>
+              <a href="https://github.com/betamoojw/BETTA-HA-PANEL/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+              <label for="xiaozhiFontFile" id="xiaozhiFontLabel" data-i18n-key="xiaozhi.font_file">On GitHub Releases, download chinese-font.zip for your panel’s firmware version. Unzip it, select noto_cjk_reply.ttf.gz as is and click “Install on this panel”.</label>
+              <input id="xiaozhiFontFile" type="file" accept=".gz,.ttf" />
+              <button class="btn small" id="xiaozhiFontUpload" type="button" data-i18n-key="xiaozhi.font_install" disabled>Install on this panel</button>
+            </div>
+            <button class="btn small" id="xiaozhiFontRefresh" type="button" data-i18n-key="xiaozhi.font_refresh">Refresh</button>
+            <button class="btn small danger" id="xiaozhiFontRemove" type="button" data-i18n-key="xiaozhi.font_remove" hidden disabled>Remove font files</button>
+            <output id="xiaozhiFontProgress" aria-live="polite"></output>
+          </details>
           <button class="btn small" id="xiaozhiReset" type="button" data-i18n-key="xiaozhi.reset">Reset to defaults</button>
-          </div>
         </section>
         <section>
           <h2 id="settingsDeviceHeading">Device</h2>
@@ -555,7 +564,7 @@
               <button id="reloadLanguagesBtn" class="btn" type="button">Reload Languages</button>
               <button id="downloadLanguageBtn" class="btn" type="button">Download JSON</button>
             </div>
-            <div id="settingsUiInfo" class="meta"></div>
+            <div id="settingsUiInfo" class="meta" data-i18n-key="settings.ui.info"></div>
             <details class="translation-manager">
               <summary id="settingsTranslationManageSummary">Upload a custom translation</summary>
               <div class="form">
@@ -595,24 +604,29 @@
             <label class="field-md"><span id="settingsNtpServerLabel">NTP Server</span>
               <input id="settingsNtpServer" type="text" placeholder="pool.ntp.org" maxlength="127" />
             </label>
-            <div id="settingsTimeInfo" class="meta"></div>
+            <div id="settingsTimeInfo" class="meta" data-i18n-key="settings.time.info"></div>
           </div>
 
         </section>
 
         <section class="network-settings">
-          <h2 id="settingsWifiHeading" data-i18n-key="settings.nav.network">Network</h2>
+          <h2 id="settingsWifiHeading" class="visually-hidden" data-i18n-key="settings.nav.network">Network</h2>
           <div class="form">
-            <div id="settingsNetworkOverview" class="meta no-shorten"></div>
-            <div id="settingsNetworkTrialHint" class="meta no-shorten" hidden data-i18n-key="network.review_hint">Saving network changes can disconnect this browser. Reconnect and confirm them before the panel rolls them back.</div>
-            <div>
+            <div class="network-heading">
+              <div id="settingsNetworkOverview" class="meta no-shorten"></div>
               <button id="settingsNetworkReset" class="btn small" type="button" hidden data-i18n-key="network.reset">Reset IPv4 and access point options</button>
-              <div id="settingsNetworkDraftInfo" class="meta no-shorten" role="status" hidden data-i18n-key="network.unsaved">Network changes have not been saved.</div>
             </div>
+            <div id="settingsNetworkDraftInfo" class="meta no-shorten" role="status" hidden></div>
           </div>
           <div id="settingsNetworkWifiGroup" class="form">
-            <h3 data-i18n-key="network.wifi_station">Wi-Fi station</h3>
-            <div id="settingsWifiInfo" class="meta no-shorten"></div>
+            <div class="network-heading">
+              <h3 data-i18n-key="network.wifi_station">Wi-Fi station</h3>
+              <div id="settingsWifiInfo" class="meta no-shorten"></div>
+            </div>
+            <details class="network-details">
+              <summary data-i18n-key="network.details">Connection details</summary>
+              <dl id="settingsWifiDetails" class="kv-list"></dl>
+            </details>
             <div id="settingsNetworkWifi" class="form" data-requires-capability="wifi_ipv4" hidden></div>
             <div id="settingsWifiCredentials" class="form">
               <div class="field-row">
@@ -628,25 +642,31 @@
               </label>
               <div class="row">
                 <button id="scanWifiBtn" class="btn small" type="button">Scan Wi-Fi</button>
-                <select id="settingsWifiScanResults">
-                  <option value="">No scan yet</option>
-                </select>
+                <select id="settingsWifiScanResults" aria-labelledby="scanWifiBtn" hidden></select>
               </div>
-              <div id="settingsWifiScanInfo" class="meta">Click "Scan Wi-Fi" to list nearby networks.</div>
+              <div id="settingsWifiScanInfo" class="meta no-shorten" role="status" hidden></div>
               <label class="field-md"><span id="settingsWifiPasswordLabel">Password</span>
-                <input id="settingsWifiPassword" type="password" placeholder="Leave empty to keep the stored password" maxlength="64" data-secret-flag="wifi.password_set" aria-describedby="settingsWifiCredentialError" />
+                <input id="settingsWifiPassword" type="password" maxlength="64" data-secret-flag="wifi.password_set" aria-describedby="settingsWifiCredentialError" />
               </label>
             </div>
             <p id="settingsWifiCredentialError" class="meta error no-shorten" role="alert" hidden></p>
           </div>
           <div id="settingsNetworkEthernetGroup" class="form" hidden>
-            <h3 data-i18n-key="network.ethernet">Ethernet</h3>
-            <div id="settingsEthernetInfo" class="meta no-shorten"></div>
+            <div class="network-heading">
+              <h3 data-i18n-key="network.ethernet">Ethernet</h3>
+              <div id="settingsEthernetInfo" class="meta no-shorten"></div>
+            </div>
+            <details class="network-details">
+              <summary data-i18n-key="network.details">Connection details</summary>
+              <dl id="settingsEthernetDetails" class="kv-list"></dl>
+            </details>
             <div id="settingsNetworkEthernet" class="form" data-requires-capability="ethernet_ipv4" hidden></div>
           </div>
           <div id="settingsNetworkApGroup" class="form" hidden>
-            <h3 data-i18n-key="network.ap">Access point</h3>
-            <div id="settingsNetworkApInfo" class="meta no-shorten"></div>
+            <div class="network-heading">
+              <h3 data-i18n-key="network.ap">Access point</h3>
+              <div id="settingsNetworkApInfo" class="meta no-shorten"></div>
+            </div>
             <div class="form" data-requires-capability="wifi_ap" hidden>
               <label><span data-i18n-key="network.ap_policy">Access point policy</span>
                 <select id="settingsNetworkApPolicy" aria-describedby="settingsNetworkApError">
@@ -654,12 +674,11 @@
                   <option value="always" data-i18n-key="network.ap_always">Always on (management)</option>
                 </select>
               </label>
-              <p class="meta no-shorten" data-i18n-key="network.ap_managed">The panel manages the address and DHCP range. Wi-Fi station operation may determine the channel.</p>
               <p id="settingsNetworkApPasswordInfo" class="meta no-shorten"></p>
               <label><span data-i18n-key="network.ap_new_password">New access point passphrase (optional)</span>
                 <input id="settingsNetworkApPassword" type="password" autocomplete="new-password" maxlength="63" aria-describedby="settingsNetworkApPasswordInfo settingsNetworkApError" />
               </label>
-              <label class="row"><input id="settingsNetworkApClearPassword" type="checkbox" aria-describedby="settingsNetworkApError" />
+              <label id="settingsNetworkApClearRow" class="row" hidden><input id="settingsNetworkApClearPassword" type="checkbox" aria-describedby="settingsNetworkApError" />
                 <span data-i18n-key="network.ap_clear_password">Use a generated passphrase instead</span>
               </label>
               <p id="settingsNetworkApError" class="meta error no-shorten" role="alert" hidden></p>
@@ -669,67 +688,70 @@
 
         <section>
           <h2 id="settingsHaHeading">Home Assistant</h2>
-          <div class="form">
+          <div class="service-line">
             <label class="row"><input type="checkbox" id="settingsHaEnabled" disabled /> <span id="settingsHaEnableLabel" data-i18n-key="settings.ha.enable">Enable Home Assistant</span></label>
-            <label><span id="settingsHaUrlLabel">WebSocket URL (ws:// or wss://)</span>
-              <input id="settingsHaUrl" type="text" placeholder="wss://homeassistant.local:8123/api/websocket" maxlength="255" />
-            </label>
-            <label><span id="settingsHaTokenLabel">Long-lived Access Token</span>
-              <textarea id="settingsHaToken" placeholder="Leave empty to keep the stored token" maxlength="511" data-secret-flag="ha.access_token_set"></textarea>
-            </label>
-            <label class="row">
-              <input id="settingsHaRestEnabled" type="checkbox" />
-              <span id="settingsHaRestEnabledLabel">Enable HA REST fallback (Default: Off, WS-only preferred)</span>
-            </label>
-            <div id="settingsHaInfo" class="meta"></div>
+            <span id="settingsHaInfo" class="meta no-shorten" role="status"></span>
           </div>
-
-          <h2 id="settingsMqttHeading">MQTT / Notifications</h2>
-          <div id="settingsMqttAboutText" class="meta">Optional: requires an MQTT broker and the Home Assistant MQTT integration. The panel automatically registers notification and online-status entities.</div>
-          <div class="form">
-            <label class="row row-inline">
-              <input id="settingsMqttEnabled" type="checkbox" />
-              <span id="settingsMqttEnabledLabel">Enable MQTT</span>
-            </label>
-            <div class="field-row">
-              <label class="grow field-md"><span id="settingsMqttHostLabel">Broker host</span>
-                <input id="settingsMqttHost" type="text" placeholder="mqtt.local or 192.168.1.10" maxlength="127" />
+          <details id="settingsHaConnection">
+            <summary data-i18n-key="settings.connection.options">Connection settings</summary>
+            <div class="form">
+              <label><span id="settingsHaUrlLabel">WebSocket URL (ws:// or wss://)</span>
+                <input id="settingsHaUrl" type="text" placeholder="wss://homeassistant.local:8123/api/websocket" maxlength="255" />
               </label>
-              <label class="field-xs"><span id="settingsMqttPortLabel">Broker port</span>
-                <input id="settingsMqttPort" type="number" min="1" max="65535" step="1" placeholder="1883" />
+              <label><span id="settingsHaTokenLabel">Long-lived Access Token</span>
+                <textarea id="settingsHaToken" maxlength="511" data-secret-flag="ha.access_token_set"></textarea>
+              </label>
+              <label class="row">
+                <input id="settingsHaRestEnabled" type="checkbox" />
+                <span id="settingsHaRestEnabledLabel">Use REST if WebSocket fails</span>
               </label>
             </div>
-            <label class="row row-inline">
-              <input id="settingsMqttTls" type="checkbox" />
-              <span id="settingsMqttTlsLabel">Use TLS</span>
-            </label>
-            <div class="field-row">
-              <label class="grow"><span id="settingsMqttUsernameLabel">Username</span>
-                <input id="settingsMqttUsername" type="text" placeholder="Optional" maxlength="63" />
-              </label>
-              <label class="grow"><span id="settingsMqttPasswordLabel">Password</span>
-                <input id="settingsMqttPassword" type="password" placeholder="Leave empty to keep the stored password" maxlength="127" data-secret-flag="mqtt.password_set" />
-              </label>
-            </div>
-            <label class="field-md"><span id="settingsMqttTopicPrefixLabel">Topic prefix</span>
-              <input id="settingsMqttTopicPrefix" type="text" placeholder="betta_ha_panel" maxlength="31" />
-            </label>
-            <div class="meta" id="settingsMqttDeviceHint"></div>
-            <div id="settingsMqttInfo" class="meta"></div>
-          </div>
-
-          <details id="settingsMqttExampleBox" class="info-box"><summary id="settingsMqttExamplesSummary">Examples</summary>
-            <h2 id="settingsMqttExampleHeading">Sending a notification</h2>
-            <div id="settingsMqttExampleHint" class="meta"></div>
-            <pre class="code-block"><code id="settingsMqttExampleCode"></code></pre>
-            <div id="settingsMqttExampleNote" class="meta"></div>
-            <h2 id="settingsMqttAdvancedHeading">Title, timeout, or message_id</h2>
-            <div id="settingsMqttAdvancedHint" class="meta"></div>
-            <pre class="code-block"><code id="settingsMqttAdvancedCode"></code></pre>
-            <div id="settingsMqttAdvancedNote" class="meta"></div>
           </details>
 
-          <div id="settingsMqttEmojiHint" class="meta">Supported emoji appear in monochrome; unsupported emoji or sequences become [Emoji]. Applies to MQTT and HTTP notifications.</div>
+          <h2 id="settingsMqttHeading">MQTT / Notifications</h2>
+          <div class="service-line">
+            <label class="row"><input id="settingsMqttEnabled" type="checkbox" /> <span id="settingsMqttEnabledLabel">Enable MQTT</span></label>
+            <span id="settingsMqttInfo" class="meta no-shorten" role="status"></span>
+          </div>
+          <details id="settingsMqttConnection">
+            <summary data-i18n-key="settings.connection.options">Connection settings</summary>
+            <div class="form">
+              <div class="field-row">
+                <label class="grow field-md"><span id="settingsMqttHostLabel">Broker host</span>
+                  <input id="settingsMqttHost" type="text" placeholder="mqtt.local" maxlength="127" />
+                </label>
+                <label class="field-xs"><span id="settingsMqttPortLabel">Broker port</span>
+                  <input id="settingsMqttPort" type="number" min="1" max="65535" step="1" placeholder="1883" />
+                </label>
+              </div>
+              <label class="row row-inline">
+                <input id="settingsMqttTls" type="checkbox" />
+                <span id="settingsMqttTlsLabel">Use TLS</span>
+              </label>
+              <div class="field-row">
+                <label class="grow"><span id="settingsMqttUsernameLabel">Username</span>
+                  <input id="settingsMqttUsername" type="text" placeholder="Optional" maxlength="63" />
+                </label>
+                <label class="grow"><span id="settingsMqttPasswordLabel">Password</span>
+                  <input id="settingsMqttPassword" type="password" maxlength="127" data-secret-flag="mqtt.password_set" />
+                </label>
+              </div>
+              <label class="field-md"><span id="settingsMqttTopicPrefixLabel">Topic prefix</span>
+                <input id="settingsMqttTopicPrefix" type="text" placeholder="betta_ha_panel" maxlength="31" />
+              </label>
+            </div>
+          </details>
+          <details id="settingsMqttExampleBox"><summary id="settingsMqttExamplesSummary">Examples</summary>
+            <p class="meta no-shorten" data-i18n-key="settings.mqtt.about">MQTT requires a broker. For automatic discovery, enable the MQTT integration in Home Assistant.</p>
+            <p class="meta no-shorten" data-i18n-key="settings.mqtt.device_hint">Panels can share a prefix. Use a different room name for each panel.</p>
+            <pre class="code-block"><code id="settingsMqttExampleCode"></code></pre>
+            <div id="settingsMqttExampleNote" class="meta no-shorten"></div>
+            <h2 id="settingsMqttAdvancedHeading">Title, timeout, or message_id</h2>
+            <div id="settingsMqttAdvancedHint" class="meta no-shorten" data-i18n-key="settings.mqtt.advanced_hint"></div>
+            <pre class="code-block"><code id="settingsMqttAdvancedCode"></code></pre>
+            <div id="settingsMqttAdvancedNote" class="meta no-shorten"></div>
+            <p class="meta no-shorten" data-i18n-key="settings.mqtt.emoji_note">MQTT and HTTP support colour and monochrome emoji. Unsupported emoji appear as [Emoji].</p>
+          </details>
         </section>
 
         <section class="display-settings">
@@ -1011,7 +1033,7 @@
             </label>
             </div>
             <datalist id="settingsStockEntityOptions"></datalist>
-            <div id="settingsTopbarInfo" class="meta"></div>
+            <div id="settingsTopbarInfo" class="meta" data-i18n-key="settings.topbar.info"></div>
             <button id="settingsTopbarResetBtn" class="btn small" type="button">Reset to defaults</button>
           </div>
 
@@ -1218,7 +1240,7 @@
             <button id="reloadSettingsBtn" class="btn">Reload Settings</button>
             <button id="saveSettingsBtn" class="btn primary">Save</button>
           </div>
-          <div id="settingsActionsHint" class="meta">Many settings apply immediately. Save applies the remaining changes and restarts the device if needed.</div>
+          <div id="settingsActionsHint" class="meta no-shorten" data-i18n-key="settings.actions.hint">Some changes apply immediately. Saving may restart the panel.</div>
         </section>
       </div>
     </aside>

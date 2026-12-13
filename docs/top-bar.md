@@ -59,9 +59,9 @@ It uses the same highlight as a connected Home Assistant icon while KNX Routing
 is running. In every other Routing state, the K is muted and you can still tap
 it. Disabling KNX removes the icon and frees its space.
 
-Tap the K to see Routing status, media type, multicast
-address, UDP port, transport mode, interface label, NAT setting and the panel's
-KNX individual address. The interface label comes from the saved KNX configuration.
+Tap the K for Routing status and the panel's KNX individual address.
+**UDP multicast** shows the group address and port together. The card also lists the media type,
+transport mode, configured interface label and NAT setting.
 Use the network icon to see which Ethernet or Wi-Fi interface is carrying traffic.
 The card updates when the connection changes and closes if you turn KNX off.
 
@@ -99,8 +99,8 @@ The editor's **Settings → Display** has the same clock options. Disabling the 
 
 [![Top bar with the MQTT, Home Assistant and Wi-Fi chips on the right](img/examples/topbar-10-inch-mqtt.png)](img/examples/topbar-10-inch-mqtt.png)
 
-Tap the network icon to see the panel's IPv4 address, netmask, gateway and interface MAC.
-The card follows the connection while open. A dash means a value is unavailable.
+Tap the network icon to check the active connection. The card updates while open.
+The IPv4 address, netmask and gateway appear once the interface has an address.
 
 === "Ethernet"
 
@@ -120,14 +120,13 @@ The card follows the connection while open. A dash means a value is unavailable.
 
 === "Home Assistant"
 
-    ![Home Assistant card with status, host, access information, firmware version and Reconnect button](img/examples/popup-ha.png)
+    ![Simulated Home Assistant card showing connection status, host, firmware and Reconnect](img/examples/popup-ha.png)
 
-    **Reconnect** retries the HA connection without restarting the panel. It is
-    available while disconnected, with at least 15 seconds between attempts.
-    Fix an invalid token or remove an IP ban in HA first; the popup shows rejected
-    access and stays disconnected if HA still refuses the request.
+    The card shows connection and sync status, host, firmware version, build and any available update.
+    **Host** includes the port if specified and omits sign-in details, the path and the query.
+    If Home Assistant rejects access, **Access** tells you whether to check the token or an IP ban.
 
-    Connection and sync state, the host, and this panel's firmware: version, build and an available update.
+    When disconnected, use **Reconnect** to retry without restarting the panel. Wait at least 15 seconds between attempts.
 
 === "MQTT"
 
@@ -135,8 +134,11 @@ The card follows the connection while open. A dash means a value is unavailable.
 
     Status, broker with port and the device ID that Home Assistant discovery uses.
 
-Close a card with its close button or by tapping outside it. Connections are configured in the
-[web editor](editor.md#settings); MQTT is described under [Notifications](notifications.md).
+An open Home Assistant or MQTT card keeps its last known host or broker while settings are busy.
+Connection status continues to update.
+
+Tap outside a card or use its close button. Configure connections in the [web editor](editor.md#settings).
+For MQTT, see [Notifications](notifications.md).
 The cards grow with the text size. Long values wrap, and details can scroll when they exceed the screen height.
 
 ## Alerts { #crash-warning }

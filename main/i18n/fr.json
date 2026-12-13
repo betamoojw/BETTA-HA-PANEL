@@ -8,11 +8,10 @@
       "last_error": "Dernière erreur",
       "config": "Configuration KNX",
       "media": "Type de média",
-      "multicast": "Adresse multicast",
-      "port": "Port UDP",
+      "multicast": "Multicast UDP",
       "transport": "Mode de transport",
       "interface": "Nom de l’interface",
-      "address": "Adresse individuelle KNX du panneau",
+      "address": "Adresse du panneau",
       "preset": {
         "Auto": "Automatique",
         "Comfort": "Confort",
@@ -465,11 +464,9 @@
       "update_available": "Mise à jour disponible",
       "reconnect": "Reconnecter",
       "reconnecting": "Reconnexion…",
-      "retry_hint": "Rétablissez l’accès ou supprimez le blocage IP dans Home Assistant avant de reconnecter.",
       "access": "Accès",
-      "forbidden": "Refusé (HTTP 403) ; vérifier les blocages IP HA",
-      "token_rejected": "Jeton d’accès refusé",
-      "no_rejection": "Aucun refus signalé"
+      "forbidden": "Refusé (HTTP 403). Vérifiez les blocages IP dans HA.",
+      "token_rejected": "Jeton refusé. Vérifiez le jeton dans les paramètres."
     },
     "wifi": {
       "info": {
@@ -776,9 +773,6 @@
       "emoji_classic": "Emojis classiques",
       "you": "Vous",
       "assistant": "AI Assistant",
-      "hint_duplex": "Je parle et je vous écoute",
-      "hint_listening": "Allez-y, je vous écoute",
-      "hint_thinking": "Un instant",
       "hint_ready": "Dites le mot de réveil pour commencer une conversation",
       "hint_error": "Réactivez-moi pour réessayer",
       "hint_timeout": "Retour à l’accueil dans %u s · Parlez pour continuer",

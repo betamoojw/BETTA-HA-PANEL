@@ -169,7 +169,8 @@ static void network_dialog(void (*advance)(uint32_t))
     CHECK(find_text(overlay, "PHY: IP101 (RMII)") && find_text(overlay, "Link: 100 Mbit/s (Full duplex)"));
     CHECK(find_text(overlay, "Gateway: 198.51.100.1") && find_text(overlay, "MAC: 02:00:00:00:00:02"));
     CHECK(find_text(overlay, "Netmask: 255.255.255.0"));
-    const network_link_t transitions[] = {NETWORK_WIFI_STA, NETWORK_WIFI_AP, NETWORK_ETH_WAIT_IP, NETWORK_ETH_DOWN, NETWORK_ETH_READY};
+    const network_link_t transitions[] = {NETWORK_ETH_DOWN, NETWORK_ETH_WAIT_IP, NETWORK_WIFI_STA, NETWORK_WIFI_AP,
+                                          NETWORK_WIFI_DOWN, NETWORK_ETH_READY};
     for (size_t i = 0; i < sizeof(transitions) / sizeof(transitions[0]); i++)
     {
         sim_network_set_link(transitions[i]);
@@ -178,6 +179,12 @@ static void network_dialog(void (*advance)(uint32_t))
         ui_conn_popup_process_network();
         CHECK(overlay == lv_obj_get_child(lv_layer_top(), -1));
         CHECK(find_text(overlay, network_link_is_ethernet(transitions[i]) ? "Ethernet" : "Wi-Fi"));
+        if (transitions[i] == NETWORK_ETH_DOWN || transitions[i] == NETWORK_ETH_WAIT_IP || transitions[i] == NETWORK_WIFI_DOWN)
+        {
+            CHECK(!find_text(overlay, "IP address: -") && !find_text(overlay, "Netmask: -") && !find_text(overlay, "Gateway: -"));
+            CHECK(!find_text(overlay, "IP address: 198.51.100.20") && !find_text(overlay, "IP address: 192.168.4.1"));
+            CHECK(!find_text(overlay, "Link: Not connected"));
+        }
         if (transitions[i] == NETWORK_WIFI_STA)
         {
             CHECK(find_text(overlay, "BSSID: 02:00:00:00:00:09") && find_text(overlay, "Channel: 6"));
@@ -188,8 +195,15 @@ static void network_dialog(void (*advance)(uint32_t))
         {
             CHECK(find_text(overlay, "Password: demo-only") && !find_text(overlay, "BSSID: 02:00:00:00:00:09"));
         }
+        else if (transitions[i] == NETWORK_WIFI_DOWN)
+        {
+            CHECK(find_text(overlay, "Status: Not connected") && !find_text(overlay, "Password: demo-only"));
+            CHECK(!find_text(overlay, "PHY: -") && !find_text(overlay, "MAC: -"));
+        }
         else
         {
+            CHECK(find_text(overlay, "PHY: IP101 (RMII)") && find_text(overlay, "MAC: 02:00:00:00:00:02"));
+            CHECK((find_text(overlay, "Link: 100 Mbit/s (Full duplex)") != NULL) == (transitions[i] != NETWORK_ETH_DOWN));
             CHECK(!find_text(overlay, "Password: demo-only") && !find_text(overlay, "Gateway: 192.0.2.1"));
             CHECK(find_text(overlay, transitions[i] == NETWORK_ETH_DOWN      ? "Status: Not connected"
                                      : transitions[i] == NETWORK_ETH_WAIT_IP ? "Status: Link up, waiting for IP"
@@ -216,6 +230,73 @@ static void network_dialog(void (*advance)(uint32_t))
     CHECK(ui_i18n_init(saved_language) == ESP_OK);
 }
 
+static void settings_timeout_dialogs(void (*advance)(uint32_t))
+{
+    extern bool g_sim_mqtt;
+    const bool mqtt = g_sim_mqtt, online = ha_client_is_connected();
+    char language[APP_UI_LANGUAGE_MAX_LEN];
+    snprintf(language, sizeof(language), "%s", ui_i18n_get_language());
+    CHECK(ui_i18n_init("en") == ESP_OK);
+    const char *broker = "building-one-floor-two-long-broker-name-for-testing."
+                         "building-two-floor-one-long-broker-name-for-testing.invalid";
+    char broker_row[160];
+    snprintf(broker_row, sizeof(broker_row), "Broker: %s:1883", broker);
+    const char *themes[] = {"dark_v2", "light"};
+    for (int i = 0; i < 2; ++i) {
+        CHECK(theme_palette_activate_by_id(themes[i]) == ESP_OK);
+        ui_fonts_set_user_step(i * 2);
+        for (int ha = 0; ha <= 1; ++ha) {
+            const char *before = ha ? "Host: homeassistant.local:8123" : broker_row;
+            const char *after = ha ? "Host: [::1]:8443" : "Broker: new.invalid:1883";
+            sim_host_set_online(true);
+            ui_conn_popup_set_api_status(true, true);
+            g_sim_mqtt = true;
+            sim_popup_settings(NULL, broker, false);
+            if (ha) ui_conn_popup_show_ha();
+            else ui_conn_popup_show_mqtt();
+            CHECK(find_text(lv_layer_top(), before));
+            sim_popup_contract_check();
+
+            sim_popup_settings(NULL, NULL, true);
+            sim_host_set_online(false);
+            g_sim_mqtt = false;
+            for (int tick = 0; tick < 2; ++tick) {
+                advance(2100);
+                CHECK(find_text(lv_layer_top(), before));
+                CHECK(find_text(lv_layer_top(), "Status: Not connected"));
+                sim_popup_contract_check();
+            }
+            sim_host_set_online(true);
+            g_sim_mqtt = true;
+            sim_popup_settings("wss://[::1]:8443/api/websocket", "new.invalid", false);
+            advance(2100);
+            CHECK(!find_text(lv_layer_top(), before) && find_text(lv_layer_top(), after));
+            CHECK(find_text(lv_layer_top(), "Status: Connected"));
+            sim_popup_contract_check();
+            close_current();
+
+            sim_popup_settings(NULL, NULL, true);
+            if (ha) ui_conn_popup_show_ha();
+            else ui_conn_popup_show_mqtt();
+            CHECK(!find_text(lv_layer_top(), after));
+            sim_popup_settings("wss://[::1]:8443/api/websocket", "new.invalid", false);
+            advance(2100);
+            CHECK(find_text(lv_layer_top(), after));
+            sim_popup_settings("", "", false);
+            advance(2100);
+            CHECK(!find_text(lv_layer_top(), after));
+            sim_popup_contract_check();
+            close_current();
+        }
+    }
+    sim_popup_settings(NULL, NULL, false);
+    g_sim_mqtt = mqtt;
+    sim_host_set_online(online);
+    ui_conn_popup_set_api_status(online, online);
+    CHECK(ui_i18n_init(language) == ESP_OK);
+    puts("popup settings: MQTT and HA timeout, recovery and clearing passed");
+}
+
 static void reconnect_dialogs(void (*advance)(uint32_t))
 {
     const bool online = ha_client_is_connected();
@@ -232,12 +313,20 @@ static void reconnect_dialogs(void (*advance)(uint32_t))
                 ui_conn_popup_set_api_status(false, false);
                 CHECK(theme_palette_activate_by_id(themes[i]) == ESP_OK);
                 ha_auth_state_reset();
-                CHECK(ha_auth_state_report_http(403, false, false));
+                const int denial = i == 0 ? 403 : 401;
+                CHECK(ha_auth_state_report_http(denial, false, false));
                 ui_conn_popup_show_ha();
                 sim_popup_contract_check();
+                char access[200];
+                snprintf(access, sizeof(access), "%s: %s", ui_i18n_get("conn.access", "Access"),
+                         ui_i18n_get(denial == 403 ? "conn.forbidden" : "conn.token_rejected", ""));
+                CHECK(find_text(lv_layer_top(), access));
                 lv_obj_t *label = find_text(lv_layer_top(), ui_i18n_get("conn.reconnect", "Reconnect"));
                 CHECK(label != NULL);
                 lv_obj_t *button = lv_obj_get_parent(label);
+                lv_obj_t *body = lv_obj_get_parent(button);
+                uint32_t children = lv_obj_get_child_count(body);
+                if (step == 0 && lv_obj_get_height(lv_screen_active()) >= 720) CHECK(inside(button, body));
                 CHECK(!lv_obj_has_state(button, LV_STATE_DISABLED));
                 lv_obj_send_event(button, LV_EVENT_CLICKED, NULL);
                 CHECK(lv_obj_has_state(button, LV_STATE_DISABLED));
@@ -251,6 +340,7 @@ static void reconnect_dialogs(void (*advance)(uint32_t))
                 sim_host_set_online(true);
                 ui_conn_popup_set_api_status(true, true);
                 advance(2100);
+                CHECK(!find_text(body, access) && lv_obj_get_child_count(body) + 1 == children);
                 CHECK(lv_obj_has_state(button, LV_STATE_DISABLED));
                 CHECK(strcmp(lv_label_get_text(label), ui_i18n_get("conn.reconnect", "Reconnect")) == 0);
                 sim_popup_contract_check();
@@ -316,6 +406,7 @@ void sim_popup_contract_regression(void (*advance)(uint32_t))
     }
     additional_dialogs();
     network_dialog(advance);
+    settings_timeout_dialogs(advance);
     reconnect_dialogs(advance);
     ui_fonts_set_user_step(original_step);
     CHECK(theme_palette_activate_by_id(original_theme) == ESP_OK); ui_style_set(original);

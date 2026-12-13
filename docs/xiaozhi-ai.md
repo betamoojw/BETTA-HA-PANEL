@@ -89,14 +89,11 @@ to manual controls. The browser offers Talk when wake detection is off or
 unavailable; it uses the **panel microphone**. Manual capture ends after
 at most 60 seconds even if the browser disappears.
 
-The reply plays through the panel speaker. The face and connection status stay
-in the header. Your recognized words appear in a right-aligned bubble and the
-assistant's answer in a left-aligned bubble. Long text scrolls within the
-conversation; the sound display and manual Talk control remain below it.
-The popup follows the system palette, appearance and text-size setting.
-The bubbles show the current recognized phrase and reply, not a full history.
-Very long text is shortened at a complete character; unchanged replies keep
-your scroll position while the sound bars update.
+The panel plays the reply through its speaker. The header shows whether the assistant
+is listening, waiting or speaking. The footer shows a next action or the exit countdown.
+Your current question appears on the right and the answer on the left. Scroll inside
+the conversation to read longer replies. Sound bars and manual controls stay in view.
+The popup follows the system palette, appearance and text size.
 
 Segmented sound bars show live frequency bands from the panel audio, including
 in the web editor. They follow speaker output during a reply and the microphone
@@ -132,9 +129,8 @@ containing those words does not close the popup. Recognition still depends on
 the cloud speech service. The web conversation view closes while its settings
 page remains available.
 
-After a wake word, automatic end-of-speech detection is used. **Full-duplex conversation**
-is on by default: the panel keeps listening while the reply plays, so you can
-speak to interrupt and continue the conversation. Local echo cancellation uses
+After voice wake-up the panel detects when you stop speaking. **Allow voice interruptions**
+is on by default. You can speak during a reply. Local echo cancellation uses
 the speaker reference to reduce the panel hearing its own reply. Conversation
 audio continues to the cloud during playback, until you close or disconnect the
 dialogue or its idle timeout expires. This preference alone does not start capture.
@@ -162,7 +158,7 @@ exports and are never returned by the editor API.
 
 ### Check full-duplex conversation
 
-1. Enable **Full-duplex conversation** and **Voice wake-up**, then use the saved
+1. Enable **Allow voice interruptions** and **Voice wake-up**, then use the saved
    wake phrase. Ask the assistant to count from one to twenty and let it finish.
 2. Ask it to count again. While it is speaking, say "Stop, what is two plus two?"
    Check that it changes to your question without treating its own reply as new speech.

@@ -52,9 +52,10 @@ function networkStationEnabled(scope) {
     networkDrafts[scope].profiles.wifi?.fields.enabled.checked !== false);
 }
 
-function networkUplinkHint() {
+function networkUplinkHint(iface) {
   if (!networkLegacyWifiAvailable()) return "network.no_management_path";
-  return networkSupported("ethernet_ipv4") ? "network.uplink_required" : "network.wifi_required";
+  if (!networkSupported("ethernet_ipv4")) return "network.wifi_required";
+  return iface === "wifi" ? "network.ethernet_required" : "network.uplink_required";
 }
 
 function networkManagementError(station, ssid, wired) {
@@ -295,7 +296,7 @@ function networkFieldErrorText(error) {
     "invalid_mode"];
   const legacy = { invalid_country: "settings.language.invalid_country", invalid_bssid: "settings.language.invalid_bssid" };
   const key = error.code === "invalid_password" ? (error.field === "wifi.ap.password" ? "network.invalid_password" : "network.invalid_station_password")
-    : error.code === "no_management_path" ? (error.field === "wifi.ssid" ? "provision.wifi.required_ssid" : networkUplinkHint())
+    : error.code === "no_management_path" ? (error.field === "wifi.ssid" ? "provision.wifi.required_ssid" : networkUplinkHint(error.field.split(".")[0]))
     : Object.hasOwn(legacy, error.code) ? legacy[error.code]
     : error.code === "unsupported" ? "network.state_unsupported"
     : localized.includes(error.code) ? "network." + error.code : null;
@@ -353,7 +354,6 @@ function syncNetworkFormVisibility() {
   hidden("settingsNetworkWifiGroup", !wifi && !networkSupported("wifi_ipv4"));
   hidden("settingsNetworkEthernetGroup", !ethernet && !networkStatus.network?.ethernet?.enabled);
   hidden("settingsNetworkApGroup", !ap);
-  hidden("settingsNetworkTrialHint", !networkEnhanced());
   hidden("settingsNetworkReset", !networkEnhanced());
   hidden("provWifiCredentials", !wifi);
   hidden("provisioningEthernetHint", !wifi || !ethernet);
@@ -366,7 +366,9 @@ function syncNetworkFormVisibility() {
       fields.enabled.disabled = fields.enabled.checked && !other;
       const needsRecovery = !station && !wired && iface === "wifi";
       hint.hidden = !fields.enabled.disabled && !needsRecovery;
-      if (!hint.hidden) hint.textContent = t(networkUplinkHint());
+      if (needsRecovery && ethernet) {
+        hint.textContent = t(fields.enabled.checked ? "provision.wifi.required_ssid" : "network.no_management_path");
+      } else if (fields.enabled.disabled) hint.textContent = t(networkUplinkHint(iface));
       root.querySelector("[data-network-addressing]").hidden = !fields.enabled.checked;
       root.querySelector("[data-network-static]").hidden = fields.mode.value !== "static";
     }
@@ -379,7 +381,9 @@ function syncNetworkFormVisibility() {
   const password = networkNode(networkApInputs.password);
   if (password) password.disabled = clear?.checked === true;
   const info = networkNode("settingsNetworkApPasswordInfo");
-  if (info) info.textContent = t(!networkDrafts.settings.apPasswordSet ? "network.ap_generated" :
+  const custom = networkDrafts.settings.apPasswordSet;
+  hidden("settingsNetworkApClearRow", !custom);
+  if (info) info.textContent = t(!custom ? "network.ap_generated" :
     clear?.checked ? "network.ap_replace" : "network.ap_custom");
   const provisionEnhanced = networkEnhanced();
   if (el.provWifiSaveBtn) el.provWifiSaveBtn.textContent = t(provisionEnhanced ? "network.apply" : "common.save_reboot");
@@ -461,27 +465,64 @@ function networkDiagnosticError(error) {
   return typeof error === "string" && error !== "ESP_OK" ? error : "";
 }
 
-function networkInterfaceStatus(info) {
-  if (!info) return "";
-  const state = ["unsupported", "disabled", "initializing", "disconnected", "awaiting_address",
-    "dhcp_ready", "static_ready", "failed"].includes(info.state) ? t(`network.state_${info.state}`) : "";
-  const parts = [state];
-  if (typeof info.link_up === "boolean") parts.push(t(info.link_up ? "network.link_up" : "network.link_down"));
+function renderNetworkInterface(iface) {
+  const wifi = iface === "wifi";
+  const info = networkStatus.network?.[iface] || {};
+  const station = networkStatus.wifi || {};
+  const summary = wifi ? el.settingsWifiInfo : networkNode("settingsEthernetInfo");
+  const details = networkNode(wifi ? "settingsWifiDetails" : "settingsEthernetDetails");
+  if (!summary) return;
+
   const ready = networkConnectionReady(info);
-  if (!ready && ["dhcp", "static"].includes(info.mode)) parts.push(t(`network.${info.mode}`));
-  if (ready) {
-    for (const key of ["ip", "netmask", "gateway", "dns1", "dns2"]) {
-      if (info[key] && info[key] !== "0.0.0.0") parts.push(`${t(`network.${key === "ip" ? "address" : key}`)}: ${info[key]}`);
-    }
+  const linked = wifi && (info.link_up ?? (info.state ? ready : station.connected));
+  const parts = [];
+  if (["unsupported", "disabled", "initializing", "disconnected", "awaiting_address",
+    "dhcp_ready", "static_ready", "failed"].includes(info.state)) parts.push(t(`network.state_${info.state}`));
+  else if (wifi && typeof station.connected === "boolean") {
+    parts.push(`${t("settings.info.connected")}: ${t(station.connected ? "common.yes" : "common.no")}`);
   }
-  if (info.mac) parts.push(`MAC: ${info.mac}`);
+  if (linked) {
+    parts.push(info.ssid || station.connected_ssid);
+    if (Number.isFinite(station.rssi_dbm)) parts.push(`${station.rssi_dbm} dBm`);
+  }
+  if (ready) parts.push(networkDisplayIp(info.ip));
   parts.push(networkDiagnosticError(info.error));
-  return parts.filter(Boolean).join(" · ");
+  summary.textContent = parts.filter(Boolean).join(" · ") || t("network.status_unavailable");
+
+  if (!details) return;
+  const rows = [];
+  function add(label, value) {
+    if (value && value !== "0.0.0.0") rows.push(label, String(value));
+  }
+  if (typeof info.link_up === "boolean") add(t("network.interface"), t(info.link_up ? "network.link_up" : "network.link_down"));
+  if (!ready && ["dhcp", "static"].includes(info.mode)) add(t("network.mode"), t(`network.${info.mode}`));
+  if (ready) {
+    add(t("network.netmask"), info.netmask);
+    add(t("network.gateway_status"), info.gateway);
+    add("DNS 1", info.dns1);
+    add("DNS 2", info.dns2);
+  }
+  add("MAC", info.mac);
+  if (linked) {
+    add("BSSID", normalizeBssid(station.connected_bssid || ""));
+    if (station.connected_channel > 0) add(t("settings.info.channel"), station.connected_channel);
+  }
+  if (wifi) {
+    const yesNo = value => typeof value === "boolean" ? t(value ? "common.yes" : "common.no") : "";
+    add(t("settings.info.configured"), yesNo(station.configured));
+    add(t("settings.info.password_stored"), yesNo(station.password_set));
+  }
+  // Preserve a selection while the user copies an address between polls.
+  if (details.children.length === rows.length && rows.every((value, i) => details.children[i].textContent === value)) return;
+  details.replaceChildren(...rows.map((value, i) => {
+    const cell = document.createElement(i % 2 ? "dd" : "dt");
+    cell.textContent = value;
+    return cell;
+  }));
 }
 
 function renderNetworkStatus() {
   const network = networkStatus.network;
-  const wifi = networkStatus.wifi || {};
   const candidate = network?.interface;
   const selected = network?.connected === true && ["ethernet", "wifi"].includes(candidate) &&
     (!network[candidate]?.state || networkConnectionReady(network[candidate])) ? candidate : "";
@@ -496,28 +537,14 @@ function renderNetworkStatus() {
   const apInfo = networkNode("settingsNetworkApInfo");
   if (apInfo) apInfo.textContent = ap ? [
     ["unsupported", "inactive", "active", "failed"].includes(ap.state) ? t(`network.state_${ap.state}`) : "",
-    ["auto", "always"].includes(ap.policy) ? t(`network.ap_${ap.policy}`) : "",
     ...(ap.active === true ? [ap.ssid ? `${t("settings.wifi.ssid")}: ${ap.ssid}` : "",
       networkDisplayIp(ap.ip) ? `${t("network.address")}: ${ap.ip}` : "",
       ap.channel > 0 ? `${t("settings.info.channel")}: ${ap.channel}` : "",
       Number.isInteger(ap.clients) ? t("network.ap_clients", { count: ap.clients }) : ""] : []),
     networkDiagnosticError(ap.error),
   ].filter(Boolean).join(" · ") : t("network.status_unavailable");
-  const wired = networkNode("settingsEthernetInfo");
-  if (wired) wired.textContent = networkInterfaceStatus(network?.ethernet) || t("network.status_unavailable");
-  if (el.settingsWifiInfo) {
-    const linked = network?.wifi?.link_up ?? wifi.connected;
-    el.settingsWifiInfo.textContent = [
-      networkInterfaceStatus(network?.wifi),
-      typeof wifi.configured === "boolean" ? `${t("settings.info.configured")}: ${t(wifi.configured ? "common.yes" : "common.no")}` : "",
-      typeof wifi.connected === "boolean" && !network?.wifi?.state ? `${t("settings.info.connected")}: ${t(wifi.connected ? "common.yes" : "common.no")}` : "",
-      typeof wifi.password_set === "boolean" ? `${t("settings.info.password_stored")}: ${t(wifi.password_set ? "common.yes" : "common.no")}` : "",
-      linked ? network?.wifi?.ssid || wifi.connected_ssid || "" : "",
-      linked && Number.isFinite(wifi.rssi_dbm) ? `${wifi.rssi_dbm} dBm` : "",
-      linked ? normalizeBssid(wifi.connected_bssid || "") : "",
-      linked && wifi.connected_channel > 0 ? `${t("settings.info.channel")}: ${wifi.connected_channel}` : "",
-    ].filter(Boolean).join(" · ") || t("network.status_unavailable");
-  }
+  renderNetworkInterface("ethernet");
+  renderNetworkInterface("wifi");
 }
 
 function networkConfigForBackup(settings) {

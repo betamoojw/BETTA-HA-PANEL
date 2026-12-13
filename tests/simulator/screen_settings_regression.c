@@ -514,8 +514,7 @@ static void check_knx_card(void)
     CHECK(title);
     knx_row("conn.status", ui_i18n_get("knx.running", NULL));
     knx_row("knx.media", "knx_ip");
-    knx_row("knx.multicast", "239.1.2.3");
-    knx_row("knx.port", "48001");
+    knx_row("knx.multicast", "239.1.2.3:48001");
     knx_row("knx.transport", "routing");
     knx_row("knx.address", "1.2.31");
     char nat[40];
@@ -526,11 +525,14 @@ static void check_knx_card(void)
     memset(info.interface_identifier, 'M', sizeof(info.interface_identifier) - 1);
     info.interface_identifier[sizeof(info.interface_identifier) - 1] = 0;
     strcpy(info.physical_address, "15.15.241");
+    strcpy(info.multicast_address, "239.255.255.255");
+    info.udp_port = 65535;
     sim_knx_set_info(&info); integration_tick(bar);
     CHECK(!lv_obj_is_hidden(chip));
     knx_row("conn.status", ui_i18n_get("knx.wait_network", NULL));
     lv_obj_t *name = knx_row("knx.interface", info.interface_identifier);
     knx_row("knx.address", info.physical_address);
+    knx_row("knx.multicast", "239.255.255.255:65535");
     lv_obj_t *card = lv_obj_get_parent(title), *body = lv_obj_get_parent(name);
     lv_area_t area, clipped;
     lv_obj_get_coords(card, &area); lv_obj_get_coords(body, &clipped);

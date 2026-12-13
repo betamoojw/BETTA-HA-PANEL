@@ -364,7 +364,8 @@ int main(void)
         assert(lv_obj_get_width(state_label)<=lv_obj_get_content_width(panel));
         assert(lv_obj_get_y(state_label)+lv_obj_get_height(state_label)<lv_obj_get_y(chat));
         assert(lv_obj_is_hidden(talk)&&!lv_obj_is_hidden(panel));
-        assert(!strcmp(lv_label_get_text(lv_obj_get_child(panel,7)),"I'm speaking and listening"));
+        lv_obj_t *hint_label=lv_obj_get_child(panel,7);
+        assert(lv_obj_is_hidden(hint_label));
         unsigned before_status=disconnects;
         mock.spectrum_speaker_active=true;
         memset(mock.spectrum_speaker,255,sizeof(mock.spectrum_speaker));
@@ -376,6 +377,7 @@ int main(void)
         mock.listening=mock.speaking=mock.conversation=false;
         strcpy(mock.state,"ready");lv_tick_inc(300);lv_timer_handler();
         assert(!strcmp(lv_label_get_text(state_label),"ready")&&disconnects==before_status);
+        assert(!lv_obj_is_hidden(hint_label)&&strstr(lv_label_get_text(hint_label),"wake word"));
         strcpy(mock.state,"connection_error");lv_tick_inc(300);lv_timer_handler();
         assert(!strcmp(lv_label_get_text(state_label),"connection_error"));
         assert(!strcmp(lv_label_get_text(lv_obj_get_child(panel,7)),"Wake me again to retry"));
@@ -402,16 +404,21 @@ int main(void)
         assert(timer_count()==baseline+1);
         mock.emoji_style=0;lv_tick_inc(300);lv_timer_handler();
         assert(lv_obj_get_child_count(panel)==9&&lv_obj_is_hidden(emoji));
-        lv_obj_t *hint_label=lv_obj_get_child(panel,7);
         mock.silence_remaining_ms=5001;lv_tick_inc(300);lv_timer_handler();
-        assert(!strcmp(lv_label_get_text(hint_label),"Go ahead, I'm listening"));
+        assert(lv_obj_is_hidden(hint_label));
+        lv_obj_update_layout(screen);
+        int free_height=lv_obj_get_height(chat);
         mock.silence_remaining_ms=5000;lv_tick_inc(300);lv_timer_handler();
+        lv_obj_update_layout(screen);
+        assert(!lv_obj_is_hidden(hint_label)&&lv_obj_get_height(chat)<free_height);
         assert(strstr(lv_label_get_text(hint_label),"5 s"));
         mock.silence_remaining_ms=1;lv_tick_inc(300);lv_timer_handler();
         assert(strstr(lv_label_get_text(hint_label),"1 s"));
         assert(!lv_obj_is_hidden(panel));
         mock.silence_remaining_ms=30000;++mock.activity_seq;lv_tick_inc(300);lv_timer_handler();
-        assert(!strcmp(lv_label_get_text(hint_label),"Go ahead, I'm listening"));
+        assert(lv_obj_is_hidden(hint_label));
+        lv_obj_update_layout(screen);
+        assert(lv_obj_get_height(chat)==free_height);
         /* Time passing on the UI is never an independent session deadline. */
         lv_tick_inc(40000);lv_timer_handler();assert(!lv_obj_is_hidden(panel));
         unsigned before_end=disconnects;

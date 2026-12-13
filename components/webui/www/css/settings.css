@@ -3,10 +3,30 @@
  * Compact settings controls and offline alert example.
  */
 
-#settingsKnxSection .row { flex-wrap: wrap; }
-#settingsKnxSection select { width: 100%; min-width: 0; }
-#settingsKnxSection p { font: inherit; overflow-wrap: anywhere; }
-#settingsKnxSection pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.service-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.service-line .meta { margin: 0; overflow-wrap: anywhere; }
+#settingsHaSection details { margin-top: 10px; min-width: 0; overflow-wrap: anywhere; }
+#settingsHaSection details > .form { margin-top: 8px; }
+#settingsMqttExampleBox pre, #knxCache { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+:is(#settingsKnxSection, #settingsXiaozhiSection, #knxOperations, #xiaozhiWakeSettings, #xiaozhiCustomFields):not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+:is(#settingsKnxSection, #settingsXiaozhiSection) .row { flex-wrap: wrap; }
+:is(#settingsKnxSection, #settingsXiaozhiSection) p { margin: 0; overflow-wrap: anywhere; }
+:is(#settingsKnxSection, #settingsXiaozhiSection) details p { margin-top: 6px; }
+#knxMessage:empty, #knxCache:empty, #knxWrite[hidden], #xiaozhiConversationHint:empty { display: none; }
+#knxObject, #knxConfig, #xiaozhiModelFile { width: 100%; min-width: 0; }
+#knxConfig { font-family: monospace; resize: vertical; }
+#knxOperations h3 { margin: 8px 0 0; font-size: 1rem; }
 
 /* Explicit hiding must beat the form's author-level display:grid rule. */
 .settings-nav-btn[hidden],
@@ -73,6 +93,20 @@
 .settings-content-section select {
   max-width: 340px;
 }
+
+.network-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.network-settings p.meta { margin: 0; }
+.network-details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+.network-details:has(dl:empty) { display: none; }
+.network-details .kv-list { grid-template-columns: minmax(0, auto) minmax(0, 1fr); overflow-wrap: anywhere; }
 
 .network-settings h3 {
   margin: 0;
@@ -262,7 +296,7 @@
   width: auto;
 }
 .workspace-body:has(.display-settings:not(.hidden)) #saveSettingsBtn,
-.workspace-body:has(.display-settings:not(.hidden)) #settingsActionsHint {
+.workspace-body:has(:is(.display-settings, .network-settings):not(.hidden)) #settingsActionsHint {
   display: none;
 }
 
@@ -397,7 +431,6 @@
 .xiaozhi-conversation[hidden], .xiaozhi-bubble[hidden] { display: none; }
 .xiaozhi-conversation-header { display: flex; align-items: center; gap: 12px; }
 .xiaozhi-conversation-header strong { font-size: 1rem; font-weight: 500; }
-#xiaozhiStatus { margin: 3px 0 0; color: var(--text-2); font-size: .85rem; overflow-wrap: anywhere; }
 .xiaozhi-emotion { width: 48px; text-align: center; font-size: 2.5rem; line-height: 1.2; flex-shrink: 0; }
 .xiaozhi-otto { display: block; width: 48px; height: 48px; object-fit: contain; border-radius: 8px; flex-shrink: 0; }
 .xiaozhi-emotion[hidden],

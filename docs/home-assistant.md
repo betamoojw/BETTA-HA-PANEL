@@ -4,7 +4,7 @@
 
 Connect during setup or select **Skip for now** to leave Home Assistant off.
 To connect later, open **Settings → Home Assistant & MQTT**, select **Enable Home Assistant**,
-enter the WebSocket URL and long-lived access token, then save.
+enter the WebSocket URL and long-lived access token under **Connection settings**, then save.
 Changed credentials take effect after the panel restarts.
 See the token, administrator permissions and address examples in [Install and set up](getting-started.md#4-connect-home-assistant).
 
@@ -13,6 +13,7 @@ See the token, administrator permissions and address examples in [Install and se
 Changing **Enable Home Assistant** alone saves immediately without restarting the panel.
 With accounts enabled, sign in as an administrator. The panel remembers the choice across restarts.
 On upgrade, panels with an existing URL and token stay enabled.
+You can expand **Connection settings** even while Home Assistant is off. Save edits to these fields separately.
 
 - **Off** hides the HA icon, stops HA connections and disables HA as a widget source.
   Existing HA widgets stay in the layout but cannot control devices or show live readings.

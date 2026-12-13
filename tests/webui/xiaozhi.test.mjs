@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {setup} from './xiaozhi_fixture.mjs';
+import {loadEditor} from './load_editor.mjs';
 
 test('enable, volume, disable and reload preserve the saved volume and pairing',async()=>{
   const s=setup({paired:true}); await s.poll();
@@ -148,11 +149,23 @@ test('ten virtual minutes keep polling bounded and unchanged bars avoid style wr
 
 test('all AI Assistant HTML labels are wired into the existing translation refresh',()=>{
   const html=fs.readFileSync(new URL('../../components/webui/www/index.html',import.meta.url),'utf8');
-  const translations=fs.readFileSync(new URL('../../components/webui/www/js/translations.js',import.meta.url),'utf8');
-  const labels=[...html.matchAll(/<[^>]+id="([^"]+)"[^>]+data-i18n-key="(xiaozhi\.[^"]+)"/g)];
-  assert.equal(labels.length,32);
-  assert.equal(labels.length, [...html.matchAll(/data-i18n-key="xiaozhi\./g)].length);
-  for (const [,id,key] of labels) assert.ok(translations.includes(`setTextById("${id}", "${key}")`),`${id} must refresh when language changes`);
+  const labels = [...html.matchAll(/data-i18n-key="(xiaozhi\.[^"]+)"/g)]
+    .map(([, i18nKey]) => ({dataset:{i18nKey}}));
+  const {run} = loadEditor({setupDocument(doc) {
+    doc.querySelectorAll = selector => selector === '[data-i18n-key]' ? labels : [];
+  }});
+  for (const key of ['enable', 'privacy', 'conversation_options', 'duplex_hint', 'timeout', 'wake_save', 'font_remove']) {
+    assert.ok(labels.some(label => label.dataset.i18nKey === 'xiaozhi.' + key), key);
+  }
+  for (const lang of ['en','de','es','fr','pl','zh-cn','zh-tw']) {
+    const catalog = run(`editor.i18nMap = WEB_I18N_BUILTIN['${lang}']`);
+    run('translateMarkedLabels()');
+    for (const label of labels) {
+      const key = label.dataset.i18nKey;
+      assert.ok(catalog[key], `${lang} ${key}`);
+      assert.equal(label.textContent, catalog[key], `${lang} ${key}`);
+    }
+  }
 });
 
 test('Otto is default, classic selection persists and reset restores Otto without changing pairing',async()=>{
@@ -268,14 +281,14 @@ test('only backend silence time drives the last-five-seconds hint and new audio 
   let now=1000;
   const s=setup({enabled:true,wake_enabled:true,wake_ready:true,dialog_active:true,listening:true,state:'listening',silence_remaining_ms:5001},
     {Date:{now:()=>now},t:key=>key==='xiaozhi.hint_timeout'?'Returning in %u s':key});
-  await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'xiaozhi.hint_listening');
+  await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'');
   s.model.silence_remaining_ms=5000;await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'Returning in 5 s');
   now+=20000;s.tick(100);assert.equal(s.node('xiaozhiConversationHint').textContent,'Returning in 5 s');
   s.model.silence_remaining_ms=1001;await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'Returning in 2 s');
   s.model.silence_remaining_ms=1;await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'Returning in 1 s');
-  s.model.silence_remaining_ms=30000;await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'xiaozhi.hint_listening');
+  s.model.silence_remaining_ms=30000;await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'');
   s.model.speaking=true;s.model.duplex_active=true;s.model.state='speaking_listening';
-  await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'xiaozhi.hint_duplex');
+  await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'');
   assert.equal(s.requests.length,0);
 });
 
@@ -623,7 +636,8 @@ test('active polls are bounded, leave settings idle polls slow, and command fail
 test('bubble labels, visibility and hints follow actual duplex and wake availability', async()=>{
   const s=setup({enabled:true,recognized:'<b>hello</b>',reply:'A long response',duplex_active:true,
     speaking:true,listening:true,state:'speaking_listening',wake_enabled:true,wake_ready:true});
-  await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'xiaozhi.hint_duplex');
+  await s.poll();assert.equal(s.node('xiaozhiConversationHint').textContent,'');
+  assert.equal(s.node('xiaozhiConversationState').textContent,'speaking_listening');
   assert.equal(s.node('xiaozhiUserBubble').hidden,false);assert.equal(s.node('xiaozhiReplyBubble').hidden,false);
   assert.equal(s.node('xiaozhiRecognized').innerHTML,undefined);
   s.model.state='ready';s.model.listening=false;s.model.speaking=false;await s.poll();

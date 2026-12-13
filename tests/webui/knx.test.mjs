@@ -46,6 +46,28 @@ function setup(initial={}, override={}) {
   vm.runInContext(source,ctx);
   return {node,model,requests,downloads,run:code=>vm.runInContext(code,ctx),poll:()=>poll(),fire:async(id,type)=>node(id).listeners[type]({target:node(id)})};
 }
+test("object actions follow permissions and selection never carries a previous value", async () => {
+  const s = setup({enabled:true});
+  await s.poll();
+  assert.equal(s.node("knxWriteField").hidden, true);
+  assert.equal(s.node("knxWrite").hidden, true);
+  assert.equal(s.node("knxRead").disabled, false);
+  assert.equal(s.node("knxObjectInfo").textContent, "Living room · DPT-9.001");
+  await s.fire("knxRefresh", "click");
+  assert.match(s.node("knxCache").textContent, /sensor/);
+  s.node("knxObject").value = "1";
+  await s.fire("knxObject", "change");
+  assert.equal(s.node("knxCache").textContent, "");
+  assert.equal(s.node("knxWriteField").hidden, false);
+  assert.equal(s.node("knxWrite").disabled, false);
+  s.node("knxValue").value = "1";
+  s.node("knxObject").value = "0";
+  await s.fire("knxObject", "change");
+  assert.equal(s.node("knxValue").value, "");
+  assert.equal(s.node("knxWrite").disabled, true);
+  assert.ok(s.requests.every(req => req.method === "GET"));
+});
+
 test("load, edit, save, disable/re-enable and reload preserve the whole configuration",async()=>{
   const s=setup(); await s.poll();
   assert.equal(s.node("knxEnabled").checked,false);

@@ -47,7 +47,8 @@ sensors and recent doorbell events; viewing it never triggers their action butto
 1. Set up a broker and HA's [MQTT integration](https://www.home-assistant.io/integrations/mqtt/)
    if you do not already use them. MQTT is optional for the dashboard itself.
 2. In the panel editor open **Settings → Home Assistant & MQTT** and enable MQTT.
-   Enter the broker host, port (normally 1883), username and password. Save; the panel restarts.
+   Under **Connection settings**, enter the broker host, port (normally 1883), username and password.
+   Select **Save**. The panel restarts. Expand **Examples: sending a notification** for the command topic and YAML.
 3. In HA open **Settings → Devices & services → MQTT → Devices** and find your panel.
    Its entities include **Notify**, **Online** and its **IP address**.
 

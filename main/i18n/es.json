@@ -8,11 +8,10 @@
       "last_error": "Último error",
       "config": "Configuración",
       "media": "Tipo de medio",
-      "multicast": "Dirección multicast",
-      "port": "Puerto UDP",
+      "multicast": "Multicast UDP",
       "transport": "Modo de transporte",
       "interface": "Nombre de la interfaz",
-      "address": "Dirección individual KNX del panel",
+      "address": "Dirección del panel",
       "preset": {
         "Auto": "Automático",
         "Comfort": "Confort",
@@ -465,11 +464,9 @@
       "update_available": "Actualización disponible",
       "reconnect": "Reconectar",
       "reconnecting": "Reconectando…",
-      "retry_hint": "Corrige el acceso o elimina el bloqueo de IP en Home Assistant antes de reconectar.",
       "access": "Acceso",
-      "forbidden": "Denegado (HTTP 403); revisa bloqueos IP de HA",
-      "token_rejected": "Token de acceso rechazado",
-      "no_rejection": "No se ha indicado ningún rechazo"
+      "forbidden": "Denegado (HTTP 403). Revisa los bloqueos de IP en HA.",
+      "token_rejected": "Token rechazado. Revisa el token en Ajustes."
     },
     "wifi": {
       "info": {
@@ -776,9 +773,6 @@
       "emoji_classic": "Emojis clásicos",
       "you": "Tú",
       "assistant": "AI Assistant",
-      "hint_duplex": "Estoy hablando y escuchando",
-      "hint_listening": "Adelante, te escucho",
-      "hint_thinking": "Un momento",
       "hint_ready": "Di la palabra de activación para iniciar una conversación",
       "hint_error": "Vuelve a activarme para intentarlo de nuevo",
       "hint_timeout": "Volver al inicio en %u s · Habla para continuar",

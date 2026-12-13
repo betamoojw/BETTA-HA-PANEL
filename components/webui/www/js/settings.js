@@ -108,7 +108,7 @@ function showProvisioningStage(stage, settings) {
 
   fillNetworkDraft(settings, "provisioning");
   syncWifiScanState(wifi);
-  renderWifiScanResults(editor.wifiScanItems, "provisioning");
+  renderWifiScanResults("provisioning");
 
   setProvisioningInfo(
     stage,
@@ -266,9 +266,14 @@ function setActiveSettingsSection(sectionId) {
   if (item.sectionId !== "settingsHardwareSection") stopCameraTest();
   licenseSetVisible(editor.activePane === "settings" && item.sectionId === "settingsLicenseSection");
   if (item.sectionId === "settingsUsersSection" && typeof usersLoad === "function") void usersLoad();
-  // KNX owns a separate save action; the generic shortcut would save unrelated settings.
+  const hint = document.getElementById("settingsActionsHint");
+  if (hint) {
+    hint.dataset.i18nKey = item.sectionId === "settingsHaSection" ? "settings.ha.save_hint" : "settings.actions.hint";
+    hint.textContent = t(hint.dataset.i18nKey);
+  }
+  // Sections with dedicated actions must not save unrelated settings.
   if (el.stackedSaveBtn) el.stackedSaveBtn.classList.toggle("hidden",
-    editor.activePane !== "settings" || !userIsAdmin() || ["settingsKnxSection","settingsCameraSection","settingsUsersSection","settingsLicenseSection"].includes(item.sectionId));
+    editor.activePane !== "settings" || !userIsAdmin() || ["settingsKnxSection","settingsXiaozhiSection","settingsCameraSection","settingsUsersSection","settingsLicenseSection"].includes(item.sectionId));
   const sidebarActions = document.getElementById("settingsSidebarActions");
   if (sidebarActions) sidebarActions.hidden = !userIsAdmin() || ["settingsUsersSection", "settingsLicenseSection"].includes(item.sectionId);
   if (item.sectionId === "settingsAlertsSection") {
@@ -552,6 +557,13 @@ function applyTextStepToForm(ui) {
   updateTextStepInfo();
 }
 
+function renderMqttInfo() {
+  if (!el.settingsMqttInfo) return;
+  const mqtt = editor.settings?.mqtt;
+  el.settingsMqttInfo.textContent = el.settingsMqttEnabled.checked === !!mqtt?.enabled
+    ? serviceStatus(mqtt, "mqtt") : t("layout.status.unsaved_badge");
+}
+
 function renderSettings() {
   const settings = editor.settings || {};
   const wifi = settings.wifi || {};
@@ -565,7 +577,6 @@ function renderSettings() {
   fillSettingsNetworkForm(settings);
   el.settingsHaUrl.value = ha.ws_url || "";
   el.settingsHaToken.value = "";
-  renderSecretFields();
   if (el.settingsHaRestEnabled) {
     el.settingsHaRestEnabled.checked = ha.rest_enabled === true;
   }
@@ -587,6 +598,7 @@ function renderSettings() {
   if (el.settingsMqttPassword) {
     el.settingsMqttPassword.value = "";
   }
+  renderSecretFields();
   if (el.settingsMqttTopicPrefix) {
     el.settingsMqttTopicPrefix.value = mqtt.topic_prefix || "";
   }
@@ -687,26 +699,11 @@ function renderSettings() {
   renderNetworkStatus();
   renderHaSwitch();
 
-  if (el.settingsMqttInfo) {
-    el.settingsMqttInfo.textContent = [
-      `${t("settings.info.configured")}: ${mqtt.configured ? t("common.yes") : t("common.no")}`,
-      `${t("settings.info.connected")}: ${mqtt.connected ? t("common.yes") : t("common.no")}`,
-      `${t("settings.info.password_stored")}: ${mqtt.password_set ? t("common.yes") : t("common.no")}`,
-    ].join(" | ");
-  }
+  if (el.settingsHaConnection) el.settingsHaConnection.open = haEnabled();
+  if (el.settingsMqttConnection) el.settingsMqttConnection.open = mqtt.enabled === true;
+  renderMqttInfo();
   editor.mqttCommandTopic = typeof mqtt.command_topic === "string" ? mqtt.command_topic : "";
   renderMqttAdvancedExample();
-
-  if (el.settingsTopbarInfo) {
-    el.settingsTopbarInfo.textContent = t("settings.topbar.info");
-  }
-  el.settingsTimeInfo.textContent = t("settings.time.info");
-  if (el.settingsUiInfo) {
-    el.settingsUiInfo.textContent = t("settings.ui.info");
-  }
-  if (el.settingsTranslationInfo && !el.settingsTranslationInfo.classList.contains("error")) {
-    el.settingsTranslationInfo.textContent = t("settings.translation.info");
-  }
 
   syncWifiScanState(networkStatus.wifi || wifi);
   renderOtaStatus(editor.ota.status);
@@ -714,7 +711,7 @@ function renderSettings() {
     applyLatestOtaUrl(editor.ota.latestUrl);
   }
   renderOtaUpdateCheck();
-  renderWifiScanResults(editor.wifiScanItems);
+  renderWifiScanResults();
 }
 
 function syncWifiScanState(wifi) {
@@ -727,59 +724,32 @@ function syncWifiScanState(wifi) {
     const ui = getWifiScanUi(scope);
     if (ui.scanButton) ui.scanButton.disabled = !available || editor.wifiScanInProgress;
     if (ui.resultsSelect) ui.resultsSelect.disabled = !supported || editor.wifiScanInProgress;
-    if (changed) renderWifiScanResults(editor.wifiScanItems, scope);
+    if (changed) renderWifiScanResults(scope);
     if (!supported) setWifiScanInfo(t("network.scan_unsupported"), false, scope);
     else if (!available) setWifiScanInfo(t("network.scan_busy"), false, scope);
-    else if (changed || (!editor.wifiScanHasRun && !editor.wifiScanInProgress)) {
-      setWifiScanInfo(t(scope === "settings" ? "wifi.scan_click" : "wifi.scan_click_short"), false, scope);
-    }
+    else if (changed) setWifiScanInfo("", false, scope);
   }
 }
 
-function renderWifiScanResults(items, scope = "settings") {
+function renderWifiScanResults(scope = "settings") {
   const ui = getWifiScanUi(scope);
   const select = ui.resultsSelect;
   if (!select) return;
 
-  const currentSsid = ui.ssidInput ? ui.ssidInput.value.trim() : "";
+  const currentBssid = normalizeBssid(scope === "settings" ? el.settingsWifiBssid?.value : select.value);
   select.innerHTML = "";
-  if (!editor.wifiScanSupported) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = t("wifi.scan.option_unavailable", {}, "Scan unavailable");
-    select.appendChild(option);
-    return;
-  }
-
-  if (editor.wifiScanInProgress) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = t("wifi.scan.option_scanning", {}, "Scanning...");
-    select.appendChild(option);
-    return;
-  }
-
-  if (!editor.wifiScanHasRun) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = t("wifi.scan.option_not_run", {}, "No scan yet");
-    select.appendChild(option);
-    return;
-  }
-
-  if (!Array.isArray(items) || items.length === 0) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = t("wifi.scan.option_no_networks", {}, "No networks found");
-    select.appendChild(option);
-    return;
-  }
-
+  select.hidden = !editor.wifiScanSupported || (!editor.wifiScanHasRun && !editor.wifiScanInProgress);
+  if (select.hidden) return;
+  const items = editor.wifiScanItems;
+  const count = items.length;
   const placeholder = document.createElement("option");
   placeholder.value = "";
-  placeholder.textContent = t("wifi.scan.option_select", { count: items.length }, `Select network (${items.length} found)`);
+  placeholder.textContent = editor.wifiScanInProgress ? t("wifi.scan.option_scanning")
+    : count ? t("wifi.scan.option_select", { count }) : t("wifi.scan.option_no_networks");
   select.appendChild(placeholder);
+  if (editor.wifiScanInProgress || !count) return;
 
+  const currentSsid = ui.ssidInput.value.trim();
   let firstMatchingSsidValue = "";
   for (let idx = 0; idx < items.length; idx++) {
     const net = items[idx];
@@ -804,7 +774,7 @@ function renderWifiScanResults(items, scope = "settings") {
     option.textContent = `${net.ssid} (${details.join(", ")})`;
     select.appendChild(option);
 
-    if (!firstMatchingSsidValue && currentSsid && net.ssid === currentSsid) {
+    if (!firstMatchingSsidValue && net.ssid === currentSsid && (!currentBssid || bssid === currentBssid)) {
       firstMatchingSsidValue = option.value;
     }
   }
@@ -825,8 +795,8 @@ async function scanWifiNetworks(scope = "settings") {
 
   editor.wifiScanInProgress = true;
   ui.scanButton.disabled = true;
-  renderWifiScanResults([], scope);
-  setWifiScanInfo(t("status.wifi_scan_running"), false, scope);
+  renderWifiScanResults(scope);
+  setWifiScanInfo("", false, scope);
   setStatus(t("status.wifi_scan_running"));
 
   const controller = new AbortController();
@@ -836,39 +806,13 @@ async function scanWifiNetworks(scope = "settings") {
       cache: "no-store",
       signal: controller.signal,
     });
-    const body = await response.text();
-    let data = null;
-    if (body) {
-      try {
-        data = JSON.parse(body);
-      } catch (_) {
-        data = null;
-      }
-    }
-
-    if (!response.ok) {
-      const detail = data?.message || data?.error || `${response.status} ${response.statusText}`;
-      throw new Error(detail);
-    }
-
-    data = data || {};
-    editor.wifiScanItems = Array.isArray(data.items) ? data.items : [];
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(data?.message || data?.error || `${response.status} ${response.statusText}`);
+    if (!Array.isArray(data?.items)) throw new Error(t("common.request_failed"));
+    editor.wifiScanItems = data.items;
     editor.wifiScanHasRun = true;
-    renderWifiScanResults(editor.wifiScanItems, scope);
-
-    if (editor.wifiScanItems.length > 0) {
-      setWifiScanInfo(
-        t("wifi.scan_found", { count: editor.wifiScanItems.length }),
-        false,
-        scope
-      );
-    } else {
-      setWifiScanInfo(t("wifi.scan_no_networks"), false, scope);
-    }
     setStatus(t("status.wifi_scan_complete", { count: editor.wifiScanItems.length }));
   } catch (err) {
-    editor.wifiScanHasRun = true;
-    renderWifiScanResults(editor.wifiScanItems, scope);
     const detail = err?.name === "AbortError"
       ? t("status.wifi_scan_timeout")
       : (err?.message || t("common.unknown_error"));
@@ -877,7 +821,7 @@ async function scanWifiNetworks(scope = "settings") {
   } finally {
     window.clearTimeout(timeoutId);
     editor.wifiScanInProgress = false;
-    renderWifiScanResults(editor.wifiScanItems, scope);
+    renderWifiScanResults(scope);
     syncWifiScanState(networkStatus.wifi);
   }
 }
@@ -886,7 +830,8 @@ async function loadSettings(silent = false) {
   const generation = deviceCapabilityGeneration();
   const networkRevision = networkStatus.revision;
   const draft = networkDraftReadRevision();
-  const staleDraft = () => draft === null || draft !== networkDraftReadRevision();
+  const form = settingsFormSnapshot();
+  const staleDraft = () => draft === null || draft !== networkDraftReadRevision() || form !== settingsFormSnapshot();
   // Only a read started after the latest write settled can replace its hardware values.
   const settledEdit = hardwareEdit?.pending ? null : hardwareEdit;
   if (!silent) {
@@ -1963,6 +1908,12 @@ function settingsFormSnapshot() {
   return JSON.stringify(settingsSaveFields().map(settingsFieldValue));
 }
 
+function settingsHaveDraft() {
+  // Disabled Wi-Fi credentials stay local and are excluded from the save payload.
+  return editor.settingsDirty || (networkSupported("wifi_ipv4") && !networkStationEnabled("settings") &&
+    (networkWifiChanged("settings") || !!el.settingsWifiPassword.value));
+}
+
 function updateSettingsDirty() {
   editor.settingsDirty = editor.settingsBaseline !== undefined && settingsFormSnapshot() !== editor.settingsBaseline;
   if (el.saveSettingsBtn) el.saveSettingsBtn.classList.toggle("unsaved-highlight", editor.settingsDirty);
@@ -2011,6 +1962,7 @@ function setupSecretField(input) {
     input.value = "";
     state.editing = false;
     renderSecretField(input);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
   };
   input._secret = state;
   return state;
@@ -2026,7 +1978,7 @@ function renderSecretField(input) {
   state.change.textContent = t("secret.change");
   state.cancel.textContent = t("secret.cancel");
   state.cancel.hidden = !isSet;
-  if (isSet) input.placeholder = t("secret.new_value");
+  input.placeholder = isSet ? t("secret.new_value") : "";
 }
 
 function renderSecretFields() {
@@ -2542,6 +2494,29 @@ async function skipHaProvisioning() {
   return true;
 }
 
+function showConnectionError(details, field, key) {
+  if (editor.activePane === "settings") setActiveSettingsSection("settingsHaSection");
+  details.open = true;
+  const secret = field._secret;
+  (secret?.row.hidden ? secret.change : field).focus();
+  setStatus(t(key), true);
+}
+
+function confirmServiceSettings(stored, { ha, mqtt }) {
+  const savedHa = stored.ha ??= {};
+  const savedMqtt = stored.mqtt ??= {};
+  if (ha.access_token) savedHa.access_token_set = true;
+  savedHa.ws_url = ha.ws_url;
+  savedHa.configured = !!(ha.ws_url && savedHa.access_token_set);
+  if (mqtt.password) savedMqtt.password_set = true;
+  if (savedMqtt.broker_host !== mqtt.broker_host || savedMqtt.enabled !== mqtt.enabled) savedMqtt.connected = false;
+  savedMqtt.enabled = mqtt.enabled;
+  savedMqtt.broker_host = mqtt.broker_host;
+  savedMqtt.configured = mqtt.enabled && !!mqtt.broker_host;
+  renderHaSwitch();
+  renderMqttInfo();
+}
+
 let settingsSaving = false;
 async function saveSettings() {
   if (!userAccess.authenticated || !userIsAdmin() || settingsSaving || networkApplyActive()) return;
@@ -2577,18 +2552,15 @@ async function saveSettings() {
     return;
   }
   if (haUrl && !haUrl.startsWith("ws://") && !haUrl.startsWith("wss://")) {
-    setStatus(t("settings.language.invalid_ha_url"), true);
-    return;
+    return showConnectionError(el.settingsHaConnection, el.settingsHaUrl, "settings.language.invalid_ha_url");
   }
   // The panel refuses to send a stored secret to a new address: type the token / password again with it.
   const stored = editor.settings || {};
   if (stored.ha?.access_token_set && haUrl !== (stored.ha.ws_url || "") && haToken.length === 0) {
-    setStatus(t("settings.ha.token_needed_for_url"), true);
-    return;
+    return showConnectionError(el.settingsHaConnection, el.settingsHaToken, "settings.ha.token_needed_for_url");
   }
   if (stored.mqtt?.password_set && mqttHost !== (stored.mqtt.broker_host || "") && mqttPassword.length === 0) {
-    setStatus(t("settings.mqtt.password_needed_for_host"), true);
-    return;
+    return showConnectionError(el.settingsMqttConnection, el.settingsMqttPassword, "settings.mqtt.password_needed_for_host");
   }
 
   const network = networkProfilesPayload("settings");
@@ -2637,7 +2609,7 @@ async function saveSettings() {
   const fields = settingsSaveFields().map(input => [input, settingsFieldValue(input)]);
   const before = editor.settingsBaseline;
   const generation = deviceCapabilityGeneration();
-  if (payload.wifi || payload.ethernet) networkDraftRevision++;
+  networkDraftRevision++;
   settingsSaving = true;
   setStatus(t("status.saving_settings"));
   try {
@@ -2662,9 +2634,22 @@ async function saveSettings() {
       if (editor.settingsBaseline === submitted) {
         // Keep the non-secret choice in the draft on rollback. Only consume it on confirmation.
         if (!confirmed) editor.settingsBaseline = before;
-        else if (apResetIndex >= 0) {
-          apReset.checked = false;
-          values[apResetIndex] = false;
+        else {
+          if (apResetIndex >= 0) {
+            apReset.checked = false;
+            values[apResetIndex] = false;
+          }
+          confirmServiceSettings(stored, payload);
+          fields.forEach(([input, value], index) => {
+            if (input !== el.settingsHaToken && input !== el.settingsMqttPassword) return;
+            values[index] = "";
+            if (input.value !== value || !value) return;
+            input.value = "";
+            if (input._secret) {
+              input._secret.editing = false;
+              renderSecretField(input);
+            }
+          });
           editor.settingsBaseline = JSON.stringify(values);
         }
         updateSettingsDirty();

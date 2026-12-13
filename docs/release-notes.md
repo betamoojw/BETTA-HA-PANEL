@@ -18,6 +18,16 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   Wi-Fi-only panels keep Wi-Fi enabled. Dual-interface panels require Ethernet or Wi-Fi with an SSID, even when the
   access point is **Always on**. The editor checks network edits and backups. The panel checks direct API changes.
   The LCD startup screen shows **Ethernet connected** when it starts with a usable wired connection.
+- In the editor, expand **Connection details** for network diagnostics. The three-minute confirmation reminder appears
+  when you edit a profile. The [LCD connection cards](top-bar.md#connection-details) hide unassigned address rows
+  and show Home Assistant access advice only when authentication fails. Open cards keep the Home Assistant host
+  or MQTT broker visible when a settings read times out.
+- [Home Assistant](home-assistant.md) and [MQTT](notifications.md#connect-mqtt) show a single status per service.
+  Switching tabs or languages keeps network and service drafts, including the selected Wi-Fi access point.
+  A changed server address requires a fresh credential
+  if one is stored. The editor opens the relevant fields when a correction is needed.
+  [KNX](knx.md#configuration) only offers writes for writable objects. The LCD shows the multicast address and port together.
+  [AI Assistant](xiaozhi-ai.md#conversation) leaves more room for replies by showing conversation status once.
 - The [offline editor](development/tools.md#offline-network-demo) simulates setup, Ethernet failover and network confirmation
   with a controllable clock on Windows. Only Python is required to run the demo.
 - The [web editor](editor.md) shows hardware-specific settings for the connected firmware. Panels without built-in image output can still configure external camera tiles. Saving display settings preserves unsupported hardware fields.

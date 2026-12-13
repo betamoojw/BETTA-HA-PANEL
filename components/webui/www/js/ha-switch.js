@@ -18,21 +18,22 @@ function haPreviewUnavailable(widget) {
     widget.binding?.source !== "knx" && !widget.camera_source && !editor.states.has(widget.entity_id));
 }
 
+function serviceStatus(service, name) {
+  if (!service || typeof service.enabled !== "boolean") return "";
+  if (!service.enabled) return t("settings.connection.off");
+  if (name === "ha" && HA_AUTH_REASONS.includes(service.auth)) return t(`ha_auth.${service.auth}.title`);
+  if (service.connected) return t("settings.info.connected");
+  if (service.configured === false) return t(`settings.${name}.setup_needed`);
+  return t("network.state_disconnected");
+}
+
 function renderHaSwitch() {
   const ha = editor.settings?.ha || {};
   if (el.settingsHaEnabled) {
     if (!haAccess.saving) el.settingsHaEnabled.checked = haEnabled();
     el.settingsHaEnabled.disabled = !userIsAdmin() || typeof ha.enabled !== "boolean";
   }
-  if (el.settingsHaInfo) el.settingsHaInfo.textContent = [
-    ...(!haEnabled() ? [t("settings.ha.disabled")] : []),
-    ...(haEnabled() && ha.configured === false ? [t("add_tile.ha_not_configured")] : []),
-    `${t("settings.info.configured")}: ${ha.configured ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.connected")}: ${haEnabled() && ha.connected ? t("common.yes") : t("common.no")}`,
-    ...(haEnabled() && HA_AUTH_REASONS.includes(ha.auth) ? [t(`ha_auth.${ha.auth}.title`)] : []),
-    `${t("settings.info.token_stored")}: ${ha.access_token_set ? t("common.yes") : t("common.no")}`,
-    `${t("settings.info.rest_fallback")}: ${ha.rest_enabled ? t("common.yes") : t("common.no")}`,
-  ].join(" | ");
+  if (el.settingsHaInfo) el.settingsHaInfo.textContent = serviceStatus(ha, "ha");
 }
 
 function haStateChanged(previous) {
@@ -81,7 +82,9 @@ function bindHaSwitch() {
   const checkbox = el.settingsHaEnabled;
   if (!checkbox) return;
   checkbox.onchange = async () => {
-    if (!userIsAdmin() || checkbox.disabled || haAccess.saving) return;
+    if (!userIsAdmin() || checkbox.disabled) return;
+    if (el.settingsHaConnection) el.settingsHaConnection.open = checkbox.checked;
+    if (haAccess.saving) return;
     haAccess.saving = true;
     haAccess.applied = ++haAccess.request;
     try {
@@ -98,6 +101,7 @@ function bindHaSwitch() {
         setStatus(t("status.settings_saved"));
       }
     } catch (err) {
+      if (el.settingsHaConnection) el.settingsHaConnection.open = haEnabled();
       setStatus(t("status.settings_save_failed", { error: localizedRequestError(err) }), true);
     } finally {
       haAccess.saving = false;

@@ -8,6 +8,10 @@ const knxSettings = (() => {
   let savingSwitch = false, switchRevision = 0, statusRequest;
   let currentStatus = null, selectedObjects = [];
   const message = text => { node("knxMessage").textContent = text; };
+  function showError(e) {
+    const title = t("knx.failed");
+    message(e.message && e.message !== title ? title + ": " + e.message : title);
+  }
   const controls = ["knxImport", "knxExport", "knxFormat", "knxReload", "knxSave", "knxRefresh"];
   function buttons() {
     const blocked = busy || savingSwitch || polling || !loaded;
@@ -15,6 +19,9 @@ const knxSettings = (() => {
     node("knxEnabled").disabled = busy || !currentStatus;
     node("knxConfig").disabled = busy || savingSwitch || !loaded;
     const o = selectedObjects[Number(node("knxObject").value)];
+    node("knxOperations").hidden = !currentStatus?.enabled || !selectedObjects.length;
+    node("knxObject").disabled = busy;
+    node("knxWriteField").hidden = node("knxWrite").hidden = !o?.writable;
     node("knxRead").disabled = blocked || currentStatus?.state !== "running" || !o?.readable;
     node("knxWrite").disabled = blocked || currentStatus?.state !== "running" || !o?.writable;
   }
@@ -33,6 +40,9 @@ const knxSettings = (() => {
     if (typeof s?.enabled !== "boolean") throw new Error(t("knx.failed"));
     const previous = currentStatus;
     currentStatus = s;
+    if (!s.enabled || previous?.routing_epoch !== s.routing_epoch || previous?.generation !== s.generation) {
+      node("knxCache").textContent = "";
+    }
     if (previous?.enabled !== s.enabled || previous?.enable_session !== s.enable_session ||
         previous?.instance !== s.instance || previous?.generation !== s.generation) {
       knxAccessChanged(previous);
@@ -42,7 +52,6 @@ const knxSettings = (() => {
     if (!currentStatus) message(dirty ? t("knx.unsaved") : "");
     acceptStatus(s);
     node("knxEnabled").checked = !!s.enabled;
-    node("knxOperations").hidden = !s.enabled;
     const key = "knx.state." + s.state;
     node("knxStatus").textContent = t(key) + " · " + s.object_count + " " + t("knx.objects") +
       (s.last_error ? " · " + s.last_error : "");
@@ -50,8 +59,10 @@ const knxSettings = (() => {
   }
   function objectInfo() {
     const o = selectedObjects[Number(node("knxObject").value)];
+    node("knxCache").textContent = "";
+    node("knxValue").value = "";
     node("knxObjectInfo").textContent = o ?
-      [o.description, o.group_address, o.datapoint_type, o.unit].filter(Boolean).join(" · ") : "";
+      [o.description, o.datapoint_type, o.unit].filter(Boolean).join(" · ") : "";
     buttons();
   }
   function setSaved(text) {
@@ -85,7 +96,7 @@ const knxSettings = (() => {
     if (busy || savingSwitch || polling) return;
     busy = true; buttons();
     try { await fn(); }
-    catch (e) { message(t("knx.failed") + ": " + (e.message || e)); }
+    catch (e) { showError(e); }
     finally { busy = false; buttons(); }
   }
   async function poll() {
@@ -109,7 +120,7 @@ const knxSettings = (() => {
         else acceptStatus(status);
       }
     } catch (e) {
-      if (settingsOpen && revision === switchRevision) message(t("knx.failed") + ": " + (e.message || e));
+      if (settingsOpen && revision === switchRevision) showError(e);
     }
     finally { polling = false; if (updateControls) buttons(); }
   }
@@ -137,7 +148,7 @@ const knxSettings = (() => {
         }
       }
       message(dirty ? t("knx.unsaved") : "");
-    } catch (e) { message(t("knx.failed") + ": " + (e.message || e)); }
+    } catch (e) { showError(e); }
     finally {
       savingSwitch = false;
       showStatus(currentStatus);

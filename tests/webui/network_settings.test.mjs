@@ -53,7 +53,8 @@ function setup(features = fullFeatures, initial = saved, schema = 1) {
   }
   for (const id of ["networkProfileTemplate", "networkApplyTemplate"]) htmlModel[id] = { content: { cloneNode: () => ({}) } };
   for (const id of ["settingsNetworkApPolicy", "settingsNetworkApPassword", "settingsNetworkApClearPassword",
-    "settingsNetworkApError", "settingsNetworkApPasswordInfo", "settingsNetworkApInfo", "settingsEthernetInfo",
+    "settingsNetworkApError", "settingsNetworkApClearRow", "settingsNetworkApPasswordInfo", "settingsNetworkApInfo", "settingsEthernetInfo",
+    "settingsWifiDetails", "settingsEthernetDetails",
     "settingsNetworkOverview", "settingsNetworkDraftInfo", "settingsNetworkWifiGroup", "settingsNetworkEthernetGroup",
     "settingsNetworkApGroup", "settingsNetworkReset", "settingsWifiCredentials", "provWifiCredentials",
     "provWifiStationFields", "provisioningNetworkApPolicy",
@@ -177,7 +178,7 @@ test("dual boards lock the last uplink in either order regardless of AP policy, 
     edit(first, false);
     assert.equal(field.disabled, true);
     assert.equal(hint.hidden, false);
-    assert.match(hint.textContent, /Ethernet.*Wi-Fi.*SSID/);
+    assert.match(hint.textContent, last === "Wifi" ? /turn off Wi-Fi.*enable Ethernet/ : /turn off Ethernet.*Wi-Fi.*SSID/);
     for (const mode of ["auto", "always"]) {
       policy.value = mode;
       policy.fire("change");
@@ -210,7 +211,7 @@ test("Wi-Fi-only boards keep Wi-Fi enabled while allowing SSID, IP and AP change
     const field = s.field(scope, "wifi", "enabled");
     assert.equal(field.disabled, true);
     assert.equal(field.checked, true);
-    assert.match(form.querySelector("[data-network-uplink-hint]").textContent, /cannot turn Wi-Fi off/);
+    assert.match(form.querySelector("[data-network-uplink-hint]").textContent, /Wi-Fi only/);
     const policy = s.html[scope + "NetworkApPolicy"];
     policy.value = "always";
     policy.fire("change");
@@ -326,7 +327,7 @@ test("restore checks management access after capability filtering before any wri
     const backup = { format: "betta-panel-backup", layout: { pages: [] }, settings };
     s.html.settingsBackupFile.files = [{ text: async () => JSON.stringify(backup) }];
     await s.run("restoreBackup()");
-    assert.match(s.html.settingsBackupMsg.textContent, features.ethernet_ipv4 ? /Keep Ethernet/ : /cannot turn Wi-Fi off/);
+    assert.match(s.html.settingsBackupMsg.textContent, features.ethernet_ipv4 ? /turn off Ethernet.*Wi-Fi.*SSID/ : /Wi-Fi only/);
     assert.deepEqual(s.requests, []);
   }
   for (const wifi of [{ ssid: null }, { ssid: " " }, { ipv4: { enabled: "false" } }]) {
@@ -390,10 +391,12 @@ test("AP preference changes omit stored secrets, replace explicitly, and reset t
   await s.save();
   assert.deepEqual(s.payloads()[1].wifi.ap, { password: "synthetic-ap-pass" });
   assert.equal(password.value, "");
+  assert.equal(s.html.settingsNetworkApClearRow.hidden, false);
   s.html.settingsNetworkReset.fire("click");
   await s.save();
   assert.deepEqual(s.payloads()[2].wifi.ap, { policy: "auto", clear_password: true });
   assert.match(s.html.settingsNetworkApPasswordInfo.textContent, /generated passphrase/);
+  assert.equal(s.html.settingsNetworkApClearRow.hidden, true);
 });
 
 test("reset gives feedback at DHCP defaults and leaves station credentials alone", () => {
@@ -402,7 +405,7 @@ test("reset gives feedback at DHCP defaults and leaves station credentials alone
   const { settingsNetworkReset: reset, settingsNetworkDraftInfo: info } = s.html;
   reset.fire("click");
   assert.equal(info.hidden, false);
-  assert.match(info.textContent, /saved defaults/);
+  assert.match(info.textContent, /Already at defaults/);
   assert.equal(s.run("editor.settingsDirty"), false);
   s.html.settingsNetworkWifi.edit("enabled", false);
   s.html.settingsNetworkEthernet.edit("mode", "static");
@@ -437,6 +440,130 @@ function reopenNetwork(s, delay) {
   `);
   return s.run("el.settingsTabBtn.onclick()");
 }
+
+test("returning to Settings keeps collapsed network and service drafts until an explicit reload", async () => {
+  const s = setup();
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPolicy.fire("change");
+  s.run(`el.settingsHaToken.value = "token-draft";
+         el.settingsMqttEnabled.checked = true;
+         el.settingsMqttHost.value = "draft.test";
+         el.settingsMqttConnection.open = false;
+         updateSettingsDirty();`);
+  await reopenNetwork(s, "none");
+  assert.equal(s.run("el.settingsHaToken.value"), "token-draft");
+  assert.equal(s.run("el.settingsMqttHost.value"), "draft.test");
+  assert.equal(s.run("el.settingsMqttConnection.open"), false);
+  assert.equal(s.html.settingsNetworkApPolicy.value, "always");
+  assert.equal(s.run("editor.settingsDirty"), true);
+  await s.run("loadSettings()");
+  assert.equal(s.run("el.settingsHaToken.value"), "");
+  assert.equal(s.run("editor.settingsDirty"), false);
+});
+
+test("typing a service draft while Settings opens survives version, settings and language responses", async () => {
+  for (const delay of ["version", "settings", "language"]) {
+    const s = setup();
+    const read = reopenNetwork(s, delay);
+    await new Promise(resolve => setImmediate(resolve));
+    s.run(`el.settingsHaUrl.value = "wss://new.test";
+           el.settingsMqttPassword.value = "mqtt-draft";
+           updateSettingsDirty(); releaseRead();`);
+    await read;
+    assert.equal(s.run("el.settingsHaUrl.value"), "wss://new.test", delay);
+    assert.equal(s.run("el.settingsMqttPassword.value"), "mqtt-draft", delay);
+    assert.equal(s.run("editor.settingsDirty"), true, delay);
+  }
+});
+
+test("changing language translates settings without refilling credentials or expanding closed sections", async () => {
+  const s = setup();
+  s.run(`el.settingsWifiPassword.value = "station-draft";
+         el.settingsHaToken.value = "token-draft";
+         el.settingsMqttPassword.value = "mqtt-draft";
+         el.settingsHaConnection.open = false;
+         el.settingsLanguage.value = "de"; updateSettingsDirty();`);
+  await s.run("el.settingsLanguage.onchange()");
+  assert.equal(s.run("el.settingsHaConnection.open"), false);
+  await s.save();
+  const [payload] = s.payloads();
+  assert.equal(payload.wifi.password, "station-draft");
+  assert.equal(payload.ha.access_token, "token-draft");
+  assert.equal(payload.mqtt.password, "mqtt-draft");
+});
+
+test("invalid or changed service endpoints reveal the field to fix and send nothing", async () => {
+  const s = setup(fullFeatures, {...saved, ha:{ws_url:"ws://ha.test",access_token_set:true},
+    mqtt:{broker_host:"broker.test",password_set:true}});
+  for (const [id, value, section] of [["HaUrl","bad-url","Ha"],["HaUrl","wss://other.test","Ha"],
+    ["MqttHost","new.test","Mqtt"]]) {
+    s.run(`el.settingsHaUrl.value = "ws://ha.test";
+      el.settings${id}.value = "${value}";
+      el.settings${section}Connection.open = false;`);
+    await s.save();
+    assert.equal(s.run(`el.settings${section}Connection.open`), true, value);
+    assert.equal(s.payloads().length, 0);
+  }
+});
+
+test("saving a new MQTT connection clears the draft status and does not reuse the password", async () => {
+  const s = setup(fullFeatures, {...saved, mqtt:{enabled:false}});
+  s.run(`el.settingsMqttEnabled.checked = true;
+    el.settingsMqttEnabled.dispatchEvent(new Event("change"));
+    el.settingsMqttHost.value = "broker.test";
+    el.settingsMqttPassword.value = "new-draft"; updateSettingsDirty();`);
+  await s.save();
+  assert.notEqual(s.run("el.settingsMqttInfo.textContent"), s.run('t("layout.status.unsaved_badge")'));
+  assert.equal(s.run("el.settingsMqttPassword.value"), "");
+  assert.equal(s.run("editor.settingsDirty"), false);
+  s.run('el.settingsMqttHost.value = "second.test"');
+  await s.save();
+  assert.equal(s.payloads().length, 1);
+});
+
+test("hidden Wi-Fi drafts survive a confirmed Ethernet-only trial and reopening Settings", async () => {
+  const s = setup();
+  s.run('el.settingsWifiSsid.value = "next"; el.settingsWifiPassword.value = "not-submitted";');
+  s.html.settingsNetworkWifi.edit("enabled", false);
+  s.response(() => ({ ok: true, json: async () => ({ network_apply: { state: "pending" } }) }));
+  await s.save();
+  assert.deepEqual(s.payloads()[0].wifi, { ipv4: { enabled: false } });
+  s.run(`settingsFixture.wifi.ipv4.enabled = false;
+         receiveNetworkStatus({ apply: { state: "confirmed" } });
+         apiGet = async () => settingsFixture;`);
+  await s.run("refreshAfterNetworkConfirmation()");
+  await reopenNetwork(s, "none");
+  s.html.settingsNetworkWifi.edit("enabled", true);
+  assert.equal(s.run("el.settingsWifiSsid.value"), "next");
+  assert.equal(s.run("el.settingsWifiPassword.value"), "not-submitted");
+  await s.save();
+  assert.equal(s.payloads()[1].wifi.password, "not-submitted");
+});
+
+test("a network rollback keeps service drafts and confirmation only consumes submitted credentials", async () => {
+  const s = setup();
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPolicy.fire("change");
+  s.run(`el.settingsHaUrl.value = "wss://next.test";
+         el.settingsHaToken.value = "service-draft";
+         el.settingsMqttPassword.value = "first"; updateSettingsDirty();`);
+  s.response(() => ({ ok: true, json: async () => ({ network_apply: { state: "pending" } }) }));
+  await s.save();
+  s.run("receiveNetworkStatus({ apply: { state: 'rolled_back' } })");
+  assert.equal(s.run("el.settingsHaToken.value"), "service-draft");
+  assert.equal(s.run("el.settingsMqttPassword.value"), "first");
+  assert.equal(s.run("editor.settingsDirty"), true);
+  await s.save();
+  s.run(`el.settingsMqttPassword.value = "second"; updateSettingsDirty();
+         receiveNetworkStatus({ apply: { state: "confirmed" } });`);
+  assert.equal(s.run("el.settingsHaToken.value"), "");
+  assert.equal(s.run("editor.settings.ha.access_token_set"), true);
+  assert.equal(s.run("el.settingsMqttPassword.value"), "second");
+  assert.equal(s.run("editor.settingsDirty"), true);
+  await s.save();
+  assert.equal(s.payloads()[2].ha.access_token, undefined);
+  assert.equal(s.payloads()[2].mqtt.password, "second");
+});
 
 test("reopening settings cannot undo Reset during version, settings or translation loading", async () => {
   for (const delay of ["version", "settings", "language"]) {
@@ -517,7 +644,7 @@ test("a late confirmation refresh cannot consume Reset at saved defaults", async
   assert.equal(s.run("editor.settingsDirty"), false);
   s.run("finishRefresh()");
   await refresh;
-  assert.match(s.html.settingsNetworkDraftInfo.textContent, /saved defaults/);
+  assert.match(s.html.settingsNetworkDraftInfo.textContent, /Already at defaults/);
   assert.equal(s.html.settingsNetworkDraftInfo.hidden, false);
   assert.deepEqual(s.payloads(), []);
 });
@@ -561,7 +688,7 @@ test("reset keeps the generated AP passphrase choice across rollback and timeout
       return { ok: true, json: async () => ({ ok: true, network_apply: apply }) };
     });
     reset.fire("click");
-    assert.match(info.textContent, /Save/);
+    assert.match(info.textContent, /Defaults selected.*3 minutes.*roll back/);
     assert.match(s.html.settingsNetworkApPasswordInfo.textContent, /replace.*generated/);
     assert.equal(s.requests.length, 0);
     await s.save();
@@ -586,8 +713,86 @@ test("reset keeps the generated AP passphrase choice across rollback and timeout
     assert.equal(s.html.settingsNetworkApPassword.disabled, false);
     assert.equal(s.run("editor.settingsDirty"), false);
     assert.equal(s.run("JSON.stringify(networkProfilesPayload('settings'))"), "{}");
-    assert.match(s.html.settingsNetworkApPasswordInfo.textContent, /uses a generated/);
+    assert.match(s.html.settingsNetworkApPasswordInfo.textContent, /panel.*generated passphrase/);
   }
+});
+
+test("connection summaries keep live status visible and clear address details when the link drops", () => {
+  const s = setup();
+  const details = s.html.settingsWifiDetails;
+  const summary = s.run("el.settingsWifiInfo");
+  const rows = () => details.children.map(item => String(item.textContent));
+  s.run(`receiveNetworkStatus({ connected: true, interface: "wifi", ip: "192.0.2.5",
+    wifi: { state: "dhcp_ready", link_up: true, ip: "192.0.2.5", netmask: "255.255.255.0",
+      gateway: "192.0.2.1", dns1: "192.0.2.2", dns2: "0.0.0.0", mac: "02:00:00:00:00:01" } },
+    { connected: true, connected_ssid: "Studio", connected_bssid: "02:00:00:00:00:02",
+      connected_channel: 6, rssi_dbm: -52, password_set: true })`);
+  assert.match(summary.textContent, /Ready.*Studio.*-52 dBm.*192\.0\.2\.5/);
+  assert.doesNotMatch(summary.textContent, /MAC|DNS|Channel|Password|Gateway/);
+  for (const value of ["255.255.255.0", "192.0.2.1", "192.0.2.2", "02:00:00:00:00:01", "02:00:00:00:00:02", "6"])
+    assert.ok(rows().includes(value), value);
+  assert.ok(!rows().includes("0.0.0.0"));
+  const firstRow = details.children[0];
+  s.run("renderNetworkStatus()");
+  assert.equal(details.children[0], firstRow);
+  s.run(`receiveNetworkStatus({ connected: false,
+    wifi: { ...networkStatus.network.wifi, state: "disconnected", link_up: false } })`);
+  assert.equal(summary.textContent, "Disconnected");
+  assert.doesNotMatch(rows().join(" "), /192\.0|255\.255|BSSID|Channel/);
+  assert.ok(rows().includes("02:00:00:00:00:01"));
+});
+
+test("setup and settings distinguish failed, empty and successful Wi-Fi scans without idle help", async () => {
+  for (const scope of ["settings", "provisioning"]) {
+    const s = setup();
+    if (scope === "provisioning") s.run("showProvisioningStage('wifi', settingsFixture)");
+    const ui = s.run(`getWifiScanUi("${scope}")`);
+    const select = ui.resultsSelect;
+    const options = [];
+    select.appendChild = option => options.push(option);
+    s.run("window.clearTimeout = clearTimeout");
+    assert.equal(select.hidden, true);
+    s.response(() => ({ ok: false, json: async () => ({ message: "Scan failed" }) }));
+    await ui.scanButton.onclick();
+    assert.equal(select.hidden, true);
+    assert.equal(ui.info.textContent, "Scan failed");
+    assert.equal(ui.info.hidden, false);
+    s.response(() => ({ ok: true, json: async () => ({ items: [] }) }));
+    const scanning = ui.scanButton.onclick();
+    assert.match(options.at(-1).textContent, /Scanning/);
+    await scanning;
+    assert.equal(select.hidden, false);
+    assert.match(options.at(-1).textContent, /No networks found/);
+    assert.equal(ui.info.hidden, true);
+    s.response(() => ({ ok: true, json: async () => ({ items: [{ ssid: "Studio", bssid: "02:00:00:00:00:02" }] }) }));
+    await ui.scanButton.onclick();
+    select.selectedOptions = [options.at(-1)];
+    select.onchange();
+    assert.equal(ui.ssidInput.value, "Studio");
+    if (scope === "settings") assert.equal(s.run("el.settingsWifiBssid.value"), "02:00:00:00:00:02");
+    assert.equal(ui.info.hidden, true);
+  }
+});
+
+test("refreshing scan labels keeps the chosen access point and a new SSID drops the old BSSID", async () => {
+  const s = setup();
+  const scan = s.run("el.settingsWifiScanResults");
+  s.run(`editor.wifiScanHasRun = true;
+    editor.wifiScanItems = [
+      { ssid: "Studio", bssid: "02:00:00:00:00:01" },
+      { ssid: "Studio", bssid: "02:00:00:00:00:02" },
+      { ssid: "Guest" }
+    ];`);
+  scan.selectedOptions = [{ dataset: s.run("editor.wifiScanItems[1]") }];
+  scan.onchange();
+  s.run("editor.i18nMap = WEB_I18N_BUILTIN.de; renderWifiScanResults()");
+  assert.equal(scan.value, "02:00:00:00:00:02");
+  scan.selectedOptions = [{ dataset: s.run("editor.wifiScanItems[2]") }];
+  scan.onchange();
+  assert.equal(s.run("el.settingsWifiBssid.value"), "");
+  await s.save();
+  assert.equal(s.payloads()[0].wifi.ssid, "Guest");
+  assert.equal(s.payloads()[0].wifi.bssid, null);
 });
 
 test("status-only polling hides stale addresses, preserves typed fields, and distinguishes temporary scan limits", async () => {
@@ -613,7 +818,8 @@ test("status-only polling hides stale addresses, preserves typed fields, and dis
   assert.equal(s.run("editor.settingsDirty"), true);
   assert.equal(s.run("el.scanWifiBtn.disabled"), false);
   assert.match(s.run("el.settingsWifiInfo.textContent"), /Controller unavailable/);
-  assert.match(s.html.settingsEthernetInfo.textContent, /Disconnected.*Link down/);
+  assert.equal(s.html.settingsEthernetInfo.textContent, "Disconnected");
+  assert.ok(s.html.settingsEthernetDetails.children.some(row => row.textContent === "Link down"));
   assert.doesNotMatch(s.html.settingsEthernetInfo.textContent, /192\.0\.2\.77/);
   assert.match(s.html.settingsNetworkOverview.textContent, /No active upstream/);
   assert.match(s.html.settingsNetworkApInfo.textContent, /Setup.*192\.0\.2\.1.*Connected clients: 2/);
@@ -653,8 +859,10 @@ test("a trial uses device confirmation, filters reconnect links, and resolves pe
   action = { ...action, state: "awaiting_confirmation", seconds_remaining: 176, confirmable: false };
   await s.poll();
   assert.equal(part("confirm").disabled, true);
+  assert.match(part("reconnect-hint").textContent, /DHCP.*router/);
   action.confirmable = true;
   await s.poll();
+  assert.equal(part("reconnect-hint").textContent, "");
   await part("confirm").onclick();
   assert.deepEqual(s.payloads()[1], { network_confirm: true });
   assert.match(part("action-error").textContent, /not ready/);

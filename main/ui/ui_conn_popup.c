@@ -15,7 +15,6 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "esp_app_desc.h"
@@ -33,10 +32,10 @@
 #include "net/network_info.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
-#include "settings/runtime_settings.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/ui_style.h"
 #include "ui/theme/ui_typography.h"
+#include "ui/ui_conn_endpoint.h"
 #include "ui/ui_i18n.h"
 #include "ui/ui_popup.h"
 
@@ -137,29 +136,6 @@ static conn_popup_row_t *conn_popup_push(conn_popup_row_t *rows, int *count, con
     return row;
 }
 
-/* "ws://host:8123/api/websocket" -> "host:8123". Keeps "[v6]:port" intact. */
-static void conn_popup_host_from_url(const char *url, char *out, size_t out_len)
-{
-    if (out == NULL || out_len == 0)
-    {
-        return;
-    }
-    out[0] = '\0';
-    if (url == NULL || url[0] == '\0')
-    {
-        return;
-    }
-    const char *p = strstr(url, "://");
-    p = (p != NULL) ? p + 3 : url;
-    size_t n = strcspn(p, "/?#");
-    if (n >= out_len)
-    {
-        n = out_len - 1;
-    }
-    memcpy(out, p, n);
-    out[n] = '\0';
-}
-
 typedef enum
 {
     CONN_POPUP_NETWORK = 0,
@@ -170,11 +146,12 @@ typedef enum
 
 static lv_timer_t *s_conn_popup_timer = NULL;
 static conn_popup_kind_t s_conn_popup_kind;
+static ui_conn_endpoint_t s_popup_endpoint; /**< Cleared when the active overlay is deleted. */
 static uint32_t s_popup_ha_epoch;
 static uint32_t s_popup_knx_session;
 static lv_obj_t *s_conn_popup_row_labels[CONN_POPUP_MAX_ROWS];
 static int s_conn_popup_row_count = 0;
-static lv_obj_t *s_conn_retry_button, *s_conn_retry_label, *s_conn_retry_hint;
+static lv_obj_t *s_conn_retry_button, *s_conn_retry_label;
 
 static lv_obj_t *s_conn_title, *s_conn_body;
 static int s_conn_body_y;
@@ -201,8 +178,9 @@ static void conn_popup_retry_update(void)
     {
         return;
     }
-    ui_style_action_button(s_conn_retry_button, s_conn_retry_label, UI_CONTROL_ACTION, ha_client_reconnect_available());
-    if (ha_client_is_connected() || ha_auth_state_blocked() || ha_client_reconnect_available())
+    bool available = ha_client_reconnect_available();
+    ui_style_action_button(s_conn_retry_button, s_conn_retry_label, UI_CONTROL_ACTION, available);
+    if (ha_client_is_connected() || ha_auth_state_blocked() || available)
     {
         lv_label_set_text(s_conn_retry_label, ui_i18n_get("conn.reconnect", "Reconnect"));
     }
@@ -224,10 +202,9 @@ static int conn_popup_place_retry(int y)
     {
         return y;
     }
-    lv_obj_align(s_conn_retry_hint, LV_ALIGN_TOP_LEFT, 0, y + 10);
-    lv_obj_update_layout(s_conn_retry_hint);
-    int button_y = y + 10 + lv_obj_get_height(s_conn_retry_hint) + 12;
+    int button_y = y + 12;
     lv_obj_align(s_conn_retry_button, LV_ALIGN_TOP_LEFT, 0, button_y);
+    lv_obj_update_layout(s_conn_retry_button);
     return button_y + lv_obj_get_height(s_conn_retry_button);
 }
 
@@ -263,6 +240,7 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
     network_link_t link = s_network.link;
     bool wired = network_link_is_ethernet(link);
     bool setup = link == NETWORK_WIFI_AP;
+    bool connected = link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA;
     const char *status = ui_i18n_get("conn.disconnected", "Not connected");
     if (link == NETWORK_ETH_WAIT_IP)
     {
@@ -272,7 +250,7 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
     {
         status = ui_i18n_get("wifi.info.setup_ap", "Setup AP active");
     }
-    else if (link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA)
+    else if (connected)
     {
         status = ui_i18n_get("conn.connected", "Connected");
     }
@@ -285,23 +263,33 @@ static void conn_popup_network_rows(conn_popup_row_t *rows, int *count)
             conn_popup_value(rows, count, ui_i18n_get("boot.setup_ap_password", "Password"), wifi_mgr_get_setup_ap_password());
         }
     }
-    conn_popup_value(rows, count, ui_i18n_get("wifi.info.ip", "IP address"), s_network.ip);
-    conn_popup_value(rows, count, ui_i18n_get("network.netmask", "Netmask"), s_network.netmask);
-    conn_popup_value(rows, count, ui_i18n_get("network.gateway", "Gateway"), s_network.gateway);
-    conn_popup_value(rows, count, "MAC", s_network.mac);
-    conn_popup_value(rows, count, "PHY", s_network.phy);
+    if (connected || setup)
+    {
+        conn_popup_value(rows, count, ui_i18n_get("wifi.info.ip", "IP address"), s_network.ip);
+        conn_popup_value(rows, count, ui_i18n_get("network.netmask", "Netmask"), s_network.netmask);
+        conn_popup_value(rows, count, ui_i18n_get("network.gateway", "Gateway"), s_network.gateway);
+    }
+    if (link != NETWORK_WIFI_DOWN || s_network.mac[0])
+    {
+        conn_popup_value(rows, count, "MAC", s_network.mac);
+    }
+    if (link != NETWORK_WIFI_DOWN)
+    {
+        conn_popup_value(rows, count, "PHY", s_network.phy);
+    }
     char text[96] = "";
     if (wired)
     {
-        const char *link_state =
-            link == NETWORK_ETH_DOWN ? ui_i18n_get("conn.disconnected", "Not connected") : ui_i18n_get("conn.connected", "Connected");
         if (s_network.speed_mbps)
         {
             snprintf(text, sizeof(text), "%d Mbit/s (%s)", s_network.speed_mbps,
                      s_network.full_duplex ? ui_i18n_get("network.full_duplex", "Full duplex")
                                            : ui_i18n_get("network.half_duplex", "Half duplex"));
         }
-        conn_popup_value(rows, count, ui_i18n_get("network.link", "Link"), text[0] ? text : link_state);
+        if (link != NETWORK_ETH_DOWN)
+        {
+            conn_popup_value(rows, count, ui_i18n_get("network.link", "Link"), text);
+        }
     }
     else if (setup || link == NETWORK_WIFI_STA)
     {
@@ -392,26 +380,19 @@ static void conn_popup_knx_rows(conn_popup_row_t *rows, int *count)
         conn_popup_value(rows, count, ui_i18n_get("knx.config", "Configuration"), ui_i18n_get("common.unavailable", "Unavailable"));
         return;
     }
-    char port[6];
-    snprintf(port, sizeof(port), "%u", (unsigned) info.udp_port);
+    char endpoint[sizeof(info.multicast_address) + 6];
+    snprintf(endpoint, sizeof(endpoint), "%s:%u", info.multicast_address, (unsigned) info.udp_port);
+    conn_popup_value(rows, count, ui_i18n_get("knx.address", "Panel address"), info.physical_address);
     conn_popup_value(rows, count, ui_i18n_get("knx.media", "Media type"), info.media_type);
-    conn_popup_value(rows, count, ui_i18n_get("knx.multicast", "Multicast address"), info.multicast_address);
-    conn_popup_value(rows, count, ui_i18n_get("knx.port", "UDP port"), port);
+    conn_popup_value(rows, count, ui_i18n_get("knx.multicast", "UDP multicast"), endpoint);
     conn_popup_value(rows, count, ui_i18n_get("knx.transport", "Transport mode"), info.transport_mode);
     conn_popup_value(rows, count, ui_i18n_get("knx.interface", "Interface label"), info.interface_identifier);
     conn_popup_value(rows, count, "NAT", info.nat ? ui_i18n_get("common.on", "On") : ui_i18n_get("common.off", "Off"));
-    conn_popup_value(rows, count, ui_i18n_get("knx.address", "Panel KNX individual address"), info.physical_address);
 }
 
 static void conn_popup_build_rows(conn_popup_kind_t kind, conn_popup_row_t *rows, int *row_count)
 {
     *row_count = 0;
-    conn_popup_row_t *row = NULL;
-
-    const char *txt_status = ui_i18n_get("conn.status", "Status");
-    const char *txt_connected = ui_i18n_get("conn.connected", "Connected");
-    const char *txt_disconnected = ui_i18n_get("conn.disconnected", "Not connected");
-
     if (kind == CONN_POPUP_NETWORK)
     {
         conn_popup_network_rows(rows, row_count);
@@ -423,91 +404,70 @@ static void conn_popup_build_rows(conn_popup_kind_t kind, conn_popup_row_t *rows
         return;
     }
 
-    /* Settings are only needed for the configured HA / MQTT hosts; the
-     * struct is ~1.6 KB, so keep it off the LVGL task stack. */
-    runtime_settings_t *settings = (kind == CONN_POPUP_HA || kind == CONN_POPUP_MQTT) ? calloc(1, sizeof(runtime_settings_t)) : NULL;
-    bool have_settings = settings != NULL && runtime_settings_load(settings) == ESP_OK;
+    ui_conn_endpoint_refresh(&s_popup_endpoint, kind == CONN_POPUP_HA);
+    const char *txt_status = ui_i18n_get("conn.status", "Status");
+    const char *status = ui_i18n_get("conn.disconnected", "Not connected");
 
     if (kind == CONN_POPUP_HA)
     {
-        /* ---- Home Assistant (the card's title names it) ---- */
-        row = conn_popup_push(rows, row_count, txt_status, false);
-        if (have_settings && (!settings->ha_ws_url[0] || !settings->ha_access_token[0]))
+        ha_auth_block_t auth = ha_auth_state_reason();
+        if (s_popup_endpoint.needs_ha_setup)
         {
-            snprintf(row->value, sizeof(row->value), "%s", ui_i18n_get("boot.set_ha_url_token", "Enter Home Assistant URL and token"));
+            status = ui_i18n_get("boot.set_ha_url_token", "Enter Home Assistant URL and token");
         }
-        else if (ha_auth_state_blocked())
+        else if (auth == HA_AUTH_OK && s_topbar_api_connected && ha_client_is_connected())
         {
-            snprintf(row->value, sizeof(row->value), "%s", txt_disconnected);
+            status =
+                s_topbar_api_sync_done ? ui_i18n_get("conn.connected", "Connected") : ui_i18n_get("conn.syncing", "Connected, syncing");
         }
-        else if (s_topbar_api_connected && ha_client_is_connected() && s_topbar_api_sync_done)
+        conn_popup_value(rows, row_count, txt_status, status);
+        if (s_popup_endpoint.address[0])
         {
-            snprintf(row->value, sizeof(row->value), "%s", txt_connected);
+            conn_popup_value(rows, row_count, ui_i18n_get("conn.host", "Host"), s_popup_endpoint.address);
         }
-        else if (s_topbar_api_connected && ha_client_is_connected())
+        if (auth != HA_AUTH_OK)
         {
-            snprintf(row->value, sizeof(row->value), "%s", ui_i18n_get("conn.syncing", "Connected, syncing"));
+            const char *reason = auth == HA_AUTH_FORBIDDEN
+                                     ? ui_i18n_get("conn.forbidden", "Denied (HTTP 403). Check HA IP bans.")
+                                     : ui_i18n_get("conn.token_rejected", "Token rejected. Check the token in Settings.");
+            conn_popup_value(rows, row_count, ui_i18n_get("conn.access", "Access"), reason);
         }
-        else
-        {
-            snprintf(row->value, sizeof(row->value), "%s", txt_disconnected);
-        }
-        row = conn_popup_push(rows, row_count, ui_i18n_get("conn.host", "Host"), false);
-        if (have_settings)
-        {
-            conn_popup_host_from_url(settings->ha_ws_url, row->value, sizeof(row->value));
-        }
-        row = conn_popup_push(rows, row_count, ui_i18n_get("conn.access", "Access"), false);
-        const char *access =
-            ha_auth_state_reason() == HA_AUTH_FORBIDDEN        ? ui_i18n_get("conn.forbidden", "Denied (HTTP 403); check HA IP bans")
-            : ha_auth_state_reason() == HA_AUTH_TOKEN_REJECTED ? ui_i18n_get("conn.token_rejected", "Access token rejected")
-                                                               : ui_i18n_get("conn.no_rejection", "No authentication rejection");
-        snprintf(row->value, sizeof(row->value), "%s", access);
 
         /* ---- This panel's firmware ---- */
         conn_popup_push(rows, row_count, ui_i18n_get("conn.firmware", "Firmware"), true);
         const esp_app_desc_t *app = esp_app_get_description();
-        row = conn_popup_push(rows, row_count, ui_i18n_get("conn.version", "Version"), false);
+        conn_popup_row_t *row = conn_popup_push(rows, row_count, ui_i18n_get("conn.version", "Version"), false);
         snprintf(row->value, sizeof(row->value), "%s (%s)", app != NULL ? app->version : "?", APP_GIT_COMMIT_SHA);
         row = conn_popup_push(rows, row_count, ui_i18n_get("conn.built", "Built"), false);
         app_build_stamp_format(row->value, sizeof(row->value));
         char update_version[32];
         if (update_check_available_version(update_version, sizeof(update_version)))
         {
-            row = conn_popup_push(rows, row_count, ui_i18n_get("conn.update_available", "Update available"), false);
-            snprintf(row->value, sizeof(row->value), "%s", update_version);
+            conn_popup_value(rows, row_count, ui_i18n_get("conn.update_available", "Update available"), update_version);
         }
     }
-
-    if (kind == CONN_POPUP_MQTT)
+    else
     {
-        const bool mqtt_configured = have_settings && settings->mqtt_enabled && settings->mqtt_broker_host[0] != '\0';
-        row = conn_popup_push(rows, row_count, txt_status, false);
-        if (!mqtt_configured && !mqtt_mgr_is_started())
+        const bool mqtt_configured = s_popup_endpoint.address[0] != '\0';
+        const bool started = mqtt_mgr_is_started();
+        if (!mqtt_configured && !started)
         {
-            snprintf(row->value, sizeof(row->value), "%s", ui_i18n_get("conn.disabled", "Disabled"));
+            status = ui_i18n_get("conn.disabled", "Disabled");
         }
         else if (mqtt_mgr_is_connected())
         {
-            snprintf(row->value, sizeof(row->value), "%s", txt_connected);
+            status = ui_i18n_get("conn.connected", "Connected");
         }
-        else
-        {
-            snprintf(row->value, sizeof(row->value), "%s", txt_disconnected);
-        }
+        conn_popup_value(rows, row_count, txt_status, status);
         if (mqtt_configured)
         {
-            row = conn_popup_push(rows, row_count, ui_i18n_get("conn.broker", "Broker"), false);
-            snprintf(row->value, sizeof(row->value), "%s:%d", settings->mqtt_broker_host,
-                     settings->mqtt_broker_port > 0 ? settings->mqtt_broker_port : 1883);
+            conn_popup_value(rows, row_count, ui_i18n_get("conn.broker", "Broker"), s_popup_endpoint.address);
         }
-        if (mqtt_mgr_is_started() && mqtt_mgr_device_id()[0] != '\0')
+        if (started && mqtt_mgr_device_id()[0] != '\0')
         {
-            row = conn_popup_push(rows, row_count, ui_i18n_get("conn.device_id", "Device ID"), false);
-            snprintf(row->value, sizeof(row->value), "%s", mqtt_mgr_device_id());
+            conn_popup_value(rows, row_count, ui_i18n_get("conn.device_id", "Device ID"), mqtt_mgr_device_id());
         }
     }
-    free(settings);
 }
 
 static void ui_pages_conn_popup_stop_timer(void)
@@ -615,10 +575,11 @@ static void ui_pages_conn_popup_deleted_cb(lv_event_t *event)
         return;
     }
     s_conn_popup_overlay = NULL;
+    s_popup_endpoint = (ui_conn_endpoint_t) {0};
     s_conn_body = s_conn_title = NULL;
     atomic_store(&s_network_request, 0);
     ui_pages_conn_popup_stop_timer();
-    s_conn_retry_button = s_conn_retry_label = s_conn_retry_hint = NULL;
+    s_conn_retry_button = s_conn_retry_label = NULL;
 }
 
 static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
@@ -627,7 +588,7 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
     {
         lv_obj_delete(s_conn_popup_overlay);
     }
-    s_conn_retry_button = s_conn_retry_label = s_conn_retry_hint = NULL;
+    s_conn_retry_button = s_conn_retry_label = NULL;
     lv_obj_t *screen = lv_scr_act();
     lv_obj_update_layout(screen);
     int screen_w = lv_obj_get_width(screen);
@@ -732,11 +693,6 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
     int content_h = conn_popup_place_rows(rows, row_count);
     if (kind == CONN_POPUP_HA)
     {
-        s_conn_retry_hint = ui_popup_label_create(body, "", UI_POPUP_LABEL_HINT);
-        lv_obj_set_width(s_conn_retry_hint, content_w - 8);
-        lv_label_set_long_mode(s_conn_retry_hint, LV_LABEL_LONG_WRAP);
-        lv_label_set_text(s_conn_retry_hint,
-                          ui_i18n_get("conn.retry_hint", "Fix access or remove the IP ban in Home Assistant first, then reconnect."));
         s_conn_retry_button = lv_button_create(body);
         lv_obj_set_size(s_conn_retry_button, content_w - 8, lv_font_get_line_height(ui_font_role(UI_TEXT_META)) + 24);
         s_conn_retry_label = ui_popup_label_create(s_conn_retry_button, "", UI_POPUP_LABEL_BODY);

@@ -65,11 +65,7 @@ function createXiaozhiView() {
         s.silence_remaining_ms > 0 && s.silence_remaining_ms <= 5000)
       return t(manualMode(s) ? "xiaozhi.hint_timeout_manual" : "xiaozhi.hint_timeout")
         .replace("%u", String(Math.ceil(s.silence_remaining_ms / 1000)));
-    if (s.duplex_active && s.speaking && s.listening) return t("xiaozhi.hint_duplex");
-    if (s.listening) return t("xiaozhi.hint_listening");
-    if (s.state === "waiting" || s.state === "connecting") return t("xiaozhi.hint_thinking");
-    if (s.speaking) return "";
-    return t(s.wake_enabled && s.wake_ready ? "xiaozhi.hint_ready" : "xiaozhi.talk");
+    return s.state === "ready" && !manualMode(s) ? t("xiaozhi.hint_ready") : "";
   }
   const normalizePhrase = (value) => value.trim().toLowerCase().replace(/\s+/g, " ");
   const validPhrase = (phrase) => phrase.length <= 95 && /^[a-z]{1,6}( [a-z]{1,6}){2,11}$/.test(phrase);
@@ -172,7 +168,6 @@ function createXiaozhiView() {
       node("xiaozhiWakeWord").disabled = node("xiaozhiWakePhrase").disabled = !!wakePending;
       node("xiaozhiWakeSave").disabled = !!wakePending;
       wakeFields();
-      node("xiaozhiWakeHint").hidden = !s.wake_enabled;
       node("xiaozhiTalk").hidden = !manualMode(s);
       if (document.activeElement !== node("xiaozhiEmoji")) node("xiaozhiEmoji").value = s.emoji_style === 1 ? 1 : 0;
       const failed = s.state === "connection_error" || s.state === "audio_or_connection_error";
@@ -199,7 +194,8 @@ function createXiaozhiView() {
       if (otto && node("xiaozhiOtto").getAttribute("src") !== src) node("xiaozhiOtto").setAttribute("src", src);
       if (!otto) node("xiaozhiOtto").removeAttribute("src");
       const key = `xiaozhi.state.${s.state}`;
-      const stateText = t(key) === key ? s.state : t(key);
+      const translated = t(key);
+      const stateText = translated === key ? s.state : translated;
       setText("xiaozhiStatus", stateText); setText("xiaozhiConversationState", stateText);
       reconcileCapture(s);
     } catch (_) {

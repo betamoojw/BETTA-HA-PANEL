@@ -1,18 +1,17 @@
 {
   "lvgl": {
     "knx": {
-      "running": "路由已启动（总线设备连接尚未确认）",
+      "running": "路由已启动（设备未确认）",
       "wait_network": "等待网络",
       "starting": "正在启动路由",
       "error": "路由错误",
       "last_error": "上次错误",
       "config": "配置",
       "media": "介质类型",
-      "multicast": "组播地址",
-      "port": "UDP Port",
+      "multicast": "UDP 组播",
       "transport": "传输模式",
       "interface": "配置的连接标识",
-      "address": "面板 KNX 个体地址",
+      "address": "面板个体地址",
       "preset": {
         "Auto": "自动",
         "Comfort": "舒适",
@@ -465,11 +464,9 @@
       "update_available": "有可用更新",
       "reconnect": "重新连接",
       "reconnecting": "正在重新连接…",
-      "retry_hint": "请先在 Home Assistant 中修复访问权限或解除 IP 封禁，再重新连接。",
       "access": "访问",
-      "forbidden": "拒绝访问（HTTP 403）；检查 HA 的 IP 封禁",
-      "token_rejected": "访问令牌被拒绝",
-      "no_rejection": "未报告拒绝访问"
+      "forbidden": "受限（HTTP 403）。请检查 HA 的 IP 封禁。",
+      "token_rejected": "令牌被拒绝。请在设置中修正令牌。"
     },
     "wifi": {
       "info": {
@@ -776,9 +773,6 @@
       "emoji_classic": "经典表情",
       "you": "你",
       "assistant": "AI Assistant",
-      "hint_duplex": "我在回答，也在听你说",
-      "hint_listening": "我在听，请继续说",
-      "hint_thinking": "稍等片刻",
       "hint_ready": "说出唤醒词，开启新的对话",
       "hint_error": "请重新唤醒再试",
       "hint_timeout": "%u 秒后返回主屏 · 说话即可继续",

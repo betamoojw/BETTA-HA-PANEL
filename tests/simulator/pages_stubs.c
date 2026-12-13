@@ -142,16 +142,27 @@ esp_err_t wifi_mgr_try_get_sta_rssi(int8_t *out) { *out = -55; return ESP_OK; }
 void wifi_mgr_get_diag(wifi_mgr_diag_t *out) { memset(out, 0, sizeof(*out)); }
 const char *wifi_mgr_reason_to_str(uint8_t reason) { (void)reason; return ""; }
 
+static const char *s_ha_url, *s_broker;
+static bool s_settings_busy;
+
+void sim_popup_settings(const char *ha_url, const char *broker, bool busy)
+{
+    s_ha_url = ha_url;
+    s_broker = broker;
+    s_settings_busy = busy;
+}
+
 esp_err_t runtime_settings_load(runtime_settings_t *out)
 {
     memset(out, 0, sizeof(*out));
+    if (s_settings_busy) return ESP_ERR_TIMEOUT;
     /* Public demo hosts for the connectivity popups. */
-    snprintf(out->ha_ws_url, sizeof(out->ha_ws_url), "ws://homeassistant.local:8123/api/websocket");
+    snprintf(out->ha_ws_url, sizeof(out->ha_ws_url), "%s", s_ha_url ? s_ha_url : "ws://homeassistant.local:8123/api/websocket");
     out->ha_enabled = ha_client_enabled();
     if (ha_client_active()) strcpy(out->ha_access_token, "fixture");
     out->mqtt_enabled = g_sim_mqtt;
     if (g_sim_mqtt) {
-        snprintf(out->mqtt_broker_host, sizeof(out->mqtt_broker_host), "mqtt.local");
+        snprintf(out->mqtt_broker_host, sizeof(out->mqtt_broker_host), "%s", s_broker ? s_broker : "mqtt.local");
         out->mqtt_broker_port = 1883;
     }
     return ESP_OK;

@@ -1103,6 +1103,7 @@ function bindAddTileDialog() {
       closeAddTileDialog();
       setActivePane("settings");
       setActiveSettingsSection("settingsHaSection");
+      if (haEnabled() && el.settingsHaConnection) el.settingsHaConnection.open = true;
       (haEnabled() ? el.settingsHaUrl : el.settingsHaEnabled)?.focus();
     };
   }

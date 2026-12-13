@@ -1,18 +1,17 @@
 {
   "lvgl": {
     "knx": {
-      "running": "路由已啟動（致動器連線尚未確認）",
+      "running": "路由已啟動（致動器未確認）",
       "wait_network": "等待網路",
       "starting": "正在啟動路由",
       "error": "路由錯誤",
       "last_error": "上次錯誤",
       "config": "設定",
       "media": "介質類型",
-      "multicast": "多播位址",
-      "port": "UDP Port",
+      "multicast": "UDP 多播",
       "transport": "傳輸模式",
       "interface": "介面識別碼",
-      "address": "面板 KNX 個別位址",
+      "address": "面板個別位址",
       "preset": {
         "Auto": "自動",
         "Comfort": "舒適",
@@ -465,11 +464,9 @@
       "update_available": "有可用更新",
       "reconnect": "重新連線",
       "reconnecting": "正在重新連線…",
-      "retry_hint": "請先在 Home Assistant 中修正存取權限或解除 IP 封鎖，再重新連線。",
       "access": "存取",
-      "forbidden": "拒絕存取（HTTP 403）；檢查 HA 的 IP 封鎖",
-      "token_rejected": "存取權杖遭拒",
-      "no_rejection": "未回報拒絕存取"
+      "forbidden": "受限（HTTP 403）。請檢查 HA 的 IP 封鎖。",
+      "token_rejected": "權杖遭拒。請在設定中修正權杖。"
     },
     "wifi": {
       "info": {
@@ -776,9 +773,6 @@
       "emoji_classic": "經典表情",
       "you": "你",
       "assistant": "AI Assistant",
-      "hint_duplex": "我在回答，也在聽你說",
-      "hint_listening": "我在聽，請繼續說",
-      "hint_thinking": "稍等片刻",
       "hint_ready": "說出喚醒詞，開啟新的對話",
       "hint_error": "請重新喚醒再試",
       "hint_timeout": "%u 秒後返回主畫面 · 說話即可繼續",

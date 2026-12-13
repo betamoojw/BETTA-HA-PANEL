@@ -15,8 +15,11 @@ Choose an individual address that is unused in your KNX installation.
 1. Import **knxConfig.json**, or edit the JSON in the configuration field.
 2. Check the physical address, multicast endpoint and communication objects.
 3. Select **Save configuration**, then enable KNXnet/IP.
-4. Request a read of a known readable object.
+4. Choose a readable object and select **Request read**.
 5. After bus feedback, select **Refresh cached values**.
+
+Only writable objects show a value field and **Send value**. Selecting another object
+clears the displayed result and the input. Select **Refresh cached values** to inspect the new selection.
 
 The switch takes effect without a reboot. Turning it off stops Routing,
 disables KNX as a widget source and keeps your bindings and local graph history.

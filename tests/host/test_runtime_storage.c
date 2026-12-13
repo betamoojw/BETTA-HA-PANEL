@@ -44,6 +44,7 @@ static size_t storage_strlcpy(char *out, const char *text, size_t capacity)
 #include "../../main/settings/runtime_settings.c"
 #include "../../main/settings/runtime_secrets.c"
 #include "../../main/layout/layout_store.c"
+#include "ui/ui_conn_endpoint.h"
 #undef fopen
 #undef calloc
 
@@ -75,7 +76,15 @@ bool layout_validate_json(const char *json, layout_validation_result_t *out) { (
 bool i18n_store_normalize_language_code(const char *in, char *out, size_t n) { strlcpy(out, in, n); return true; }
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return calloc(1, sizeof(int)); }
 void vSemaphoreDelete(SemaphoreHandle_t m) { free(m); }
-BaseType_t xSemaphoreTake(SemaphoreHandle_t m, TickType_t t) { (void)t; if (*m) return pdFALSE; *m = 1; return pdTRUE; }
+static unsigned settings_takes;
+static TickType_t settings_wait;
+BaseType_t xSemaphoreTake(SemaphoreHandle_t m, TickType_t t)
+{
+    if (m == s_settings_lock) { ++settings_takes; settings_wait = t; }
+    if (*m) return pdFALSE;
+    *m = 1;
+    return pdTRUE;
+}
 BaseType_t xSemaphoreGive(SemaphoreHandle_t m) { *m = 0; return pdTRUE; }
 static bool nvs_fault(void) { return ++nvs_call == fail_nvs; }
 esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *out) { (void)name; if (nvs_fault()) return ESP_FAIL; if (namespace_missing && mode == NVS_READONLY) return ESP_ERR_NVS_NOT_FOUND; *out = 1; return ESP_OK; }
@@ -357,12 +366,65 @@ static void check_ha_setup(void)
     baseline();
 }
 
+static void check_popup_endpoints(void)
+{
+    baseline();
+    runtime_settings_t settings = changed();
+    settings.ha_enabled = settings.mqtt_enabled = true;
+    strcpy(settings.ha_ws_url, "wss://user:p@ss@[::1]:8123/api/websocket?email=a@b");
+    strcpy(settings.mqtt_broker_host, "broker.invalid");
+    settings.mqtt_broker_port = 8883;
+    assert(runtime_settings_save(&settings) == ESP_OK);
+
+    ui_conn_endpoint_t ha = {0}, mqtt = {0};
+    ui_conn_endpoint_refresh(&ha, true);
+    ui_conn_endpoint_refresh(&mqtt, false);
+    assert(!ha.needs_ha_setup && !strcmp(ha.address, "[::1]:8123"));
+    assert(!strcmp(mqtt.address, "broker.invalid:8883"));
+
+    *s_settings_lock = 1;
+    for (int i = 0; i < 2; ++i) {
+        settings_takes = 0;
+        ui_conn_endpoint_refresh(&ha, true);
+        assert(settings_takes == 1 && settings_wait == 0);
+        ui_conn_endpoint_refresh(&mqtt, false);
+        assert(settings_takes == 2 && settings_wait == 0 && *s_settings_lock);
+        assert(!ha.needs_ha_setup && !strcmp(ha.address, "[::1]:8123"));
+        assert(!strcmp(mqtt.address, "broker.invalid:8883"));
+    }
+    *s_settings_lock = 0;
+    strcpy(settings.ha_ws_url, "ws://replacement.invalid#fragment");
+    settings.ha_access_token[0] = '\0';
+    settings.mqtt_broker_port = 1883;
+    assert(runtime_settings_save(&settings) == ESP_OK);
+    fail_alloc = 1;
+    ui_conn_endpoint_refresh(&ha, true);
+    assert(!ha.needs_ha_setup && !strcmp(ha.address, "[::1]:8123"));
+    ui_conn_endpoint_refresh(&ha, true);
+    ui_conn_endpoint_refresh(&mqtt, false);
+    assert(ha.needs_ha_setup && !strcmp(ha.address, "replacement.invalid"));
+    assert(!strcmp(mqtt.address, "broker.invalid:1883"));
+
+    *s_settings_lock = 1;
+    ui_conn_endpoint_refresh(&ha, true);
+    assert(ha.needs_ha_setup && !strcmp(ha.address, "replacement.invalid"));
+    *s_settings_lock = 0;
+    settings.ha_ws_url[0] = '\0';
+    settings.mqtt_enabled = false;
+    assert(runtime_settings_save(&settings) == ESP_OK);
+    ui_conn_endpoint_refresh(&ha, true);
+    ui_conn_endpoint_refresh(&mqtt, false);
+    assert(!ha.address[0] && ha.needs_ha_setup && !mqtt.address[0]);
+    puts("popup endpoints: single zero-wait reads, retention, recovery and clearing passed");
+}
+
 int main(void)
 {
     check_network_size();
     check_network_persistence();
     check_clock_persistence();
     check_ha_setup();
+    check_popup_endpoints();
     runtime_settings_t next = changed(), loaded;
     unsigned cases = 0;
     assert(next.ui_page_animations); /* new installations and legacy settings */

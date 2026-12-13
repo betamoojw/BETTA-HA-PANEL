@@ -496,72 +496,36 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("settingsWifiCountryCodeLabel", "settings.wifi.country_code");
   setTextById("settingsWifiBssidLabel", "settings.wifi.bssid");
   setTextById("settingsWifiPasswordLabel", "settings.wifi.password");
-  setPlaceholderById("settingsWifiPassword", "settings.wifi.password_placeholder");
   setTextById("scanWifiBtn", "common.scan_wifi");
 
   setTextById("settingsHaHeading", "settings.ha.heading");
-  setTextById("settingsHaEnableLabel", "settings.ha.enable");
   setTextById("addTileLocalOption", "layout.widgets.add_empty_tile");
   renderHaSwitch();
+  renderMqttInfo();
   setTextById("settingsHaUrlLabel", "settings.ha.ws_url");
   setTextById("settingsHaTokenLabel", "settings.ha.token");
-  setPlaceholderById("settingsHaToken", "settings.ha.token_placeholder");
   setTextById("settingsHaRestEnabledLabel", "settings.ha.rest_fallback");
 
   setTextById("settingsMqttHeading", "settings.mqtt.heading");
-  const mqttAbout = document.getElementById("settingsMqttAboutText");
-  if (mqttAbout) mqttAbout.innerHTML = t("settings.mqtt.about");
   setTextById("settingsMqttEnabledLabel", "settings.mqtt.enabled");
   setTextById("settingsMqttHostLabel", "settings.mqtt.host");
   setTextById("settingsMqttPortLabel", "settings.mqtt.port");
   setTextById("settingsMqttTlsLabel", "settings.mqtt.tls");
   setTextById("settingsMqttUsernameLabel", "settings.mqtt.username");
   setTextById("settingsMqttPasswordLabel", "settings.mqtt.password");
-  setPlaceholderById("settingsMqttPassword", "settings.mqtt.password_placeholder");
-  setPlaceholderById("settingsMqttHost", "settings.mqtt.host_placeholder");
   setPlaceholderById("settingsMqttUsername", "settings.mqtt.username_placeholder");
   setTextById("settingsMqttTopicPrefixLabel", "settings.mqtt.topic_prefix");
   setTextById("settingsMqttDeviceNameLabel", "settings.mqtt.device_name");
-  setTextById("settingsMqttDeviceHint", "settings.mqtt.device_hint");
   setTextById("settingsMqttExamplesSummary", "settings.mqtt.examples");
   setTextById("settingsDeviceIdLabel", "settings.device.id");
   setTextById("settingsDeviceNameLabel", "settings.device.name");
   setTextById("settingsBrightnessHeading", "settings.display.in_use");
-  setTextById("settingsXiaozhiHeading", "xiaozhi.title");
+
   setTextById("remoteTabBtn", "remote.title");
   translateMarkedLabels();
-  setTextById("xiaozhiPrivacy", "xiaozhi.privacy");
-  setTextById("xiaozhiEnableLabel", "xiaozhi.enable");
-  setTextById("xiaozhiVolumeLabel", "xiaozhi.volume");
-  setTextById("xiaozhiPair", "xiaozhi.pair");
-  setTextById("xiaozhiTalk", "xiaozhi.talk");
-  setTextById("xiaozhiStop", "xiaozhi.stop");
-  setTextById("xiaozhiReset", "xiaozhi.reset");
-  setTextById("xiaozhiWakeLabel", "xiaozhi.wake");
-  setTextById("xiaozhiWakeWordLabel", "xiaozhi.wake_word");
-  setTextById("xiaozhiCustomOption", "xiaozhi.custom");
-  setTextById("xiaozhiPhraseLabel", "xiaozhi.phrase");
-  setTextById("xiaozhiPhraseHelp", "xiaozhi.phrase_help");
-  setTextById("xiaozhiFontLimited", "xiaozhi.font_limited");
-  setTextById("xiaozhiFontLabel", "xiaozhi.font_file");
-  setTextById("xiaozhiFontUpload", "xiaozhi.font_install");
-  setTextById("xiaozhiFontReady", "xiaozhi.font_ready");
-  setTextById("xiaozhiFontPrivacy", "xiaozhi.font_privacy");
-  setTextById("xiaozhiFontRefresh", "xiaozhi.font_refresh");
-  setTextById("xiaozhiFontRemove", "xiaozhi.font_remove");
-  setTextById("xiaozhiModelLabel", "xiaozhi.model_install");
-  setTextById("xiaozhiWakeSave", "xiaozhi.wake_save");
-  setTextById("xiaozhiWakeHint", "xiaozhi.wake_hint");
-  setTextById("xiaozhiDuplexLabel", "xiaozhi.duplex");
-  setTextById("xiaozhiDuplexHint", "xiaozhi.duplex_hint");
-  setTextById("xiaozhiTimeoutLabel", "xiaozhi.timeout");
-  setTextById("xiaozhiEmojiLabel", "xiaozhi.emoji_style");
-  setTextById("xiaozhiEmojiOtto", "xiaozhi.emoji_otto");
-  setTextById("xiaozhiEmojiClassic", "xiaozhi.emoji_classic");
-  setTextById("xiaozhiAssistantLabel", "xiaozhi.assistant");
-  setTextById("xiaozhiRecognizedLabel", "xiaozhi.you");
-  setTextById("xiaozhiReplyLabel", "xiaozhi.assistant");
-
+  for (const input of document.querySelectorAll("[data-secret-flag]")) {
+    if (input._secret) renderSecretField(input);
+  }
   setTextById("settingsSoundHeading", "settings.sound.heading");
   setTextById("settingsSoundEnabledLabel", "settings.sound.enabled");
   setTextById("settingsSoundVolumeLabel", "settings.sound.volume");
@@ -584,28 +548,15 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("settingsDeviceRoomHint", "settings.device.room_hint");
   setPlaceholderById("settingsDeviceRoom", "settings.device.room_placeholder");
   setPlaceholderById("settingsMqttDeviceName", "settings.mqtt.device_name_placeholder");
-  setTextById("settingsMqttExampleHeading", "settings.mqtt.example_heading");
-  const mqttExampleHint = document.getElementById("settingsMqttExampleHint");
-  if (mqttExampleHint) mqttExampleHint.innerHTML = t("settings.mqtt.example_hint");
-  const mqttExampleCode = document.getElementById("settingsMqttExampleCode");
-  if (mqttExampleCode) mqttExampleCode.textContent = t("settings.mqtt.example_yaml");
+  setTextById("settingsMqttExampleCode", "settings.mqtt.example_yaml");
   const mqttExampleNote = document.getElementById("settingsMqttExampleNote");
   if (mqttExampleNote) mqttExampleNote.innerHTML = t("settings.mqtt.example_note");
   setTextById("settingsMqttAdvancedHeading", "settings.mqtt.advanced_heading");
-  const mqttAdvancedHint = document.getElementById("settingsMqttAdvancedHint");
-  if (mqttAdvancedHint) mqttAdvancedHint.innerHTML = t("settings.mqtt.advanced_hint");
   renderMqttAdvancedExample();
-  const mqttEmojiHint = document.getElementById("settingsMqttEmojiHint");
-  if (mqttEmojiHint) mqttEmojiHint.textContent = t("settings.mqtt.emoji_note");
 
   setTextById("settingsTopbarHeading", "settings.topbar.heading");
   setTextById("haDiagnosticsHint", "ha_diagnostics.missing_hint");
-  for (const scanId of ["provWifiScanResults", "settingsWifiScanResults"]) {
-    const scanSelect = document.getElementById(scanId);
-    if (scanSelect && scanSelect.options.length === 1 && scanSelect.options[0].value === "") {
-      scanSelect.options[0].textContent = t("wifi.scan.option_not_run");
-    }
-  }
+  for (const scope of ["settings", "provisioning"]) renderWifiScanResults(scope);
   setTextById("settingsTopbarSlot1Label", "settings.topbar.slot_1");
   setTextById("settingsTopbarSlot2Label", "settings.topbar.slot_2");
   setTextById("settingsTopbarSlot3Label", "settings.topbar.slot_3");
@@ -792,7 +743,7 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
   setTextById("settingsActionsHeading", "settings.actions.heading");
   setTextById("reloadSettingsBtn", "settings.actions.reload");
   setTextById("saveSettingsBtn", "settings.actions.save");
-  setTextById("settingsActionsHint", "settings.actions.hint");
+
   applySettingsNavTranslations();
   syncNetworkFormVisibility();
   renderNetworkStatus();

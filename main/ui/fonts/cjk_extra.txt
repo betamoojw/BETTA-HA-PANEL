@@ -16,3 +16,5 @@
 爸爸妈妈媽媽爷爷爺爺奶奶外公外婆哥哥姐姐弟弟妹妹宝宝寶寶
 欢迎歡迎回家离家離家睡眠起床影院阅读閱讀聚会聚會全部一键一鍵
 请从一慢慢数到五十。
+# Keep common conversation glyphs available without the optional reply font.
+我也会回答，请稍等片刻。

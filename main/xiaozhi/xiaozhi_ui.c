@@ -32,7 +32,7 @@ typedef struct
     bool voice_opened, dialog_visible, spectrum_active, pressed, pending_talk, pending_stop;
     uint8_t levels[XIAOZHI_SPECTRUM_BANDS];
     int layout_width, layout_height;
-    bool layout_manual, layout_manual_hint;
+    bool layout_manual;
     xiaozhi_status_t snapshot;
     lv_obj_t *otto;
     const lv_image_dsc_t *otto_asset;
@@ -186,14 +186,13 @@ static void arrange(view_t *v)
 {
     bool manual = !hands_free(v);
     lv_obj_set_hidden(v->talk, !manual);
-    bool manual_hint = quiet_hint(&v->snapshot) || connection_error(&v->snapshot);
-    lv_obj_set_hidden(v->hint, manual && !manual_hint);
+    bool show_hint = lv_label_get_text(v->hint)[0] != '\0';
+    lv_obj_set_hidden(v->hint, !show_hint);
     lv_obj_update_layout(v->panel);
     int width = lv_obj_get_content_width(v->panel), height = lv_obj_get_content_height(v->panel);
     v->layout_width = width;
     v->layout_height = height;
     v->layout_manual = manual;
-    v->layout_manual_hint = manual_hint;
     int avatar = LV_MIN(64, LV_MAX(44, height / 7));
     int left = avatar + 14, text_width = LV_MAX(40, width - left - UI_POPUP_CLOSE_SIZE - 12);
     lv_obj_set_pos(v->emoji, 0, 0);
@@ -224,7 +223,7 @@ static void arrange(view_t *v)
     int talk_height =
         LV_MAX(48, lv_obj_get_height(talk_label) + lv_obj_get_style_pad_top(v->talk, 0) + lv_obj_get_style_pad_bottom(v->talk, 0));
     lv_obj_set_height(v->talk, talk_height);
-    int hint_height = !manual || manual_hint ? lv_obj_get_height(v->hint) : 0;
+    int hint_height = show_hint ? lv_obj_get_height(v->hint) : 0;
     int spectrum_height = LV_MIN(96, LV_MAX(44, height / 6));
     int footer = spectrum_height + (hint_height ? hint_height + 8 : 0) + (manual ? talk_height + 8 : 0);
     /* The text region owns scrolling; neither the footer nor Talk can be
@@ -233,7 +232,6 @@ static void arrange(view_t *v)
     lv_obj_set_size(v->chat, width, LV_MAX(24, height - header - footer - 8));
     lv_obj_set_size(v->spectrum, width, spectrum_height);
     lv_obj_set_pos(v->spectrum, 0, height - footer);
-    lv_obj_set_width(v->hint, width);
     lv_obj_align(v->hint, LV_ALIGN_BOTTOM_MID, 0, manual ? -talk_height - 8 : 0);
     lv_obj_align(v->talk, LV_ALIGN_BOTTOM_MID, 0, 0);
     bubble_width(v->question, v->recognized, width - 6, 86);
@@ -321,19 +319,7 @@ static const char *hint(const view_t *v)
         return hands_free(v) ? ui_i18n_get("xiaozhi.hint_error", "Wake me again to retry")
                              : ui_i18n_get("xiaozhi.hint_manual_error", "Hold to talk to retry");
     }
-    if (s->duplex_active && s->speaking && s->listening)
-    {
-        return ui_i18n_get("xiaozhi.hint_duplex", "I'm speaking and listening");
-    }
-    if (s->listening)
-    {
-        return ui_i18n_get("xiaozhi.hint_listening", "Go ahead, I'm listening");
-    }
-    if (s->conversation && !s->speaking)
-    {
-        return ui_i18n_get("xiaozhi.hint_thinking", "One moment");
-    }
-    if (!s->conversation && !strcmp(s->state, "ready"))
+    if (hands_free(v) && !s->conversation && !strcmp(s->state, "ready"))
     {
         return ui_i18n_get("xiaozhi.hint_ready", "Say the wake word to start a conversation");
     }
@@ -494,8 +480,7 @@ static void refresh(lv_timer_t *timer)
     lv_obj_set_hidden(v->answer_row, !s->reply[0]);
     /* Spectrum has its own 50 ms path. Unchanged 250 ms status polls must not
      * remeasure long replies, rewrite styles or disturb a reader's scroll. */
-    if (changed || layout_changed || v->layout_manual != !hands_free(v) ||
-        v->layout_manual_hint != (quiet_hint(s) || connection_error(s)) || v->layout_width != lv_obj_get_content_width(v->panel) ||
+    if (changed || layout_changed || v->layout_manual != !hands_free(v) || v->layout_width != lv_obj_get_content_width(v->panel) ||
         v->layout_height != lv_obj_get_content_height(v->panel))
     {
         arrange(v);

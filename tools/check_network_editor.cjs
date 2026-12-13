@@ -58,7 +58,7 @@ async function checkBounds(page) {
       if (!group.checkVisibility()) continue;
       const box = group.getBoundingClientRect();
       if (box.left < -1 || box.right > innerWidth + 1) issues.push(group.id || group.className);
-      for (const field of group.querySelectorAll("input,select,button,a,summary")) {
+      for (const field of group.querySelectorAll("input,select,button,a,summary,dt,dd")) {
         // Chromium can retain layout rectangles for controls inside a collapsed <details>.
         if (!field.checkVisibility()) continue;
         const b = field.getBoundingClientRect();
@@ -185,8 +185,11 @@ async function run(browser, url, name, lang, mobile) {
       assert.ok(await wifiSwitch.isVisible() && await wifiSwitch.isChecked() && await wifiSwitch.isDisabled());
       await checkBounds(page);
       await click(wifiOptions);
+      assert.equal(await $("#provWifiScanInfo").isVisible(), false);
+      assert.equal(await $("#provWifiScanResults").isVisible(), false);
       await click("#provScanWifiBtn");
       await $("#provWifiScanResults option:nth-child(3)").waitFor({state: "attached"});
+      assert.equal(await $("#provWifiScanInfo").isVisible(), false);
       await select("#provWifiScanResults", {index: 1});
       assert.equal(await $("#provWifiSsid").inputValue(), "BETTA Studio");
       await $("#provWifiPassword").fill("DemoOnly123");
@@ -206,11 +209,13 @@ async function run(browser, url, name, lang, mobile) {
     assert.equal(await $("#settingsNetworkEthernetGroup").isVisible(), wired);
     assert.equal(await $("#settingsNetworkWifi").isVisible(), true);
     assert.equal(await $("#settingsNetworkApGroup").isVisible(), true);
+    assert.equal(await $("#settingsNetworkApClearRow").isVisible(), false);
     await upstream(wired ? "ethernet" : "wifi");
     const sta = '#settingsNetworkWifi [data-network-field="enabled"]';
     const cable = field("enabled");
     assert.ok(await $(sta).isChecked());
     assert.equal(await $(sta).isDisabled(), !wired);
+    if (name !== "s3") assert.equal(await $("#settingsWifiScanResults").isVisible(), false);
     if (wired) {
       for (const policy of ["auto", "always"]) {
         await select("#settingsNetworkApPolicy", policy);
@@ -252,9 +257,25 @@ async function run(browser, url, name, lang, mobile) {
       await shot("07-wifi-required", mobile ? "#settingsNetworkWifiGroup" : null);
     } else if (name === "eth-2ro") {
       await shot("01-priority", mobile ? "#settingsNetworkOverview" : null);
+      assert.equal(await $("#settingsNetworkDraftInfo").isVisible(), false);
+      assert.equal(await $("#settingsActionsHint").isVisible(), false);
+      const wifiSummary = "#settingsNetworkWifiGroup summary";
+      await click(wifiSummary);
+      assert.match(await $("#settingsWifiDetails").innerText(), /BSSID/);
+      await checkBounds(page);
+      await click(wifiSummary);
+      const summary = "#settingsNetworkEthernetGroup summary";
+      const details = $("#settingsEthernetDetails");
+      assert.equal(await details.isVisible(), false);
+      await click(summary);
+      assert.match(await details.innerText(), /255\.255\.255\.0/);
+      await checkBounds(page);
       await select("#local-ethernet", "no_lease");
       await upstream("wifi");
       await page.waitForFunction(() => networkStatus.network.ethernet.state === "awaiting_address");
+      assert.ok(await details.isVisible());
+      assert.doesNotMatch(await details.innerText(), /255\.255\.255\.0/);
+      await click(summary);
       await shot("02-fallback", mobile ? "#settingsNetworkEthernetGroup" : null);
       await select("#local-ethernet", "down");
       await page.waitForFunction(() => !networkStatus.network.ethernet.link_up);
@@ -266,6 +287,7 @@ async function run(browser, url, name, lang, mobile) {
         await $(field(key)).fill(text);
         await pace(350);
       }
+      assert.ok(await $("#settingsNetworkDraftInfo").isVisible());
       await shot("03-static", mobile ? "#settingsNetworkEthernetGroup" : null);
       await trialStart(save);
       assert.equal((await stored()).mode, "dhcp");

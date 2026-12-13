@@ -69,6 +69,32 @@ async function browser(server = fixture()) {
   return {run, api, requests, server};
 }
 
+test("connection summaries show one current state without repeating credential fields", async () => {
+  const {run} = await browser();
+  assert.equal(run("el.settingsHaInfo.textContent"), run('t("settings.info.connected")'));
+  assert.equal(run('serviceStatus({enabled:true,configured:false}, "mqtt")'), run('t("settings.mqtt.setup_needed")'));
+  assert.equal(run('serviceStatus({enabled:true,configured:true,connected:false}, "mqtt")'), run('t("network.state_disconnected")'));
+  assert.equal(run('serviceStatus({enabled:true,auth:HA_AUTH_REASONS[0]}, "ha")'), run('t("ha_auth." + HA_AUTH_REASONS[0] + ".title")'));
+  await run("toggle(false)");
+  await run("toggle(true)");
+  assert.equal(run("el.settingsHaConnection.open"), true);
+});
+
+test("MQTT toggles keep connection drafts until Save without sending a request", async () => {
+  const {run, requests} = await browser();
+  const before = requests.length;
+  run(`el.settingsMqttPassword.value = "draft";
+       el.settingsMqttEnabled.checked = false;
+       el.settingsMqttEnabled.dispatchEvent(new Event("change"));`);
+  assert.equal(run("el.settingsMqttConnection.open"), false);
+  assert.equal(run("el.settingsMqttInfo.textContent"), run('t("layout.status.unsaved_badge")'));
+  run('el.settingsMqttEnabled.checked = true; el.settingsMqttEnabled.dispatchEvent(new Event("change"))');
+  assert.equal(run("el.settingsMqttConnection.open"), true);
+  assert.equal(run("el.settingsMqttHost.value"), "broker.test");
+  assert.equal(run("el.settingsMqttPassword.value"), "draft");
+  assert.equal(requests.length, before);
+});
+
 test("the localized checkbox precedes credentials, saves just the choice and survives reload", async () => {
   const html = fs.readFileSync(new URL("../../components/webui/www/index.html", import.meta.url), "utf8");
   assert.match(html, /id="settingsHaHeading"[^]*?<label class="row"><input type="checkbox" id="settingsHaEnabled"[^]*?id="settingsHaUrl"/);
@@ -86,7 +112,8 @@ test("the localized checkbox precedes credentials, saves just the choice and sur
   assert.equal(run("editor.settingsDirty"), true);
   assert.equal(run("settingsFormSnapshot()"), before);
   assert.equal(run("haEnabled()"), false);
-  assert.match(run("el.settingsHaInfo.textContent"), /off/);
+  assert.equal(run("el.settingsHaInfo.textContent"), run('t("settings.connection.off")'));
+  assert.equal(run("el.settingsHaConnection.open"), false);
   assert.equal(server.ha.access_token_set, true);
   assert.equal(server.ha.ws_url, fixture().ha.ws_url);
   assert.equal(server.ha.rest_enabled, true);

@@ -29,7 +29,8 @@ function bindUi() {
     const revision = networkDraftReadRevision();
     setActivePane("settings");
     await loadAppVersion();
-    if (generation !== deviceCapabilityGeneration() || (revision !== null && revision === networkDraftReadRevision()))
+    if (generation !== deviceCapabilityGeneration() ||
+        (!settingsHaveDraft() && revision !== null && revision === networkDraftReadRevision()))
       await loadSettings(true);
   };
   document.getElementById("deviceCapabilityRetry")?.addEventListener("click", async () => {
@@ -474,7 +475,7 @@ if (el.addBambuPrinterBtn) {
   bindInspectorAutoApply(el.fW, ["change"], { refreshInspector: true, softEntityValidation: true });
   bindInspectorAutoApply(el.fH, ["change"], { refreshInspector: true, softEntityValidation: true });
   el.reloadSettingsBtn.onclick = async () => {
-    if (editor.settingsDirty && !window.confirm(t("settings.confirm_discard_reload"))) return;
+    if (settingsHaveDraft() && !window.confirm(t("settings.confirm_discard_reload"))) return;
     await loadSettings();
     await loadOtaStatus(true);
   };
@@ -487,6 +488,10 @@ if (el.addBambuPrinterBtn) {
   bindCrashBanner();
   bindHaDiagnosticsBanner();
   bindHaSwitch();
+  el.settingsMqttEnabled?.addEventListener("change", () => {
+    el.settingsMqttConnection.open = el.settingsMqttEnabled.checked;
+    renderMqttInfo();
+  });
   bindNetworkSettings();
   bindNetworkApply();
   initInspectorLayout();
@@ -505,25 +510,20 @@ if (el.addBambuPrinterBtn) {
       void uploadOtaFile();
     };
   }
-  el.scanWifiBtn.onclick = () => scanWifiNetworks("settings");
-  el.settingsWifiScanResults.onchange = () => {
-    const option = el.settingsWifiScanResults.selectedOptions?.[0];
-    const ssid = option?.dataset?.ssid || "";
-    if (ssid) {
-      el.settingsWifiSsid.value = ssid;
-    }
-    const bssid = normalizeBssid(option?.dataset?.bssid || "");
-    if (bssid && el.settingsWifiBssid) {
-      el.settingsWifiBssid.value = bssid;
-    }
-  };
-  if (el.settingsWifiCountryCode) {
-    el.settingsWifiCountryCode.oninput = () => {
-      const cleaned = (el.settingsWifiCountryCode.value || "")
-        .toUpperCase()
-        .replace(/[^A-Z]/g, "")
-        .slice(0, 2);
-      el.settingsWifiCountryCode.value = cleaned;
+  for (const scope of ["settings", "provisioning"]) {
+    const { scanButton, resultsSelect, ssidInput } = getWifiScanUi(scope);
+    const country = scope === "settings" ? el.settingsWifiCountryCode : el.provWifiCountryCode;
+    if (country) country.oninput = () => {
+      country.value = country.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
+    };
+    if (scanButton) scanButton.onclick = () => scanWifiNetworks(scope);
+    if (resultsSelect) resultsSelect.onchange = () => {
+      const network = resultsSelect.selectedOptions?.[0]?.dataset;
+      if (!network?.ssid) return;
+      ssidInput.value = network.ssid;
+      if (scope === "settings" && el.settingsWifiBssid) {
+        el.settingsWifiBssid.value = normalizeBssid(network.bssid);
+      }
     };
   }
   if (el.settingsWifiBssid) {
@@ -637,7 +637,6 @@ if (el.addBambuPrinterBtn) {
       if (el.uploadLanguageCode) {
         el.uploadLanguageCode.value = lang;
       }
-      renderSettings();
     };
   }
   if (el.reloadLanguagesBtn) {
@@ -679,34 +678,12 @@ if (el.addBambuPrinterBtn) {
           el.uploadLanguageFile.value = "";
         }
         await loadI18nLanguage(targetLang || editor.i18nLanguage, true);
-        renderSettings();
       } catch (err) {
         if (el.settingsTranslationInfo) {
           el.settingsTranslationInfo.textContent = t("settings.translation.upload_fail", { error: localizedRequestError(err) });
           el.settingsTranslationInfo.classList.add("error");
         }
       }
-    };
-  }
-  if (el.provScanWifiBtn) {
-    el.provScanWifiBtn.onclick = () => scanWifiNetworks("provisioning");
-  }
-  if (el.provWifiScanResults) {
-    el.provWifiScanResults.onchange = () => {
-      const option = el.provWifiScanResults.selectedOptions?.[0];
-      const ssid = option?.dataset?.ssid || "";
-      if (ssid && el.provWifiSsid) {
-        el.provWifiSsid.value = ssid;
-      }
-    };
-  }
-  if (el.provWifiCountryCode) {
-    el.provWifiCountryCode.oninput = () => {
-      const cleaned = (el.provWifiCountryCode.value || "")
-        .toUpperCase()
-        .replace(/[^A-Z]/g, "")
-        .slice(0, 2);
-      el.provWifiCountryCode.value = cleaned;
     };
   }
   if (el.provWifiShowPassword && el.provWifiPassword) {
@@ -847,7 +824,7 @@ async function bootstrap() {
   el.settingsContentPane?.addEventListener("input", updateSettingsDirty);
   el.settingsContentPane?.addEventListener("change", updateSettingsDirty);
   window.addEventListener("beforeunload", (event) => {
-    if (!editor.dirty && !editor.settingsDirty) return;
+    if (!editor.dirty && !settingsHaveDraft()) return;
     // Most browsers ignore this string and show their own generic wording, but the
     // property still has to be set to trigger the "leave site?" prompt at all.
     event.preventDefault();

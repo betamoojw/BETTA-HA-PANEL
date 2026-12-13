@@ -183,7 +183,8 @@ function renderNetworkApply() {
     if (title.textContent !== heading) title.textContent = heading;
     const seconds = active && !networkStatus.cancelPending ? networkRemainingSeconds() : null;
     deadline.textContent = seconds !== null ? t("network.seconds_remaining", { seconds }) : "";
-    hint.textContent = active ? t("network.reconnect_hint") : "";
+    hint.textContent = active && !checking && apply.state !== "rolling_back" && !networkCanConfirm()
+      ? t("network.reconnect_hint") : "";
     const reported = Array.isArray(apply.reconnect) ? apply.reconnect : [];
     const addresses = active ? [...new Set(reported.map(networkDisplayIp).filter(Boolean))] : [];
     const signature = addresses.join(",");
@@ -266,10 +267,10 @@ async function requestNetworkApplyAction(confirm) {
 function refreshAfterNetworkConfirmation() {
   if (networkStatus.rebooting) return;
   if (editor.provisioningStage === "wifi") return advanceAfterNetworkProvisioning();
-  if (editor.provisioningStage || editor.settingsDirty || networkStatus.refreshing) return;
+  if (editor.provisioningStage || settingsHaveDraft() || networkStatus.refreshing) return;
   const snapshot = settingsFormSnapshot();
   const revision = networkDraftRevision;
-  const safe = () => revision === networkDraftRevision && !editor.settingsDirty &&
+  const safe = () => revision === networkDraftRevision && !settingsHaveDraft() &&
     settingsFormSnapshot() === snapshot && !networkApplyActive();
   return refreshConfirmedNetworkDraft(safe);
 }

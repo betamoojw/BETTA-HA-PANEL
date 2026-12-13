@@ -172,9 +172,12 @@ test("all seven native editor catalogs include the KNX controls and status text"
     for(const key of keys) assert.ok(c[key],`${lang}: ${key}`);
   }
 });
-test("KNX settings hide the unrelated global mobile save action",()=>{
+test("KNX and AI settings hide the unrelated global mobile save action",()=>{
   const {run}=loadEditor();
   run('setupSettingsWorkspace=()=>{}; editor.activePane="settings"; let saveHidden; el.stackedSaveBtn={classList:{toggle:(c,v)=>saveHidden=v}};');
   run('setActiveSettingsSection("settingsKnxSection")');assert.equal(run('saveHidden'),true);
+  run('acceptDeviceVersion({project:"synthetic",capabilities:{schema_version:1,features:{voice_assistant:true}}})');
+  run('setActiveSettingsSection("settingsXiaozhiSection")');assert.equal(run('saveHidden'),true);
+  run('setActiveSettingsSection("settingsHaSection")');assert.equal(run('saveHidden'),false);
   run('setActiveSettingsSection("settingsDeviceSection")');assert.equal(run('saveHidden'),false);
 });

@@ -192,12 +192,16 @@ Everything outside the dashboard is under **Settings**, in three groups:
 | | **Backup & security** | Backup and restore, factory reset |
 | | **Firmware** | Update check, manual install, versions and memory |
 
-Many settings apply live. Some changes to Home Assistant, MQTT, the time server or room settings still need a restart.
+Closing connection details, switching tabs or changing language keeps your edits. **Reload Settings** asks before discarding them.
+Many settings apply live. Changes to Home Assistant, MQTT, the time server or room settings may need a restart.
 Network changes that affect access are tried before they are saved permanently. Custom themes and translations are JSON files.
 
 ### Network settings
 
-**Settings → Network** shows the current uplink and the controls supported by this firmware.
+**Settings → Network** shows the current uplink and each interface's connection status.
+Open **Connection details** under Wi-Fi or Ethernet for the link, MAC address and assigned network parameters.
+On Wi-Fi you can also check the channel, BSSID and whether the panel has a saved password.
+If several access points share a network name, use the BSSID to identify the one you want.
 Ethernet takes priority only once it has a usable address. An unplugged cable or missing DHCP server does not take over from working Wi-Fi.
 
 - **Wi-Fi station** and **Ethernet** have separate enable switches and IPv4 profiles. Use DHCP unless you know an unused address
@@ -208,14 +212,15 @@ Ethernet takes priority only once it has a usable address. An unplugged cable or
   On a dual-interface panel, enable Ethernet before turning off Wi-Fi. To turn off Ethernet, first enable Wi-Fi and enter its
   network name (SSID). The editor locks the last switch. Confirm the change from the remaining connection.
 - **Access point** defaults to automatic setup and recovery. **Always on** adds a local management connection.
-  Neither option replaces Wi-Fi or Ethernet. The access point serves its own DHCP clients without forwarding traffic.
+  Neither option replaces Wi-Fi or Ethernet. The panel manages the access point address and DHCP range without forwarding traffic.
+  When connected to Wi-Fi, the access point shares its channel.
   Use the administrator's password or read the generated one in the panel's network popup.
   If an older configuration left both connections off, join the access point and enable one connection before saving network changes.
 - **Reset IPv4 and access point options** edits the form only. It enables supported uplinks, selects DHCP, clears static entries,
   and selects automatic access point mode with a generated passphrase. Wi-Fi station credentials stay unchanged.
   You can reset or edit the form as soon as you reopen Settings. A pending read keeps your changes.
   Select **Save** to apply. If a trial rolls back, the same open form keeps the reset choices for another attempt.
-- Reconnect and sign in at a displayed management address to **Confirm network settings**. A changed, enabled uplink must be
+- After saving, reconnect if needed and select **Confirm network settings**. A changed, enabled uplink must be
   ready; for example, a working cable alone does not confirm new Wi-Fi credentials. If a DHCP address is not known in advance,
   find it on the panel or router. Unconfirmed changes roll back after three minutes, including if the browser closes. Power loss
   before confirmation resumes the last saved configuration.

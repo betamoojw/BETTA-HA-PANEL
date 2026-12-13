@@ -224,6 +224,10 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -Itests/host/display_present_stubs -Imain
   tests/host/test_display_present.c main/drivers/display_present.c \
   -o "$out/test_display_present"
 "$out/test_display_present"
+cc -std=gnu11 -Wall -Wextra -Werror -DBETTA_PANEL10_CAMERA_TRACE=1 -Itests/host/display_present_stubs -Imain \
+  tests/host/test_display_present.c main/drivers/display_present.c main/drivers/panel10_camera_trace.c \
+  -o "$out/test_panel10_camera_trace"
+"$out/test_panel10_camera_trace"
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main \
   tests/host/test_display_timing.c -o "$out/test_display_timing"
 "$out/test_display_timing"

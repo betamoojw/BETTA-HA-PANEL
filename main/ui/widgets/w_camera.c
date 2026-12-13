@@ -31,6 +31,7 @@
 #include "ui/ui_memory.h"
 #include "util/log_tags.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
+#include "drivers/panel10_camera_trace.h"
 
 #define CAMERA_REFRESH_MS 10000
 /* The shared fetcher may drop a queued request without calling back (its queue is short, other tiles fetch pictures too).
@@ -73,14 +74,30 @@ static int64_t camera_now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
-static void camera_release(w_camera_ctx_t *ctx)
+/** @brief Replace or detach the LVGL source before freeing the previous pixel buffer. */
+static void camera_replace(w_camera_ctx_t *ctx, const lv_image_dsc_t *next)
 {
-    if (ctx->dsc.data != NULL)
+    const uint8_t *previous = ctx->dsc.data;
+    if (previous)
     {
         lv_image_cache_drop(&ctx->dsc);
-        heap_caps_free((void *) ctx->dsc.data);
-        ctx->dsc.data = NULL;
-        ctx->dsc.data_size = 0;
+    }
+    ctx->have_image = next != NULL;
+    if (next)
+    {
+        ctx->dsc = *next;
+        lv_image_set_src(ctx->img, &ctx->dsc);
+        panel10_trace("still_swap", next->header.w, next->header.h);
+    }
+    else if (previous)
+    {
+        lv_image_set_src(ctx->img, NULL);
+        ctx->dsc = (lv_image_dsc_t) {0};
+    }
+    if (previous)
+    {
+        heap_caps_free((void *) previous);
+        panel10_trace("still_free", ctx->generation, ctx->have_image);
     }
 }
 
@@ -140,7 +157,9 @@ static void camera_status(w_camera_ctx_t *ctx)
         lv_obj_set_style_text_font(ctx->placeholder, APP_FONT_SYMBOL_SMALL, LV_PART_MAIN);
         lv_label_set_text(ctx->placeholder, APP_SYMBOL_IMAGE);
     }
-    lv_obj_set_hidden(ctx->img, message || !ctx->have_image);
+    /* A transient miss keeps the last picture under the failure notice. Revocation clears it. */
+    lv_obj_set_hidden(ctx->img, !ctx->have_image);
+    lv_obj_set_style_bg_opa(ctx->placeholder, message && ctx->have_image ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_hidden(ctx->placeholder, !message && (ctx->have_image || ctx->feed));
     camera_layout(ctx);
 }
@@ -161,9 +180,7 @@ static void camera_unavailable(w_camera_ctx_t *ctx)
         ctx->feed = NULL;
     }
     /* A restored entity must obtain a fresh picture, not resurrect its old frame. */
-    lv_image_set_src(ctx->img, NULL);
-    ctx->have_image = false;
-    camera_release(ctx);
+    camera_replace(ctx, NULL);
     camera_status(ctx);
 }
 
@@ -187,16 +204,14 @@ static void camera_result_cb(void *user, const ha_cover_result_t *result)
     }
     if (result == NULL || !result->valid)
     {
+        panel10_trace("still_miss", ctx->generation, ctx->have_image);
         ESP_LOGW(TAG_UI, "camera %s: no picture (download or decoding failed)", ctx->entity_id);
         ctx->picture_failed = true;
         camera_status(ctx);
         return;
     }
-    camera_release(ctx);
-    ctx->dsc = result->image;
-    ctx->have_image = true;
     ctx->picture_failed = false;
-    lv_image_set_src(ctx->img, &ctx->dsc);
+    camera_replace(ctx, &result->image);
     camera_status(ctx);
 }
 
@@ -279,20 +294,23 @@ static void camera_timer_cb(lv_timer_t *timer)
             camera_status(ctx);
         }
     }
-    if (ctx->custom && (!camera_store_output_allowed(ctx->entity_id + 13) || ctx->generation != camera_store_generation()))
+    if (ctx->custom)
     {
-        ha_cover_fetcher_cancel(ctx);
-        ctx->inflight = false;
-        ctx->have_image = false;
-        lv_obj_set_hidden(ctx->img, true);
-        lv_image_set_src(ctx->img, NULL);
-        camera_release(ctx);
-        ctx->generation = camera_store_generation();
-        if (!ctx->live)
+        uint32_t generation = camera_store_generation();
+        esp_err_t policy = camera_store_output_status(ctx->entity_id + 13);
+        if (generation != ctx->generation || policy == ESP_ERR_INVALID_STATE)
         {
-            lv_obj_set_hidden(ctx->placeholder, false);
+            ha_cover_fetcher_cancel(ctx);
+            ctx->inflight = false;
+            lv_obj_set_hidden(ctx->img, true);
+            camera_replace(ctx, NULL);
+            ctx->generation = generation;
+            if (!ctx->live)
+            {
+                lv_obj_set_hidden(ctx->placeholder, false);
+            }
         }
-        if (!camera_store_output_allowed(ctx->entity_id + 13))
+        if (policy != ESP_OK)
         {
             return;
         }
@@ -348,7 +366,7 @@ static void camera_event_cb(lv_event_t *event)
         {
             lv_timer_del(ctx->timer);
         }
-        camera_release(ctx);
+        camera_replace(ctx, NULL);
         free(ctx);
     }
     else if (code == LV_EVENT_SIZE_CHANGED && ctx != NULL)
@@ -405,6 +423,7 @@ esp_err_t w_camera_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     lv_label_set_text(ctx->placeholder, APP_SYMBOL_IMAGE);
     lv_obj_set_style_text_font(ctx->placeholder, APP_FONT_SYMBOL_SMALL, LV_PART_MAIN);
     lv_obj_set_style_text_color(ctx->placeholder, lv_color_hex(APP_UI_COLOR_TEXT_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(ctx->placeholder, lv_color_hex(APP_UI_COLOR_CARD_BG_OFF), LV_PART_MAIN);
     lv_label_set_long_mode(ctx->placeholder, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(ctx->placeholder, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 

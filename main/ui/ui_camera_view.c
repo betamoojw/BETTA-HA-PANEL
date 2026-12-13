@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "drivers/panel10_camera_trace.h"
 
 typedef struct
 {
@@ -72,14 +73,42 @@ static void fit(camera_feed_t *f)
     lv_obj_center(f->image);
 }
 
+/** @brief Avoid reallocating an unchanged status on each timer tick. */
+static void feed_message(camera_feed_t *f, const char *text)
+{
+    const char *previous = lv_label_get_text(f->message);
+    if (text && (!previous || strcmp(previous, text)))
+    {
+        lv_label_set_text(f->message, text);
+    }
+    lv_obj_set_hidden(f->message, !text);
+}
+
+/** @brief Return a detached frame to the decoder's allocator. */
+static void release_frame(ha_cover_result_t *frame)
+{
+    if (frame->valid)
+    {
+        ha_cover_result_release(frame);
+        panel10_trace("live_free", 0, 0);
+    }
+}
+
 static void poll(lv_timer_t *timer)
 {
     camera_feed_t *f = lv_timer_get_user_data(timer);
+    bool paused = covered(f->root);
     if (!strncmp(f->entity, "betta-camera:", 13))
     {
         uint32_t generation = camera_store_generation();
-        bool allowed = camera_store_output_allowed(f->entity + 13);
-        if (!allowed || generation != f->generation)
+        esp_err_t policy = camera_store_output_status(f->entity + 13);
+        /* Contention is not a revocation. Never start or take a new frame on a missed read. */
+        if (policy == ESP_ERR_TIMEOUT && generation == f->generation && !paused)
+        {
+            panel10_trace("live_busy", generation, f->frame.valid);
+            return;
+        }
+        if (generation != f->generation || policy == ESP_ERR_INVALID_STATE)
         {
             ha_camera_stream_stop(f->stream);
             f->stream = NULL;
@@ -87,21 +116,19 @@ static void poll(lv_timer_t *timer)
             lv_obj_set_hidden(f->image, true);
             lv_image_set_src(f->image, NULL);
             lv_image_cache_drop(&f->frame.image);
-            ha_cover_result_release(&f->frame);
+            release_frame(&f->frame);
         }
-        if (!allowed)
-        {
-            lv_label_set_text(f->message, ui_i18n_get("camera.paused", "Paused"));
-            lv_obj_set_hidden(f->message, false);
-            return;
-        }
+        paused |= policy != ESP_OK;
     }
-    if (covered(f->root))
+    if (paused)
     {
+        if (f->stream)
+        {
+            panel10_trace("pause", f->generation, f->frame.valid);
+        }
         ha_camera_stream_stop(f->stream);
         f->stream = NULL;
-        lv_label_set_text(f->message, ui_i18n_get("camera.paused", "Paused"));
-        lv_obj_set_hidden(f->message, false);
+        feed_message(f, ui_i18n_get("camera.paused", "Paused"));
         return;
     }
     if (!f->stream)
@@ -116,16 +143,16 @@ static void poll(lv_timer_t *timer)
         ha_cover_result_t old = f->frame;
         f->frame = next;
         lv_image_set_src(f->image, &f->frame.image);
+        panel10_trace("live_swap", f->frame.image.header.w, f->frame.image.header.h);
         lv_obj_set_hidden(f->image, false);
         fit(f);
-        ha_cover_result_release(&old);
+        release_frame(&old);
     }
     const char *text = status == HA_CAMERA_UNSUPPORTED ? ui_i18n_get("camera.unsupported", "MJPEG unavailable")
                        : status == HA_CAMERA_FAILED    ? ui_i18n_get("camera.failed", "Camera connection lost")
                        : status == HA_CAMERA_WAITING   ? ui_i18n_get("camera.waiting", "Waiting for camera")
                                                        : ui_i18n_get("camera.connecting", "Connecting...");
-    lv_label_set_text(f->message, text);
-    lv_obj_set_hidden(f->message, status == HA_CAMERA_LIVE && f->frame.valid);
+    feed_message(f, status == HA_CAMERA_LIVE && f->frame.valid ? NULL : text);
 }
 
 static void feed_event(lv_event_t *event)
@@ -135,8 +162,9 @@ static void feed_event(lv_event_t *event)
     {
         lv_timer_delete(f->timer);
         ha_camera_stream_stop(f->stream);
+        lv_image_set_src(f->image, NULL);
         lv_image_cache_drop(&f->frame.image);
-        ha_cover_result_release(&f->frame);
+        release_frame(&f->frame);
         free(f);
     }
     else if (lv_event_get_code(event) == LV_EVENT_SIZE_CHANGED)

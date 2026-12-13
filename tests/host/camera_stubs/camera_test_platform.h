@@ -18,6 +18,7 @@ typedef int esp_err_t;
 #define ESP_ERR_NOT_SUPPORTED 0x106
 #define ESP_ERR_INVALID_RESPONSE 0x108
 #define ESP_ERR_TIMEOUT 0x107
+#define ESP_ERR_NOT_FINISHED 0x10c
 #define ESP_ERR_HTTP_EAGAIN 0x7007
 typedef struct { uint32_t w, h; } lv_test_image_header_t;
 typedef struct { lv_test_image_header_t header; const uint8_t *data; size_t data_size; } lv_image_dsc_t;

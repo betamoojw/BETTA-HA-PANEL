@@ -45,7 +45,13 @@ esp_err_t camera_store_update(const cJSON *root);
 /** @return Generation of the live settings, advanced on every successful write, even if values are unchanged. */
 uint32_t camera_store_generation(void);
 
-/** @brief Check output support and the saved enable flag without probing a camera or waiting.
- * @return False for unsupported built-in output, an unknown source or a busy store.
+/** @brief Read the output policy without blocking the display.
+ * @return ESP_OK if enabled, ESP_ERR_TIMEOUT for a busy store, ESP_ERR_INVALID_STATE otherwise.
  */
-bool camera_store_output_allowed(const char *id);
+esp_err_t camera_store_output_status(const char *id);
+
+/** @return True only on a successful, affirmative policy read. */
+static inline bool camera_store_output_allowed(const char *id)
+{
+    return camera_store_output_status(id) == ESP_OK;
+}

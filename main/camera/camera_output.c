@@ -9,6 +9,7 @@
 
 #include "camera/camera_image.h"
 #include "camera/camera_store.h"
+#include "drivers/panel10_camera_trace.h"
 #include "sdkconfig.h"
 
 #include <stdatomic.h>
@@ -106,6 +107,7 @@ void camera_output_publish(const uint8_t *frame, unsigned w, unsigned h)
     size_t rgb_size = (size_t) ow * oh * 2, allocated = 0, out_capacity = 0;
     jpeg_encode_memory_alloc_cfg_t in_cfg = {.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER};
     jpeg_encode_memory_alloc_cfg_t out_cfg = {.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER};
+    panel10_trace("alloc_begin", rgb_size, rotation);
     uint8_t *rgb = jpeg_alloc_encoder_mem(rgb_size, &in_cfg, &allocated);
     if (!rgb)
     {
@@ -115,7 +117,10 @@ void camera_output_publish(const uint8_t *frame, unsigned w, unsigned h)
      * the 4:1 estimate once. IDF bounds DMA to out_capacity and rejects overflow. */
     const size_t margin = 65536;
     uint8_t *encoded = NULL;
-    if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= rgb_size + margin)
+    /* IDF 6.1.1 walks the entire heap under a critical section to find the
+     * largest block. Reject impossible sizes cheaply and let the aligned
+     * allocation decide whether the remaining space is contiguous. */
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= rgb_size + margin)
     {
         encoded = jpeg_alloc_encoder_mem(rgb_size + margin, &out_cfg, &out_capacity);
     }
@@ -125,8 +130,13 @@ void camera_output_publish(const uint8_t *frame, unsigned w, unsigned h)
     }
     jpeg_encoder_handle_t engine = NULL;
     jpeg_encode_engine_cfg_t eng_cfg = {.intr_priority = 0, .timeout_ms = 1000};
-    if (!encoded || !camera_image_render((const uint16_t *) frame, (int) w, (int) h, (uint16_t *) rgb, allocated, &c, rotation) ||
-        jpeg_new_encoder_engine(&eng_cfg, &engine) != ESP_OK)
+    panel10_trace("allocated", allocated, encoded ? out_capacity : 0);
+    if (!encoded || !camera_image_render((const uint16_t *) frame, (int) w, (int) h, (uint16_t *) rgb, allocated, &c, rotation))
+    {
+        goto done;
+    }
+    panel10_trace("rgb_done", ow, oh);
+    if (jpeg_new_encoder_engine(&eng_cfg, &engine) != ESP_OK)
     {
         goto done;
     }
@@ -136,7 +146,10 @@ void camera_output_publish(const uint8_t *frame, unsigned w, unsigned h)
                              .sub_sample = JPEG_DOWN_SAMPLING_YUV422,
                              .image_quality = c.jpeg_quality};
     uint32_t length = 0;
-    if (jpeg_encoder_process(engine, &cfg, rgb, rgb_size, encoded, out_capacity, &length) != ESP_OK || !length || length > out_capacity)
+    panel10_trace("jpeg_begin", rgb_size, out_capacity);
+    esp_err_t err = jpeg_encoder_process(engine, &cfg, rgb, rgb_size, encoded, out_capacity, &length);
+    panel10_trace("jpeg_end", err, length);
+    if (err != ESP_OK || !length || length > out_capacity)
     {
         goto done;
     }
@@ -164,6 +177,7 @@ void camera_output_publish(const uint8_t *frame, unsigned w, unsigned h)
         s_rotation = rotation;
         s_frame_ms = now_ms();
         atomic_fetch_add(&s_sequence, 1);
+        panel10_trace("published", atomic_load(&s_sequence), generation);
         xSemaphoreGive(s_mutex);
     }
 done:
@@ -175,7 +189,7 @@ done:
     free(encoded);
 }
 
-esp_err_t camera_output_snapshot(uint8_t **jpeg, size_t *length)
+esp_err_t camera_output_snapshot_next(uint8_t **jpeg, size_t *length, uint32_t *sequence)
 {
     if (!jpeg || !length)
     {
@@ -203,12 +217,23 @@ esp_err_t camera_output_snapshot(uint8_t **jpeg, size_t *length)
             if (s_jpeg && s_generation == camera_store_generation() && s_rotation == camera_output_rotation() &&
                 now_ms() - s_frame_ms < 1500)
             {
+                /* Sample the sequence with its bytes under the same cache lock. */
+                uint32_t published = atomic_load(&s_sequence);
+                if (sequence && published && *sequence == published)
+                {
+                    xSemaphoreGive(s_mutex);
+                    return ESP_ERR_NOT_FINISHED;
+                }
                 uint8_t *copy = heap_caps_malloc(s_length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
                 if (copy)
                 {
                     memcpy(copy, s_jpeg, s_length);
                     *jpeg = copy;
                     *length = s_length;
+                    if (sequence)
+                    {
+                        *sequence = published;
+                    }
                 }
                 xSemaphoreGive(s_mutex);
                 return copy ? ESP_OK : ESP_ERR_NO_MEM;
@@ -251,8 +276,9 @@ void camera_output_invalidate(void)
 {
 }
 
-esp_err_t camera_output_snapshot(uint8_t **p, size_t *n)
+esp_err_t camera_output_snapshot_next(uint8_t **p, size_t *n, uint32_t *sequence)
 {
+    (void) sequence;
     if (p)
     {
         *p = NULL;
@@ -269,3 +295,8 @@ uint32_t camera_output_sequence(void)
     return 0;
 }
 #endif
+
+esp_err_t camera_output_snapshot(uint8_t **jpeg, size_t *length)
+{
+    return camera_output_snapshot_next(jpeg, length, NULL);
+}

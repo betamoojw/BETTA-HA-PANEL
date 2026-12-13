@@ -9,9 +9,10 @@
  * it never creates a second CSI/ISP owner or changes the light sensor's AE policy.
  */
 #include "drivers/ambient_camera.h"
-#include "drivers/ambient_camera_policy.h"
-#include "camera/camera_store.h"
 #include "camera/camera_output.h"
+#include "camera/camera_store.h"
+#include "drivers/ambient_camera_policy.h"
+#include "drivers/panel10_camera_trace.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -158,7 +159,7 @@ static esp_err_t ambient_open(void)
         ESP_LOGE(TAG_AMBIENT, "open %s failed", ESP_VIDEO_MIPI_CSI_DEVICE_NAME);
         return ESP_FAIL;
     }
-    /* esp_video 2.3 ignores open flags and defaults DQBUF to portMAX_DELAY.
+    /* esp_video ignores open flags and defaults DQBUF to portMAX_DELAY.
      * Its explicit timeout ioctl is required for the bounded polling below. */
     struct timeval timeout = {0};
     if (ambient_ioctl(VIDIOC_S_DQBUF_TIMEOUT, &timeout) != 0) {
@@ -326,23 +327,54 @@ static bool ambient_motion(const uint8_t *grid, int *changed_pct, int *level)
     return valid;
 }
 
-static bool ambient_sample(int frames, bool want_light, int64_t deadline_ms)
+typedef enum
 {
-    if (ambient_now_ms() >= deadline_ms) return false;
+    AMBIENT_SAMPLE_OK,
+    AMBIENT_SAMPLE_FAILED,
+    AMBIENT_STOP_FAILED,
+} ambient_sample_result_t;
+
+/* esp_video 2.6 leaves the stream started and the USERPTRs owned by CSI
+ * when the sensor stop write fails. Only a successful STREAMOFF drains
+ * the controller and resets the queues. Never close or requeue first. */
+static bool ambient_retry_stop(void)
+{
+    static const uint16_t delays_ms[] = {25, 100, 500};
+    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    for (size_t i = 0; i < sizeof(delays_ms) / sizeof(delays_ms[0]); i++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(delays_ms[i]));
+        if (ambient_ioctl(VIDIOC_STREAMOFF, &type) == 0)
+        {
+            ESP_LOGI(TAG_AMBIENT, "STREAMOFF recovered on retry %u", (unsigned) i + 1);
+            return true;
+        }
+    }
+    ESP_LOGE(TAG_AMBIENT, "STREAMOFF still pending, capture paused until settings change or camera test");
+    return false;
+}
+
+static ambient_sample_result_t ambient_sample(int frames, bool want_light, int64_t deadline_ms)
+{
+    if (ambient_now_ms() >= deadline_ms)
+    {
+        return AMBIENT_SAMPLE_FAILED;
+    }
     for (int i = 0; i < AMBIENT_BUFS; i++) {
         if (!ambient_queue_buffer(i)) {
             ESP_LOGW(TAG_AMBIENT, "QBUF %d failed", i);
             (void)ambient_prepare_buffers();
-            return false;
+            return AMBIENT_SAMPLE_FAILED;
         }
     }
     int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    panel10_trace("capture_begin", frames, want_light);
     if (ambient_ioctl(VIDIOC_STREAMON, &type) != 0) {
         ESP_LOGW(TAG_AMBIENT, "STREAMON failed");
         /* esp_video retains queued buffers after a failed start. STREAMOFF
          * cannot reset a stream that never started; REQBUFS can. */
         (void)ambient_prepare_buffers();
-        return false;
+        return AMBIENT_SAMPLE_FAILED;
     }
 
     uint8_t motion_grid[AMBIENT_GRID * AMBIENT_GRID];
@@ -376,12 +408,16 @@ static bool ambient_sample(int frames, bool want_light, int64_t deadline_ms)
         }
     }
 
-    if (ambient_ioctl(VIDIOC_STREAMOFF, &type) != 0) return false;
+    if (ambient_ioctl(VIDIOC_STREAMOFF, &type) != 0)
+    {
+        return AMBIENT_STOP_FAILED;
+    }
+    panel10_trace("capture_end", captured, frames);
     float exposure = 0, gain = 0;
     const bool controls_valid = !want_light || ambient_read_light_controls(&exposure, &gain);
     if (captured != frames || last < 0 || !have_motion_grid || !controls_valid || ambient_now_ms() >= deadline_ms) {
         ESP_LOGW(TAG_AMBIENT, "no usable frame");
-        return false;
+        return AMBIENT_SAMPLE_FAILED;
     }
 
     ambient_camera_reading_t r;
@@ -450,7 +486,7 @@ static bool ambient_sample(int frames, bool want_light, int64_t deadline_ms)
         display_note_activity();
     }
     camera_output_publish(s_bufs[last],s_width,s_height);
-    return true;
+    return AMBIENT_SAMPLE_OK;
 }
 
 static void ambient_reset_motion(bool failed)
@@ -472,21 +508,33 @@ static void ambient_task(void *arg)
     /* Let boot finish (Wi-Fi, LVGL) before touching the camera. */
     vTaskDelay(pdMS_TO_TICKS(20000));
     bool opened = false;
+    bool stop_pending = false;
     unsigned generation = 0;
     for (;;) {
         ambient_config_t config = ambient_config();
-        bool test_active = ambient_camera_test_active(NULL);
-        uint32_t camera_generation=camera_store_generation();
-        const bool need_output=camera_output_needed();
-        camera_config_t camera = {0};
-        const bool advanced = camera_store_local(&camera) && camera.motion.enabled;
-        if (config.generation != generation || camera_generation != s_camera_generation) {
+        uint32_t camera_generation = camera_store_generation();
+        if (config.generation != generation || camera_generation != s_camera_generation)
+        {
             generation = config.generation;
-            s_camera_generation=camera_generation;
+            s_camera_generation = camera_generation;
             s_last_light_ms = 0;
+            if (stop_pending)
+            {
+                stop_pending = !ambient_retry_stop();
+                continue; /* Recheck demand and test expiry after the delayed stop. */
+            }
             ambient_reset_motion(false);
             camera_output_invalidate();
         }
+        if (stop_pending)
+        {
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
+        const bool test_active = ambient_camera_test_active(NULL);
+        const bool need_output = camera_output_needed();
+        camera_config_t camera = {0};
+        const bool advanced = camera_store_local(&camera) && camera.motion.enabled;
         if (!config.auto_brightness && !config.presence_wake && !test_active && !need_output && !advanced) {
             ambient_reset_motion(false);
             camera_output_invalidate();
@@ -518,9 +566,17 @@ static void ambient_task(void *arg)
                 if (s_test_until_ms < deadline_ms) deadline_ms = s_test_until_ms;
                 portEXIT_CRITICAL(&s_lock);
             }
-            if (!ambient_sample(need_light ? AMBIENT_BURST_FRAMES : AMBIENT_MOTION_FRAME + 1,
-                                need_light, deadline_ms)) {
+            const ambient_sample_result_t result =
+                ambient_sample(need_light ? AMBIENT_BURST_FRAMES : AMBIENT_MOTION_FRAME + 1, need_light, deadline_ms);
+            if (result != AMBIENT_SAMPLE_OK)
+            {
                 ambient_reset_motion(true);
+                if (result == AMBIENT_STOP_FAILED)
+                {
+                    s_last_light_ms = 0;
+                    camera_output_invalidate();
+                    stop_pending = !ambient_retry_stop();
+                }
             }
         } else {
             ambient_reset_motion(false);

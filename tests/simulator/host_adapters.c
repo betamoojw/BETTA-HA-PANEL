@@ -231,6 +231,12 @@ void ha_client_cancel_pending_responses_for_user(void *user)
 esp_err_t ha_cover_fetcher_request(const char *entity_picture, int target_w, int target_h,
                                    ha_cover_cb_t cb, void *user)
 {
+    if (entity_picture && cb && !strcmp(entity_picture, "synthetic:decode-error")) {
+        const ha_cover_result_t invalid = {0};
+        cb(user, &invalid);
+        return ESP_OK;
+    }
+    if (entity_picture && !strcmp(entity_picture, "synthetic:no-memory")) return ESP_ERR_NO_MEM;
     if (entity_picture == NULL || strncmp(entity_picture, "file:", 5) != 0 || cb == NULL ||
         target_w <= 0 || target_h <= 0) {
         return ESP_FAIL;

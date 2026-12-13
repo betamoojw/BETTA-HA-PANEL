@@ -10,6 +10,7 @@
 #include "drivers/display_backlight.h"
 #include "drivers/display_init.h"
 #include "drivers/display_policy.h"
+#include "drivers/panel10_camera_trace.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -56,6 +57,7 @@ esp_err_t display_set_brightness_percent(int percent)
         return ESP_OK;
     }
     const esp_err_t err = display_backlight_write(next);
+    panel10_trace("backlight", next, err);
     if (err == ESP_OK) {
         s_backlight_percent = next;
     }

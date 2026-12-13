@@ -17,6 +17,7 @@
 #include "ui/ui_knx_sync.h"
 #include "layout/knx_layout_binding.h"
 #include "ui/periodic_refresh.h"
+#include "drivers/panel10_camera_trace.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2299,6 +2300,7 @@ static void ui_runtime_task(void *arg)
     while (true)
     {
         ui_watchdog_beat_runtime();
+        panel10_trace_drain();
         screen_settings_process(); /* Flash writes must run outside the LVGL lock. */
         ui_conn_popup_process_network();
         ui_pages_process_wifi_signal();

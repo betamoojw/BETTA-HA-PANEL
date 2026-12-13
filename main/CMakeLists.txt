@@ -537,6 +537,18 @@ idf_component_register(
 
 target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,-u,betta_ota_capability_record")
 
+# Opt-in lab image only. A normal reconfigure removes every trace hook.
+if("$ENV{BETTA_PANEL10_CAMERA_TRACE}" STREQUAL "1")
+    if(NOT CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+        message(FATAL_ERROR "BETTA_PANEL10_CAMERA_TRACE requires panel10")
+    endif()
+    message(WARNING "Panel10 camera trace enabled for offline display diagnosis")
+    target_sources(${COMPONENT_LIB} PRIVATE drivers/panel10_camera_trace.c)
+    set_property(SOURCE drivers/panel10_camera_trace.c drivers/display_present.c drivers/display_brightness.c drivers/ambient_camera.c
+        camera/camera_output.c ha/ha_camera_stream.c ui/ui_runtime.c ui/ui_camera_view.c ui/widgets/w_camera.c
+        APPEND PROPERTY COMPILE_DEFINITIONS BETTA_PANEL10_CAMERA_TRACE=1)
+endif()
+
 # Hardware accelerators exist only on P4; S3 uses RGB and software JPEG.
 if(CONFIG_APP_PANEL_86_ETH_2RO)
     idf_component_optional_requires(PRIVATE esp_driver_uart)

@@ -6,8 +6,10 @@
  */
 #include "ha/ha_camera_stream.h"
 #include "camera/camera_config.h"
+#include "camera/camera_output.h"
 #include "camera/camera_source_fetch.h"
 #include "camera/camera_store.h"
+#include "drivers/panel10_camera_trace.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -91,6 +93,15 @@ static esp_err_t http_event(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
+/** @brief Check for an unconsumed frame before fetching or decoding another one. */
+static bool mailbox_full(ha_camera_stream_t *s)
+{
+    xSemaphoreTake(s->lock, portMAX_DELAY);
+    bool full = s->latest.valid;
+    xSemaphoreGive(s->lock);
+    return full;
+}
+
 static bool frame_ready(void *user, const uint8_t *jpeg, size_t length)
 {
     ha_camera_stream_t *s = user;
@@ -98,11 +109,10 @@ static bool frame_ready(void *user, const uint8_t *jpeg, size_t length)
         return false;
     /* Keep just one decoded frame, never queue LVGL callbacks or accumulate
      * frames behind a slow display. Cap decoding at five frames per second. */
-    xSemaphoreTake(s->lock, portMAX_DELAY);
-    bool full = s->latest.valid;
-    xSemaphoreGive(s->lock);
-    if (full || now_ms() - s->last_decode_ms < 200)
+    if (mailbox_full(s) || now_ms() - s->last_decode_ms < 200)
+    {
         return true;
+    }
     s->last_decode_ms = now_ms();
     ha_cover_result_t frame = {0};
     if (!ha_cover_fetcher_decode_jpeg(jpeg, length, s->width, s->height, &frame))
@@ -123,6 +133,8 @@ static void stream_task(void *user)
 {
     ha_camera_stream_t *s = user;
     bool custom = !strncmp(s->path, "betta-camera:", 13);
+    bool local = !strcmp(s->path, "betta-camera:local");
+    uint32_t sequence = 0;
     uint8_t *jpeg = custom ? NULL : heap_caps_malloc(MJPEG_FRAME_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     unsigned failures = 0;
     if (!custom && !jpeg)
@@ -131,17 +143,27 @@ static void stream_task(void *user)
     {
         if (custom)
         {
-            uint8_t *picture = NULL;
-            size_t length = 0;
-            esp_err_t err = camera_source_fetch(s->path + 13, &picture, &length);
-            if (!cancelled(s) && err == ESP_OK && frame_ready(s, picture, length))
-                failures = 0;
-            else if (!cancelled(s))
+            if (!mailbox_full(s))
             {
-                failures++;
-                status_set(s, HA_CAMERA_WAITING);
+                uint8_t *picture = NULL;
+                size_t length = 0;
+                uint32_t next = sequence;
+                esp_err_t err =
+                    local ? camera_output_snapshot_next(&picture, &length, &next) : camera_source_fetch(s->path + 13, &picture, &length);
+                if (err == ESP_OK && frame_ready(s, picture, length))
+                {
+                    sequence = next;
+                    panel10_trace("decoded", local, sequence);
+                    failures = 0;
+                }
+                else if (!(local && err == ESP_ERR_NOT_FINISHED) && !cancelled(s))
+                {
+                    failures++;
+                    panel10_trace("miss", failures, err);
+                    status_set(s, HA_CAMERA_WAITING);
+                }
+                heap_caps_free(picture);
             }
-            heap_caps_free(picture);
             int delay = camera_source_refresh_ms(s->path + 13);
             for (int elapsed = 0; elapsed < delay && !cancelled(s); elapsed += 100)
                 vTaskDelay(pdMS_TO_TICKS(100));

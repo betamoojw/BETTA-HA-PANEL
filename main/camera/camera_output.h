@@ -48,5 +48,11 @@ void camera_output_invalidate(void);
  */
 esp_err_t camera_output_snapshot(uint8_t **jpeg, size_t *length);
 
+/** @brief As camera_output_snapshot(), with a per-view cursor for live previews.
+ * Pass a zero-initialized sequence. Only a successful copy advances it.
+ * @return ESP_ERR_NOT_FINISHED without allocating when this fresh JPEG was already consumed.
+ */
+esp_err_t camera_output_snapshot_next(uint8_t **jpeg, size_t *length, uint32_t *sequence);
+
 /** @return Sequence advanced only when a new JPEG is published; zero on unsupported boards. */
 uint32_t camera_output_sequence(void);

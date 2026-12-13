@@ -74,6 +74,9 @@ the selected page. Saved sources work without enabling built-in image output; IP
 cameras do not require a Home Assistant connection. Existing HA Camera tiles can
 still use their entity's MJPEG stream. RTSP, H.264/H.265 and audio are unsupported.
 
+If a snapshot refresh fails, the tile keeps its last picture with a failure
+message until a new picture arrives. Disabling the source clears the picture.
+
 On P4 panels, progressive JPEG stills use software decoding and can require
 more memory than a baseline JPEG. If a camera tile repeatedly shows no
 picture, try a smaller baseline snapshot from that camera.

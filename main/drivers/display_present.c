@@ -10,6 +10,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "drivers/panel10_camera_trace.h"
 
 struct display_present {
     esp_lcd_panel_handle_t panel;
@@ -30,6 +31,7 @@ static bool IRAM_ATTR frame_complete(esp_lcd_panel_handle_t panel,
     (void)panel;
     (void)event;
     display_present_t *ctx = user;
+    panel10_trace_dma();
     atomic_fetch_add_explicit(&ctx->frame_seq, 1, memory_order_release);
     BaseType_t woken = pdFALSE;
     xSemaphoreGiveFromISR(ctx->completed, &woken);
@@ -69,7 +71,7 @@ fail:
     return NULL;
 }
 
-static esp_err_t acquire_back_buffer(display_present_t *ctx)
+static esp_err_t acquire_back_buffer(display_present_t *ctx, display_rect_t next)
 {
     if (!ctx->pending) return ESP_OK;
     /* A callback racing the submission may belong to the previous frame.
@@ -78,18 +80,30 @@ static esp_err_t acquire_back_buffer(display_present_t *ctx)
      * Semaphore tokens are wakeups only; the sequence rejects stale tokens. */
     while ((unsigned)(atomic_load_explicit(&ctx->frame_seq, memory_order_acquire) - ctx->submitted) < 2U) {
         const int64_t left_us = ctx->deadline - esp_timer_get_time();
-        if (left_us <= 0) { ctx->failed = true; return ESP_ERR_TIMEOUT; }
+        if (left_us <= 0)
+        {
+            ctx->failed = true;
+            panel10_trace("dpi_timeout", ctx->submitted, atomic_load(&ctx->frame_seq));
+            return ESP_ERR_TIMEOUT;
+        }
         xSemaphoreTake(ctx->completed, pdMS_TO_TICKS((left_us + 999) / 1000));
     }
     uint16_t *old_front = ctx->front;
     ctx->front = ctx->back;
     ctx->back = old_front;
-    /* Both buffers began equal. Repair only the preceding frame's changed
-     * bounds, instead of copying 2 MiB for a clock tick or tiny indicator. */
-    const size_t bytes = (size_t)(ctx->dirty.x2 - ctx->dirty.x1) * sizeof(uint16_t);
-    for (int y = ctx->dirty.y1; y < ctx->dirty.y2; ++y) {
-        const size_t offset = (size_t)y * ctx->width + ctx->dirty.x1;
-        memcpy(ctx->back + offset, ctx->front + offset, bytes);
+    panel10_trace("reuse", ctx->submitted, atomic_load(&ctx->frame_seq));
+    /* A repeated camera tile overwrites the same pixels. Only skip repair
+     * when this first packed write covers the entire previous dirty box. */
+    const display_rect_t dirty = ctx->dirty;
+    if (next.x1 > dirty.x1 || next.y1 > dirty.y1 || next.x2 < dirty.x2 || next.y2 < dirty.y2)
+    {
+        const size_t bytes = (size_t) (dirty.x2 - dirty.x1) * sizeof(uint16_t);
+        for (int y = dirty.y1; y < dirty.y2; ++y)
+        {
+            const size_t offset = (size_t) y * ctx->width + dirty.x1;
+            memcpy(ctx->back + offset, ctx->front + offset, bytes);
+        }
+        panel10_trace("repair", dirty.x2 - dirty.x1, dirty.y2 - dirty.y1);
     }
     ctx->pending = ctx->dirty_valid = false;
     return ESP_OK;
@@ -102,7 +116,7 @@ esp_err_t display_present_write(display_present_t *ctx, display_rect_t area,
     if (ctx->failed) return ESP_ERR_INVALID_STATE;
     if (area.x1 < 0 || area.y1 < 0 || area.x2 > ctx->width || area.y2 > ctx->height ||
             area.x2 <= area.x1 || area.y2 <= area.y1) return ESP_ERR_INVALID_ARG;
-    esp_err_t err = acquire_back_buffer(ctx);
+    esp_err_t err = acquire_back_buffer(ctx, area);
     if (err != ESP_OK) return err;
     const uint16_t *src = pixels;
     const size_t row_pixels = area.x2 - area.x1;
@@ -123,9 +137,15 @@ esp_err_t display_present_write(display_present_t *ctx, display_rect_t area,
     /* A framebuffer pointer selects IDF's cache-writeback + page-flip path;
      * no DMA2D copy can overwrite the buffer currently being scanned out. */
     err = esp_lcd_panel_draw_bitmap(ctx->panel, 0, 0, ctx->width, ctx->height, ctx->back);
-    if (err != ESP_OK) { ctx->failed = true; return err; }
+    if (err != ESP_OK)
+    {
+        ctx->failed = true;
+        panel10_trace("dpi_error", atomic_load(&ctx->frame_seq), err);
+        return err;
+    }
     ctx->submitted = atomic_load_explicit(&ctx->frame_seq, memory_order_acquire);
     ctx->deadline = esp_timer_get_time() + 1000000;
     ctx->pending = true;
+    panel10_trace("submit", ctx->submitted, (ctx->dirty.x2 - ctx->dirty.x1) * (ctx->dirty.y2 - ctx->dirty.y1));
     return ESP_OK;
 }

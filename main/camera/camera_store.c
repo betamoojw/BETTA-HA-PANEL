@@ -217,11 +217,15 @@ uint32_t camera_store_generation(void)
     return atomic_load(&s_generation);
 }
 
-bool camera_store_output_allowed(const char *id)
+esp_err_t camera_store_output_status(const char *id)
 {
-    if (!id || !s_mutex || xSemaphoreTake(s_mutex, 0) != pdTRUE)
+    if (!id || !s_mutex)
     {
-        return false;
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(s_mutex, 0) != pdTRUE)
+    {
+        return ESP_ERR_TIMEOUT;
     }
     bool enabled = false;
     if (!strcmp(id, "local"))
@@ -239,5 +243,5 @@ bool camera_store_output_allowed(const char *id)
         }
     }
     xSemaphoreGive(s_mutex);
-    return enabled;
+    return enabled ? ESP_OK : ESP_ERR_INVALID_STATE;
 }

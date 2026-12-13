@@ -15,8 +15,8 @@ static unsigned encoded_width, encoded_height;
 static uint16_t encoded_first_pixel;
 static bool rotate_in_encode;
 static bool deliver, disable_in_encode, change_in_encode, fail_encode, fail_alloc;
-static size_t largest = SIZE_MAX, output_limit = SIZE_MAX, last_capacity;
-static unsigned output_attempts, shrinks;
+static size_t free_bytes = SIZE_MAX, output_limit = SIZE_MAX, last_capacity;
+static unsigned output_attempts, shrinks, heap_walks;
 static bool fail_shrink, oversized;
 static camera_config_t config;
 static uint16_t pixels[32 * 16];
@@ -65,8 +65,14 @@ void *heap_caps_malloc(size_t n, unsigned caps)
 }
 size_t heap_caps_get_largest_free_block(unsigned caps)
 {
+    ++heap_walks;
     CHECK(caps == MALLOC_CAP_SPIRAM);
-    return largest;
+    return output_limit;
+}
+size_t heap_caps_get_free_size(unsigned caps)
+{
+    CHECK(caps == MALLOC_CAP_SPIRAM);
+    return free_bytes;
 }
 void *heap_caps_realloc(void *buffer, size_t n, unsigned caps)
 {
@@ -158,11 +164,12 @@ static void test_native_memory_pressure(void)
     unsigned seq = camera_output_sequence();
     shrinks = output_attempts = 0;
     camera_output_publish((const uint8_t *) frame, 800, 640);
+    CHECK(heap_walks == 0);
     CHECK(output_attempts == 1 && last_capacity == full && shrinks == 1);
     CHECK(camera_output_sequence() == ++seq && snapshot() == ESP_OK);
 
     /* Avoid an impossible full allocation and keep the JPEG if shrinking fails. */
-    largest = output_limit = small;
+    free_bytes = output_limit = small;
     fail_shrink = true;
     camera_output_publish((const uint8_t *) frame, 800, 640);
     CHECK(output_attempts == 2 && last_capacity == small && shrinks == 2);
@@ -170,8 +177,8 @@ static void test_native_memory_pressure(void)
     CHECK(camera_output_sequence() == ++seq && snapshot() == ESP_OK);
     fail_shrink = false;
 
-    /* Another task may take the large block between the check and allocation. */
-    largest = SIZE_MAX;
+    /* Enough aggregate free space, but no contiguous full-size buffer. */
+    free_bytes = full * 2;
     camera_output_publish((const uint8_t *) frame, 800, 640);
     CHECK(output_attempts == 4 && last_capacity == small && shrinks == 3);
     CHECK(camera_output_sequence() == ++seq && snapshot() == ESP_OK);
@@ -184,6 +191,8 @@ static void test_native_memory_pressure(void)
     camera_output_publish((const uint8_t *) frame, 800, 640);
     CHECK(output_attempts == 8 && shrinks == 3 && camera_output_sequence() == seq);
     CHECK(snapshot() == ESP_OK);
+    CHECK(heap_walks == 0);
+    free_bytes = SIZE_MAX;
     output_limit = SIZE_MAX;
 }
 
@@ -201,10 +210,24 @@ int main(void)
     deliver = true;
     CHECK(snapshot() == ESP_OK && encodes == 1);
     CHECK(snapshot() == ESP_OK && encodes == 1); /* shared fresh cache, no second capture */
+    uint32_t last = 0;
+    uint8_t *copy;
+    size_t bytes;
+    CHECK(camera_output_snapshot_next(&copy, &bytes, &last) == ESP_OK && last && bytes == 8);
+    free(copy);
+    fail_alloc = true; /* No allocation for a duplicate; an independent reader still needs a copy. */
+    CHECK(camera_output_snapshot_next(&copy, &bytes, &last) == ESP_ERR_NOT_FINISHED && !copy && !bytes);
+    uint32_t other = 0;
+    CHECK(camera_output_snapshot_next(&copy, &bytes, &other) == ESP_ERR_NO_MEM && !copy && !bytes && !other);
+    fail_alloc = false;
+    CHECK(camera_output_snapshot_next(&copy, &bytes, &other) == ESP_OK && last == other);
+    free(copy);
     CHECK(encoded_width == 32 && encoded_height == 16);
     CHECK(camera_output_rotation() == 0 && encoded_first_pixel == 1);
     rotation = 90;
     CHECK(snapshot() == ESP_OK && encodes == 2); /* Fresh cache from the old pose must be rejected. */
+    CHECK(camera_output_snapshot_next(&copy, &bytes, &last) == ESP_OK && last != other);
+    free(copy);
     CHECK(encoded_width == 16 && encoded_height == 32);
     /* User setting 180: the physically upright panel needs CCW image correction.
      * Dimensions alone cannot distinguish this from the upside-down CW result. */

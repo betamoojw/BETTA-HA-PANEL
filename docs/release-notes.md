@@ -35,6 +35,8 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   while keeping the full resolution and visible overlays.
   P4 camera stills with SOF1 or SOF2 go directly to the software decoder.
   Panel10 camera output releases unused JPEG cache space when possible.
+- [Camera tiles](cameras.md) keep the last picture during a failed snapshot refresh
+  and show the error. A busy settings read no longer blanks a live built-in preview.
 - [AI Assistant](xiaozhi-ai.md) settings on Panel10 and Panel86 show the
   extended Chinese font status and available storage. Releases include
   the original `noto_cjk_reply.ttf.gz` in `chinese-font.zip`.

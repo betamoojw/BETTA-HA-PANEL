@@ -40,7 +40,10 @@ void *heap_caps_malloc(size_t size, unsigned caps)
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &lock; }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t mutex, TickType_t wait)
 {
-    (void)wait;
+    if (locked) {
+        assert(wait == 0);
+        return 0;
+    }
     assert(mutex == &lock && !locked);
     locked = true;
     return pdTRUE;
@@ -86,6 +89,13 @@ int main(void)
     assert(update("{\"local\":{\"motion\":{\"enabled\":false}}}") == ESP_OK);
     output = true;
     assert(camera_store_local(&local) && local.enabled && local.hflip && !local.motion.enabled);
+    locked = true;
+    uint32_t generation = camera_store_generation();
+    assert(camera_store_output_status("local") == ESP_ERR_TIMEOUT && !camera_store_output_allowed("local"));
+    assert(locked && camera_store_generation() == generation);
+    locked = false;
+    assert(camera_store_output_status("local") == ESP_OK);
     assert(update("{\"local\":{\"enabled\":false}}") == ESP_OK && !camera_store_output_allowed("local"));
+    assert(camera_store_output_status("local") == ESP_ERR_INVALID_STATE && camera_store_generation() != generation);
     puts("Camera store: dormant settings, atomic rejection, external binding and reboot passed.");
 }

@@ -77,14 +77,14 @@ node --test .\tests\webui\users.test.mjs
 ## Publish a release
 
 Merging a pull request into `main` publishes the release; nothing is pushed or released without the owner's request.
-The build workflow packages the seven ESP32-P4 defaults and `panels3`. The latter uses the ESP32-S3
-toolchain, its own dependency lock and 16 MiB partition table. The S3 job checks the compiler and
-effective build configuration, rejects changes to its lock, and skips ESP-Hosted C6 and voice resources.
+The build workflow packages seven ESP32-P4 defaults and two ESP32-S3 profiles, `panels3` and `panels3-ws4`.
+Both S3 jobs check the compiler, configuration and shared S3 lock, use the same 16 MiB partition table
+and skip ESP-Hosted C6 and voice resources. Each S3 app must carry its own project name.
 
 1. It reads `BETTAOS_RELEASE_VERSION` from the root `CMakeLists.txt`. Raise it in the pull request that is meant to release
    (`v0.9.2-rc2` for a test version, `v0.9.2` for a release) and describe it in `docs/release-notes.md`.
 2. If a release with that name exists it does nothing, so merges without a version change publish nothing.
-3. Before publication, the workflow verifies the merged set: 16 factory/OTA images, three wake models, one
+3. Before publication, the workflow verifies the merged set: 18 factory/OTA images, three wake models, one
    `chinese-font.zip` and `SHA256SUMS`. Names and hashes must match exactly. Each pair must have the
    expected chip, app project and version; the factory image must contain the correct flash layout and the
    same app as the OTA image.
@@ -93,14 +93,14 @@ effective build configuration, rejects changes to its lock, and skips ESP-Hosted
 
 `workflow_dispatch` builds and checks the artifacts, then prints the proposed release on branches other than `main`
 or with `dry_run: true`, without querying or changing releases or tags. For an authorized CI check, select
-the ref with this workflow, set `dry_run: true`, and check `images-panels3` for the two S3 images and
+the ref with this workflow, set `dry_run: true`, and check `images-panels3` and `images-panels3-ws4` for their S3 image pairs and
 `release-images` for the checked bundle. The release log must show `Dry run, would publish`.
 For a manual release, set the version and run `scripts/build.sh <variant> reconfigure build` for each board, then
 package and preview the complete release locally (Bash, ESP-IDF active):
 
 ```bash
-version=v0.9.2  # use the version reported by all eight builds
-scripts/package_release.sh "$version" panel4 panel86-v1 panel86-v3 panel10 paneljc paneljc-v2 tab5 panels3
+version=v0.9.2  # use the version reported by all nine builds
+scripts/package_release.sh "$version" panel4 panel86-v1 panel86-v3 panel10 paneljc paneljc-v2 tab5 panels3 panels3-ws4
 python3 tools/check_release_assets.py "$version" "release/out/$version"
 case "$version" in *-*) echo 'Pre-release (--prerelease)' ;; *) echo 'Stable release' ;; esac
 scripts/release_body.sh "$version" "$(git rev-parse --short=7 HEAD)"

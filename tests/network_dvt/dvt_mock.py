@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 from dvt_api import IO, KNX, KNX_CONFIG, LAYOUT, NETWORK, OBJECTS, SETTINGS, TASKS, VERSION
-from dvt_cases import FIELDS, PROJECTS, RELAYS, WIRED
+from dvt_cases import FIELDS, NATIVE_WIFI, PROJECTS, RELAYS, WIRED
 
 
 class Transcript:
@@ -44,14 +44,14 @@ class Transcript:
         board = cfg["variant"]
         wired, relay = board in WIRED, board in RELAYS
         rev = (103, 100, 199) if board == "panel86-v1" else (301, 300, 399)
-        if board == "panels3":
+        if board in NATIVE_WIFI:
             rev = (2, 0, 99)
         version = dict(ok=True, version="v0.9.2", git_commit=cfg["git_commit"],
                        project="betta-ha-panel" + PROJECTS[board], build_date="Dec 11 2026", build_time="10:20:30",
                        uptime_s=int(self.now - self.boot), reset_reason="power_on",
                        silicon=dict(zip(("chip_revision", "image_min_revision", "image_max_revision"), rev)),
                        capabilities=dict(schema_version=1, features=dict(
-                           wifi=True, wifi_ipv4=True, wifi_ap=True, hosted_c6=board != "panels3",
+                           wifi=True, wifi_ipv4=True, wifi_ap=True, hosted_c6=board not in NATIVE_WIFI,
                            ethernet=wired, ethernet_ipv4=wired, local_relay=relay, rs485=relay),
                            limits=dict(relay_count=2 if relay else 0, rs485_port_count=int(relay))))
         active_trial = step.startswith("trial_") or (step == "expired" and self.now - self.start < 180)

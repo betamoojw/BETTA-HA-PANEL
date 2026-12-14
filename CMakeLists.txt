@@ -25,9 +25,14 @@ foreach(_sdk ${SDKCONFIG_DEFAULTS})
             set(_PROJECT_NAME "betta-ha-panel-86-v3")
         endif()
         set(_PANEL_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/main/idf_component.panel86.yml")
-    elseif(_sdk MATCHES "panels3")
-        set(_PV_SUFFIX "-s3")
-        set(_PROJECT_NAME "betta-ha-panel-s3")
+    elseif(_sdk MATCHES "sdkconfig[.]defaults[.]panels3(-ws4)?$")
+        if(CMAKE_MATCH_1 STREQUAL "-ws4")
+            set(_PV_SUFFIX "-s3-ws4")
+            set(_PROJECT_NAME "betta-ha-panel-s3-ws4")
+        else()
+            set(_PV_SUFFIX "-s3")
+            set(_PROJECT_NAME "betta-ha-panel-s3")
+        endif()
         set(_PANEL_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/main/idf_component.panels3.yml")
     elseif(_sdk MATCHES "panel10")
         set(_PV_SUFFIX "-10.1")
@@ -79,7 +84,7 @@ elseif(_PV_SUFFIX STREQUAL "-jc" OR _PV_SUFFIX STREQUAL "-jc-v2")
     # V1 and V2 share the same manifest/dependency set - only the display
     # driver's init table differs, gated at compile time via Kconfig.
     idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.paneljc)
-elseif(_PV_SUFFIX STREQUAL "-s3")
+elseif(_PV_SUFFIX MATCHES "^-s3(-ws4)?$")
     idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.panels3)
 elseif(_PV_SUFFIX STREQUAL "-10.1")
     idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.panel10)
@@ -90,6 +95,15 @@ project(${_PROJECT_NAME})
 
 # A cached sdkconfig overrides defaults. Never label an image for a different
 # board or silicon family: the project name is also the OTA discriminator.
+if(_PV_SUFFIX STREQUAL "-s3-ws4")
+    if(NOT CONFIG_APP_PANEL_S3_WS4 OR NOT CONFIG_APP_PANEL_VARIANT_S3_480 OR
+       NOT CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_16MB OR
+       NOT CONFIG_SPIRAM_MODE_OCT OR NOT CONFIG_PARTITION_TABLE_CUSTOM_FILENAME STREQUAL "config/partitions.panels3.csv")
+        message(FATAL_ERROR "Waveshare S3 config mismatch. Use a fresh panels3-ws4 build directory.")
+    endif()
+elseif(CONFIG_APP_PANEL_S3_WS4)
+    message(FATAL_ERROR "ESP32-S3-Touch-LCD-4 requires the panels3-ws4 preset")
+endif()
 if(_PV_SUFFIX MATCHES "^-86-v[13]$")
     if(NOT CONFIG_APP_PANEL_86_ETH_2RO OR NOT CONFIG_APP_PANEL_VARIANT_4INCH_720 OR
        NOT CONFIG_APP_ETHERNET_IP101 OR NOT CONFIG_SPIRAM_MODE_HEX OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB OR

@@ -4,7 +4,7 @@
 
 [English](choose-display.md)
 
-先确认设备型号、显示屏版本和芯片版本，再选择固件。以下对照覆盖 v0.9.2 维护的八种默认配置，
+先确认设备型号、显示屏版本和芯片版本，再选择固件。以下对照覆盖 v0.9.2 维护的九种默认配置，
 不代表当前已发布的下载清单。请查阅对应设备指南确认版本和 USB 接口，再按[安装与初次设置](getting-started.md)操作。
 
 ## 固件与硬件功能
@@ -14,6 +14,7 @@
 
 | 固件／设备 | 显示尺寸与分辨率 | AI 语音 | 内置摄像头 | 自动亮度 | 以太网 | 继电器／RS485 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [`panels3-ws4` · Waveshare ESP32-S3-Touch-LCD-4 触摸版](hardware/panels3-ws4.md) | 4 英寸 · 480 × 480 | — | — | — | — | — |
 | [`panels3` · Guition ESP32-S3-4848S040](hardware/panels3.md) | 4 英寸 · 480 × 480 | — | — | — | — | — |
 | [`panel4` · Waveshare LCD-4B](hardware/panel4.md) | 4 英寸 · 720 × 720 | — | — | — | — | — |
 | [`panel86-v1` · Waveshare ETH-2RO，P4 v1.x](hardware/panel86.md) | 4 英寸 · 720 × 720 | 默认关 | — | — | 板载 IP101 | 2 路／1 个原始字节接口 |
@@ -29,12 +30,12 @@
 
 摄像头感知用于环境光和接近检测，不等于视频输出。自动亮度和接近唤醒在两种 JC 配置上默认开启，
 在 Tab5 和 LCD-X 上默认关闭。只有 LCD-X 的默认固件包含可单独启用的[内置 JPEG/MJPEG 输出](cameras.md)。
-八种配置都支持手动亮度、调暗和夜间模式。[提示音](notifications.md#sound)不是 AI 语音；
+九种配置都支持手动亮度、调暗和夜间模式。[提示音](notifications.md#sound)不是 AI 语音；
 LCD-4B、ETH-2RO 和 Tab5 支持提示音。
 
-## 八种配置共有的功能
+## 九种配置共有的功能
 
-**以下功能在八种默认固件中均已包含。** 功能已包含不代表已配置、已开启或当前可用。
+**以下功能在九种默认固件中均已包含。** 功能已包含不代表已配置、已开启或当前可用。
 
 | 功能 | 设置与限制 |
 | --- | --- |
@@ -50,6 +51,8 @@ LCD-4B、ETH-2RO 和 Tab5 支持提示音。
 **实机验证**仅指所列设备和固件上完成的项目。**仅软件验证**指构建、主机、模拟器或浏览器检查，
 不能代替实机测试。USB 写入后应用分区显示 `valid`，不等于验证过 OTA 上传或回滚。
 
+- `panels3-ws4` — 一块触摸版已完成 [USB 首次安装和 V2/V3 识别](development/panels3-ws4-com29-validation.md)。
+  区分 V2 和 V3 需[查看背面丝印](hardware/panels3-ws4.md#revisions)。与同尺寸的 Guition 固件不通用。
 - `panels3` — **实机验证：**屏幕、触控和局域网编辑器。2026-12-09 验证了
   [硬件自适应设置、外部摄像头源配置和 Widget 绑定](development/hardware-capabilities-validation.md#guition-com26-board-check-2026-12-09)，
   未测试实时取图。[复测](development/hardware-capabilities-validation.md#guition-com26-brightness-save-order-2026-12-09)
@@ -88,7 +91,7 @@ LCD-4B、ETH-2RO 和 Tab5 支持提示音。
 ## 功能依据
 
 [硬件自适应设置](development/hardware-capabilities.md)说明只读 `/api/version` 能力清单与运行固件的关系。
-清单描述板级支持，不代表已取得有线地址、摄像头已就绪或已完成实机测试。集成和 OTA 则是八种配置的通用功能。
+清单描述板级支持，不代表已取得有线地址、摄像头已就绪或已完成实机测试。集成和 OTA 则是九种配置的通用功能。
 
 [CPU、内存和渲染](hardware/resources.md) · [Flash 分区与存储](hardware/storage.md) ·
 [摄像头与提示音](hardware/peripherals.md) · [构建与恢复](development.md)

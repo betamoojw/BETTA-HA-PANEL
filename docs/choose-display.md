@@ -5,7 +5,7 @@
 [简体中文](choose-display-zh-cn.md)
 
 Match the exact model, display revision and chip revision before choosing a firmware image.
-The tables describe the eight maintained v0.9.2 presets, not which images are currently published.
+The tables describe the nine maintained v0.9.2 presets, not which images are currently published.
 Open the board guide for revision and USB connector checks, then follow [Install and set up](getting-started.md).
 
 ## Firmware profiles { #choose-your-display-device }
@@ -16,6 +16,7 @@ Open the board guide for revision and USB connector checks, then follow [Install
 
 | Firmware / device | Display | AI voice | Built-in camera | Auto brightness | Ethernet | Relays / RS485 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [`panels3-ws4` · Waveshare ESP32-S3-Touch-LCD-4](hardware/panels3-ws4.md) | 4″ · 480 × 480 | — | — | — | — | — |
 | [`panels3` · Guition ESP32-S3-4848S040](hardware/panels3.md) | 4″ · 480 × 480 | — | — | — | — | — |
 | [`panel4` · Waveshare LCD-4B](hardware/panel4.md) | 4″ · 720 × 720 | — | — | — | — | — |
 | [`panel86-v1` · Waveshare ETH-2RO, P4 v1.x](hardware/panel86.md) | 4″ · 720 × 720 | Off | — | — | Onboard IP101 | 2 / 1 raw port |
@@ -33,12 +34,12 @@ The ETH-2RO presets include wired Ethernet by default; a live link and DHCP leas
 Camera sensing provides room-light and presence detection, not a video feed. Its automatic brightness
 and wake-on-approach settings start on for both JC profiles, off for Tab5 and LCD-X.
 LCD-X is the only default preset with separately enabled built-in [JPEG/MJPEG output](cameras.md).
-All eight presets offer manual brightness, dimming and night mode.
+All nine presets offer manual brightness, dimming and night mode.
 Notification [chimes](notifications.md#sound) are separate from voice and are available on LCD-4B, ETH-2RO and Tab5.
 
 ## Shared features
 
-These features are included in **each of the eight presets**. A feature may need configuration
+These features are included in **each of the nine presets**. A feature may need configuration
 or be temporarily unavailable even though the firmware includes it.
 
 | Feature | Setup and limits |
@@ -56,6 +57,8 @@ or be temporarily unavailable even though the firmware includes it.
 **Software only** means build and/or host, simulator or browser checks, not a device trial.
 An update slot reporting `valid` after a USB write is not proof of a completed OTA upload or rollback.
 
+- `panels3-ws4` — [USB installation and V2/V3 detection](development/panels3-ws4-com29-validation.md) on one touch panel.
+  See [backlight revisions](hardware/panels3-ws4.md#revisions).
 - `panels3` — **Device-tested:** display, touch and LAN editor. On 2026-12-09,
   [adaptive settings and external source configuration and tile binding](development/hardware-capabilities-validation.md#guition-com26-board-check-2026-12-09)
   passed; live camera images were not tested. A [follow-up](development/hardware-capabilities-validation.md#guition-com26-brightness-save-order-2026-12-09)

@@ -58,7 +58,7 @@ def text_rect(rec):
     return rec
 
 
-MIN_TEXT_PX = {"panel4": 20, "tab5": 20, "panels3": 16}
+MIN_TEXT_PX = {"panel4": 20, "tab5": 20, "panels3": 16, "panels3-ws4": 16}
 
 
 def is_symbol_text(text):
@@ -218,7 +218,7 @@ def check_dumps(dumps, min_px=0):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, help="simulator fixture (default: the gallery fixture)")
-    parser.add_argument("--variant", default="panel4", choices=("panel4", "panel10", "paneljc", "paneljc-v2", "tab5", "panels3"),
+    parser.add_argument("--variant", default="panel4", choices=("panel4", "panel10", "paneljc", "paneljc-v2", "tab5", "panels3", "panels3-ws4"),
                         help="panel geometry and font mapping to check (default: panel4)")
     parser.add_argument("--text-step", type=int, choices=(0, 1, 2), default=0,
                         help="user text size step to render (Standard, Larger, Largest; default 0)")
@@ -261,7 +261,7 @@ def main():
                 for kind in ("numeric", "state"):
                     fixtures[f"readability_history_{kind}"] = json.loads(
                         (REPO / f"tests/simulator/readability_history_{kind}.json").read_text())
-            if args.variant == "panels3":
+            if args.variant in ("panels3", "panels3-ws4"):
                 for name in ("wallbox_evcc", "wallbox_disconnected", "wallbox_sessions"):
                     fixtures[name] = json.loads((REPO / f"tests/simulator/{name}.json").read_text())
                 fixtures = {name: compact_fixture(fixture) for name, fixture in fixtures.items()}

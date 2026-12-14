@@ -31,13 +31,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [panel4, panel86-v1, panel86-v3, panel10, paneljc, paneljc-v2, tab5, panels3]
+        variant: [panel4, panel86-v1, panel86-v3, panel10, paneljc, paneljc-v2, tab5, panels3, panels3-ws4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
       - name: ESP-Hosted C6 firmware
-        if: matrix.variant != 'panels3'
+        if: ${{ !startsWith(matrix.variant, 'panels3') }}
         run: |
           curl -L --fail https://github.com/esphome/esp-hosted-firmware/releases/download/v3.1.0/network_adapter_esp32c6.bin \
             -o release/network_adapter_esp32c6_3.1.0.bin
@@ -46,7 +46,7 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          if [ "$VARIANT" = panels3 ]; then
+          if [ "$VARIANT" = panels3 ] || [ "$VARIANT" = panels3-ws4 ]; then
             idf.py --version
             xtensa-esp32s3-elf-gcc --version
           fi
@@ -54,13 +54,20 @@ jobs:
           # too late for that run's component requirements. A second configure sees the patched files.
           scripts/build.sh "$VARIANT" reconfigure
           scripts/build.sh "$VARIANT" reconfigure build
-          if [ "$VARIANT" = panels3 ]; then
+          if [ "$VARIANT" = panels3 ] || [ "$VARIANT" = panels3-ws4 ]; then
             git diff --exit-code -- dependencies.lock.panels3
-            grep -Fx 'CONFIG_IDF_TARGET="esp32s3"' build/panels3/sdkconfig
-            grep -Fx 'CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y' build/panels3/sdkconfig
-            grep -Fx 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="config/partitions.panels3.csv"' build/panels3/sdkconfig
-            if grep -En '^CONFIG_(ESP_HOSTED|APP_FEATURE_VOICE_ASSISTANT)=y$' build/panels3/sdkconfig; then
-              echo 'panels3 must not include ESP-Hosted or the voice assistant' >&2
+            if [ "$VARIANT" = panels3-ws4 ]; then
+              grep -Fx 'CONFIG_APP_PANEL_S3_WS4=y' "build/$VARIANT/sdkconfig"
+              grep -Fx 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y' "build/$VARIANT/sdkconfig"
+              grep -Fx 'CONFIG_LCD_RGB_RESTART_IN_VSYNC=y' "build/$VARIANT/sdkconfig"
+            else
+              grep -Fx '# CONFIG_LCD_RGB_RESTART_IN_VSYNC is not set' "build/$VARIANT/sdkconfig"
+            fi
+            grep -Fx 'CONFIG_IDF_TARGET="esp32s3"' "build/$VARIANT/sdkconfig"
+            grep -Fx 'CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y' "build/$VARIANT/sdkconfig"
+            grep -Fx 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="config/partitions.panels3.csv"' "build/$VARIANT/sdkconfig"
+            if grep -En '^CONFIG_(ESP_HOSTED|APP_FEATURE_VOICE_ASSISTANT)=y$' "build/$VARIANT/sdkconfig"; then
+              echo 'S3 targets must not include ESP-Hosted or the voice assistant' >&2
               exit 1
             fi
           fi

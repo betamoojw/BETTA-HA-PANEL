@@ -19,6 +19,7 @@ static bool contend_after_unlock;
 static unsigned lock_attempts;
 static unsigned activity_events;
 static unsigned completed_frames;
+static uint16_t scanout[480][480];
 static void (*before_display_lock)(void);
 static ui_license_warning_status_t license_status(void)
 { return (ui_license_warning_status_t){.state = LICENSE_MISSING, .uptime_us = LICENSE_LCD_DELAY_US}; }
@@ -51,10 +52,29 @@ const esp_app_desc_t *esp_app_get_description(void)
 { static const esp_app_desc_t desc = {.version = "test"}; return &desc; }
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p)
 {
-    (void)a;
-    (void)p;
+    const size_t stride = lv_draw_buf_width_to_stride(lv_area_get_width(a), LV_COLOR_FORMAT_RGB565);
+    for (int y = a->y1; y <= a->y2; ++y) {
+        memcpy(&scanout[y][a->x1], p, lv_area_get_width(a) * sizeof(uint16_t));
+        p += stride;
+    }
     if (lv_display_flush_is_last(d)) ++completed_frames;
     lv_display_flush_ready(d);
+}
+
+/* Use a white prefill so a missing strip cannot masquerade as black. */
+static void check_splash_frame(bool provisioning)
+{
+    /* The setup timer draws the license warning across the top 60 rows. */
+    for (int y = provisioning ? 60 : 0; y < 480; ++y) {
+        CHECK(scanout[y][0] == 0 && scanout[y][479] == 0);
+    }
+    lv_obj_t *root = lv_obj_get_child(lv_layer_top(), -1);
+    lv_obj_t *bar = lv_obj_get_child_by_type(root, 0, &lv_bar_class);
+    CHECK(bar != NULL);
+    lv_area_t rect;
+    lv_obj_get_coords(bar, &rect);
+    CHECK(rect.x1 == 70 && rect.x2 == 409 && rect.y1 >= 0 && rect.y2 < 480);
+    CHECK(scanout[(rect.y1 + rect.y2) / 2][240] != 0);
 }
 
 static void advance_time(uint32_t ms)
@@ -165,7 +185,9 @@ int main(void)
     sim_clock_set(1);
     lv_init();
     lv_display_t *d = lv_display_create(480, 480);
-    static uint16_t buffer[480 * 2];
+    lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
+    memset(scanout, 0xff, sizeof(scanout));
+    static uint16_t buffer[480 * 10];
     lv_display_set_buffers(d, buffer, NULL, sizeof(buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(d, flush);
     lv_obj_t *dashboard = lv_label_create(lv_screen_active());
@@ -174,12 +196,14 @@ int main(void)
     ui_license_warning_set_source(license_status);
     for (int manual = 0; manual < 2; ++manual) {
         CHECK(ui_boot_splash_show(NULL) == ESP_OK);
+        check_splash_frame(false);
         if (manual) {
             ui_boot_splash_set_progress(100);
             ui_boot_splash_set_setup();
             advance_time(1500);
             lv_timer_handler();
             /* Provisioning remains visible past the minimum without a hide request. */
+            check_splash_frame(true);
             CHECK(lv_obj_get_child_count(lv_layer_top()) == children + 1);
             lv_draw_buf_t *image = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_RGB888);
             CHECK(image != NULL); lv_draw_buf_destroy(image);

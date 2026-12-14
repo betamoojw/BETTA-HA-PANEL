@@ -2046,6 +2046,7 @@ function renderBuildTime() {
 // paneljc panel revision detail) is the tooltip.
 const BOARD_SHORT_LABELS = {
   "betta-ha-panel": "4\" (Waveshare)",
+  "betta-ha-panel-s3-ws4": "4\" (Waveshare S3)",
   "betta-ha-panel-86-v1": "4\" (ETH-2RO v1.x)",
   "betta-ha-panel-86-v3": "4\" (ETH-2RO v3.x)",
   "betta-ha-panel-10.1": "10.1\" (panel10)",
@@ -2080,11 +2081,12 @@ function renderBoardIo() {
   };
 }
 
-function renderBoardLabel() {
+function renderBoardLabel(revision) {
   if (!el.boardLabel) return;
   const short = BOARD_SHORT_LABELS[editor.appProject] || "";
-  if (el.boardLabelValue) el.boardLabelValue.textContent = short;
-  el.boardLabel.title = editor.appBoard || "";
+  const suffix = typeof revision === "string" && revision ? " " + revision : "";
+  if (el.boardLabelValue) el.boardLabelValue.textContent = short + suffix;
+  el.boardLabel.title = (editor.appBoard || "") + suffix;
   el.boardLabel.hidden = short.length === 0;
 }
 

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 andre68723
 # Native Windows counterpart to build.sh; activate ESP-IDF before invoking.
 param(
-    [ValidateSet('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3')]
+    [ValidateSet('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3', 'panels3-ws4')]
     [string]$Variant
 )
 $ErrorActionPreference = 'Stop'
@@ -11,9 +11,10 @@ $IdfArguments = $args
 if (-not $Variant) { throw 'Usage: ./scripts/build.ps1 <variant> [idf.py arguments]' }
 $targetChip = 'esp32p4'
 $defaults = "config/sdkconfig.defaults;config/sdkconfig.defaults.$Variant"
-if ($Variant -eq 'panels3') {
+if ($Variant -in 'panels3', 'panels3-ws4') {
     $targetChip = 'esp32s3'
     $defaults = 'config/sdkconfig.defaults.panels3'
+    if ($Variant -eq 'panels3-ws4') { $defaults += ';config/sdkconfig.defaults.panels3-ws4' }
 } elseif ($Variant -match '^panel86-(v[13])$') {
     $defaults = 'config/sdkconfig.defaults;config/sdkconfig.defaults.panel4;config/sdkconfig.defaults.panel86.' + $Matches[1]
     # The ETH-2RO component include paths exceed the Windows process command-line limit.

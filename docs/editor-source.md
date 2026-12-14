@@ -145,7 +145,7 @@ bindings and house/energy pages on eleven pages, including the alarm dashboard. 
 with the same sensors; the local search offers ten synthetic quotes, including unbound choices. Save writes `.local/editor-local/paneljc-all-widgets-state.json`; Export downloads
 JSON. The local toolbar identifies the test environment. Ctrl+C stops the server.
 
-- `--variant panel4|panel86-v1|panel86-v3|panel10|paneljc|paneljc-v2|tab5|panels3` selects geometry and capabilities.
+- `--variant panel4|panel86-v1|panel86-v3|panel10|paneljc|paneljc-v2|tab5|panels3|panels3-ws4` selects geometry and capabilities.
   The S3 demo includes Wallbox, printer, forecast and Energy pages on its 480 × 360 canvas.
 - `--fixture path/to/layout.json` replaces the demo layout; an optional `states` array supplies synthetic readings.
   Layout-only files use the demo states, so unknown bindings show missing readings.

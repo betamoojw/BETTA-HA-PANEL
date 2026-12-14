@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: LicenseRef-FNCL-1.1
+# Copyright (c) 2026 andre68723
+# Overlay for Waveshare ESP32-S3-Touch-LCD-4. GPIO43/44 belong to RS485.
+CONFIG_APP_PANEL_S3_WS4=y
+# Keep DMA and task stacks internal. Move eligible IDF network BSS out of the internal heap region.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

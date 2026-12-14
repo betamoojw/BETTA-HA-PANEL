@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-from dvt_cases import FIELDS, INTERFACES, PROJECTS, RELAYS, SERVICES, WIRED
+from dvt_cases import FIELDS, INTERFACES, NATIVE_WIFI, PROJECTS, RELAYS, SERVICES, WIRED
 
 VERSION = "/api/version"
 NETWORK = "/api/settings?network_only=1"
@@ -176,7 +176,7 @@ def identify(version, config):
     require(version["git_commit"] == config["git_commit"], "wrong_source_stamp")
     manifest = version["capabilities"]
     require(number(manifest["schema_version"]) == 1, "unsupported_manifest")
-    expected = dict(wifi=True, wifi_ipv4=True, wifi_ap=True, hosted_c6=board != "panels3",
+    expected = dict(wifi=True, wifi_ipv4=True, wifi_ap=True, hosted_c6=board not in NATIVE_WIFI,
                     ethernet=board in WIRED, ethernet_ipv4=board in WIRED,
                     local_relay=board in RELAYS, rs485=board in RELAYS)
     for key, value in expected.items():
@@ -279,7 +279,7 @@ def capture(api, config, case, host, row, fingerprint=False):
         row["integrity"] = dict(dashboard_sha256=digest(layout), knx_sha256=digest(knx),
                                 pages=len(pages), widgets=sum(len(page["widgets"]) for page in pages),
                                 knx_objects=len(knx["comObjects"]))
-        if board == "panels3" and case == "WIFI":
+        if board in NATIVE_WIFI and case == "WIFI":
             diag = get(TASKS)
             row["min_free_heap_internal"] = number(diag["memory"]["min_free_heap_internal"])
             row["stack_free_min"] = {word(t["name"]): number(t["stack_free_min"]) for t in diag["tasks"]

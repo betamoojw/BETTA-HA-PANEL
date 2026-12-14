@@ -35,6 +35,9 @@
 #include "util/chip_temperature.h"
 #include "app_events.h"
 #include "drivers/display_init.h"
+#if CONFIG_APP_PANEL_S3_WS4
+#  include "drivers/panels3_ws4.h"
+#endif
 #if CONFIG_APP_PANEL_86_ETH_2RO
 #  include "drivers/panel86_io.h"
 #endif
@@ -395,6 +398,10 @@ void app_main(void)
                              s_runtime_settings.hardware_presence_sensitivity, s_runtime_settings.hardware_night_presence_wake);
     ambient_camera_start();
     (void) ui_boot_splash_show(ui_boot_splash_network_init_text(APP_NETWORK_ETHERNET && s_runtime_settings.ethernet_ipv4.enabled));
+#if CONFIG_APP_PANEL_S3_WS4
+    /* Also release on splash failure so the setup page remains usable. */
+    ESP_ERROR_CHECK_WITHOUT_ABORT(display_set_brightness_percent(ws4_release_backlight()));
+#endif
     ESP_ERROR_CHECK_WITHOUT_ABORT(network_service_start(&s_runtime_settings));
     const network_link_t link = network_display_link();
     const bool network_ready = link == NETWORK_ETH_READY || link == NETWORK_WIFI_STA;

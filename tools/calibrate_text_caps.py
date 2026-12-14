@@ -91,11 +91,11 @@ def thresholds(samples, step):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--write", action="store_true", help="update the table in main/ui/text_scale.c")
-    parser.add_argument("--variant", default="tab5", choices=("tab5", "panel4", "paneljc", "panels3"),
+    parser.add_argument("--variant", default="tab5", choices=("tab5", "panel4", "paneljc", "panels3", "panels3-ws4"),
                         help="tab5/panel4: adaptive table; paneljc: wide table; panels3: compact table (default: tab5)")
     parser.add_argument("--step", type=int, default=2, choices=(0, 1, 2), help="user step to render (default 2: the most growth)")
     args = parser.parse_args()
-    compact = args.variant == "panels3"
+    compact = args.variant in ("panels3", "panels3-ws4")
     key = "s3" if compact else ("wide" if args.variant == "paneljc" else "adaptive")
     base = -1 if compact else 0
     caps = list(range(base, base + 4))

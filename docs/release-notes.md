@@ -117,10 +117,16 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   uses one shared PSRAM copy from initial text-font setup, including in English; see the [storage budget](hardware/storage.md#panel10-chinese-font-compression).
   Hardware memory and timing validation of this change remains pending.
 - **Documentation:** refresh examples using the fixed simulator clock. The
-  [display selection guide](choose-display.md) ([简体中文](choose-display-zh-cn.md)) compares all eight firmware
+  [display selection guide](choose-display.md) ([简体中文](choose-display-zh-cn.md)) compares all nine firmware
   profiles and separates default capabilities from device evidence.
 
 ### Firmware and hardware
+
+- The [Waveshare ESP32-S3-Touch-LCD-4](hardware/panels3-ws4.md) touch model has its own `panels3-ws4`
+  build and OTA identity. The editor shows the detected control revision (`V1`, `V2/V3` or `V4`).
+  RGB scanout uses two internal buffers and recovers on missed refills. On V2/V3 and V4
+  the backlight waits for the boot image. Alignment still needs a new device check.
+  A [USB installation on COM29](development/panels3-ws4-com29-validation.md) detected V2/V3 wiring.
 
 - **ESP-IDF 6.1.1 and LVGL adapter 0.7.9:** the SDK includes the PPA fix for 90° and 270° rotations and stricter HTTP/WebSocket
   checks. The adapter adds PPA alignment and cache-coherency fixes.

@@ -243,7 +243,7 @@ def demo_capabilities(variant, panel10_ethernet=False):
                     presence_detection=ambient, rotation=True, auto_rotation=variant == "tab5",
                     voice_assistant=voice, wake_word=voice, microphone=voice,
                     local_relay=panel86, rs485=panel86, remote_display=True, remote_touch=True,
-                    hosted_c6=variant != "panels3")
+                    hosted_c6=variant not in ("panels3", "panels3-ws4"))
     return dict(schema_version=1, features=features,
                 limits=dict(relay_count=2 if panel86 else 0, rs485_port_count=int(panel86)),
                 defaults=dict(auto_brightness=jc, presence_wake=jc, auto_rotation=variant == "tab5"))

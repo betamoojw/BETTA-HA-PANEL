@@ -28,8 +28,9 @@ PROJECTS = {
     'paneljc-v2': 'betta-ha-panel-jc-v2',
     'tab5': 'betta-ha-panel-tab5',
     'panels3': 'betta-ha-panel-s3',
+    'panels3-ws4': 'betta-ha-panel-s3-ws4',
 }
-PARTITIONS = {'paneljc': '.paneljc', 'paneljc-v2': '.paneljc', 'tab5': '.tab5', 'panels3': '.panels3'}
+PARTITIONS = {'paneljc': '.paneljc', 'paneljc-v2': '.paneljc', 'tab5': '.tab5', 'panels3': '.panels3', 'panels3-ws4': '.panels3'}
 VERSION = 'v0.9.2'
 FONT_ZIP = 'chinese-font.zip'
 FONT_NAME = 'noto_cjk_reply.ttf.gz'
@@ -112,7 +113,7 @@ class ReleasePackagingTests(unittest.TestCase):
             for variant, model in models.items():
                 build = root / 'build' / variant; build.mkdir(parents=True)
                 project = PROJECTS[variant]
-                chip, boot_offset = (9, '0x0') if variant == 'panels3' else (18, '0x2000')
+                chip, boot_offset = (9, '0x0') if variant in ('panels3', 'panels3-ws4') else (18, '0x2000')
                 flash_mb = 16 if variant in PARTITIONS else 32
                 (build / 'project_description.json').write_text(json.dumps({
                     'project_version': VERSION, 'target': 'esp32s3' if chip == 9 else 'esp32p4',
@@ -198,7 +199,7 @@ class ReleasePackagingTests(unittest.TestCase):
 
             result = verify()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('16 firmware images, 3 wake models, 1 font ZIP', result.stdout)
+            self.assertIn(f'{2 * len(PROJECTS)} firmware images, 3 wake models, 1 font ZIP', result.stdout)
             manifest = out / 'SHA256SUMS'
             sums = manifest.read_text()
             ota = out / f'betta86-ha-panel-{VERSION}-panels3.ota.bin'
@@ -215,6 +216,7 @@ class ReleasePackagingTests(unittest.TestCase):
                 (ota, p4.read_bytes(), 'wrong application chip ID'),
                 (ota, factory_bytes, 'expected a standalone ESP application'),
                 (ota, ota.read_bytes()[:-1], 'invalid application image digest'),
+                (ota, esp_image(9, PROJECTS['panels3-ws4']), 'application must report'),
                 (ota, esp_image(9, PROJECTS['panels3'], version='v0.9.1'), 'application must report'),
                 (p4, esp_image(18, PROJECTS['panel10'], flash_mb=32), 'application must report'),
                 (factory, esp_image(18) + factory_bytes[len(esp_image(18)):], 'expected chip ID 9 bootloader'),

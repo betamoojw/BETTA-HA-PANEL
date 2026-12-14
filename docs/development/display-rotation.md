@@ -27,8 +27,9 @@ unsaved work until an explicit reload; a stale-orientation save returns HTTP 409
 P4 boards use the shared DSI bitmap callback at every orientation. Panel10 and
 original JC retain CPU rotation to avoid the previously observed PPA timeout.
 Panel4 reserves rotation scratch in PSRAM even when starting at zero degrees.
-S3 retains direct DMA scanout and rotates partial packed RGB565 areas into one
-additional 9,600-byte internal scratch buffer before the framebuffer copy.
+Both S3 displays rotate partial packed RGB565 areas into a 9,600-byte scratch buffer.
+Guition keeps it internal and uses direct DMA. Waveshare LCD-4 uses PSRAM for this
+CPU-only scratch space and two internal five-line buffers for RGB DMA.
 No scanout timing, byte order or physical touch calibration is changed.
 
 Physical touch drivers continue to report calibrated native coordinates; LVGL

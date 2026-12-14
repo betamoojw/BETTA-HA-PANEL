@@ -37,7 +37,7 @@ def check_overlay(simulator, variant, language, step):
 
     overlay = [r for r in rows if r.get("widget") == "popup"]
     screen = next(r for r in overlay if r["kind"] == "card")
-    if variant == "panels3":
+    if variant in ("panels3", "panels3-ws4"):
         assert (screen["x1"], screen["y1"], screen["x2"], screen["y2"]) == (0, 0, 479, 479), screen
     children = [r for r in overlay if r["depth"] == 2]
     assert [r.get("text", r["kind"]) for r in children] == [
@@ -53,9 +53,9 @@ def check_overlay(simulator, variant, language, step):
 
 if __name__ == "__main__":
     simulator, variant = sys.argv[1:]
-    languages = ("en", "de", "es", "fr", "pl", "zh-cn", "zh-tw") if variant == "panels3" else ("en",)
+    languages = ("en", "de", "es", "fr", "pl", "zh-cn", "zh-tw") if variant in ("panels3", "panels3-ws4") else ("en",)
     for language in languages:
-        for step in range(3 if variant == "panels3" else 1):
+        for step in range(3 if variant in ("panels3", "panels3-ws4") else 1):
             try:
                 check_overlay(simulator, variant, language, step)
             except AssertionError as exc:

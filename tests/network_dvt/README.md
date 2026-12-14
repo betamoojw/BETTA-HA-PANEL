@@ -18,7 +18,7 @@ Neither mode opens sockets or prompts for secrets. The HTTP transport test binds
 The repository-only manifest comparison uses the existing editor fixture and skips in a standalone kit.
 No result from these modes, a host fixture or CI qualifies a device.
 
-The 14 cases cover 102 applicable board/case combinations. Use `--out DIR` to change the parent of unique
+The 14 cases cover 112 applicable board/case combinations. Use `--out DIR` to change the parent of unique
 run folders under `.local/network-dvt`. Each folder contains the following files.
 
 - `results.json` records the source baseline, UTC run times, per-step monotonic offsets in seconds,

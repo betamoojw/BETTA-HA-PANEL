@@ -32,11 +32,13 @@ The changes are listed in the [release notes]($site/release-notes.html); install
 | \`tab5\` | M5Stack Tab5 | maintainer device |
 | \`panel10\` | Waveshare 10.1-inch | **compile-checked only, testers wanted** |
 | \`paneljc-v2\` | Guition JC8012P4A1 V2 | **compile-checked only, testers wanted** |
+| \`panels3-ws4\` | Waveshare ESP32-S3-Touch-LCD-4 (touch, 16 MiB flash, GT911) | build and offline checks only |
 | \`panels3\` | Guition ESP32-S3-4848S040 (16 MiB flash, GT911) | ESP32-S3 rev 0.2: brightness persistence and external camera binding checked |
 
 Use \`*.factory.bin\` for a first USB installation and \`*.ota.bin\` for an update from the panel. Verify downloads with
 \`SHA256SUMS\`.
 
+For [Waveshare ESP32-S3-Touch-LCD-4]($site/hardware/panels3-ws4.html), use only the \`panels3-ws4\` images.
 For Guition S3, use \`betta86-ha-panel-$version-panels3.factory.bin\` at USB offset \`0x0\` or
 \`betta86-ha-panel-$version-panels3.ota.bin\` on an existing installation with the matching S3 partition table.
 Back up settings and layout and use USB to migrate from the [older S3 partition layout]($site/hardware/panels3.html#installation);

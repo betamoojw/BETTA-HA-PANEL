@@ -4,6 +4,30 @@ import assert from "node:assert/strict";
 import { loadEditor } from "./load_editor.mjs";
 import { boundEditor } from "./bound_editor.mjs";
 
+test("Waveshare S3 type shows the detected PCB family, independently of silicon and OTA identity", async () => {
+  const {run} = loadEditor();
+  run(`el.boardLabel = {}; el.boardLabelValue = {}; loadOtaStatus = () => {};
+    globalThis.versionInfo = {project:"betta-ha-panel-s3-ws4", board:"Waveshare ESP32-S3-Touch-LCD-4",
+      silicon:{chip_revision_text:"v0.2"}};
+    apiGet = async () => versionInfo;`);
+  for (const revision of ["V1", "V2/V3", "V4", undefined]) {
+    run(`versionInfo.board_revision = ${JSON.stringify(revision)}`);
+    await run("loadAppVersion()");
+    const suffix = revision ? " " + revision : "";
+    assert.equal(run("el.boardLabel.hidden"), false);
+    assert.equal(run("el.boardLabelValue.textContent"), '4" (Waveshare S3)' + suffix);
+    assert.equal(run("el.boardLabel.title"), "Waveshare ESP32-S3-Touch-LCD-4" + suffix);
+    assert.equal(run("editor.appProject"), "betta-ha-panel-s3-ws4");
+  }
+  run('versionInfo = {project:"betta-ha-panel", board:"Waveshare LCD-4B"}');
+  await run("loadAppVersion()");
+  assert.equal(run("el.boardLabelValue.textContent"), '4" (Waveshare)');
+  run("apiGet = async () => { throw new Error('offline'); }");
+  await run("loadAppVersion()");
+  assert.equal(run("el.boardLabel.hidden"), true);
+  assert.equal(run("el.boardLabel.title"), "");
+});
+
 test("late version responses, logout and unsupported schemas cannot re-enable optional hardware", async () => {
   const {run} = loadEditor();
   run(`globalThis.pending = [];
@@ -48,6 +72,7 @@ for (const [variant, sound, ambient, automaticRotation, voice, io] of [
   ["panel86-v3",true,false,false,true,true], ["panel10",false,true,false,true,false],
   ["paneljc",false,true,false,false,false], ["paneljc-v2",false,true,false,false,false],
   ["tab5",true,true,true,false,false], ["panels3",false,false,false,false,false],
+  ["panels3-ws4",false,false,false,false,false],
 ]) {
   test(`${variant} serializes slider changes and the Save button with the advertised features`, async () => {
     const run = boundEditor();

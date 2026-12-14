@@ -13,10 +13,13 @@ file(GLOB OTTO_INPUTS "${REPO_ROOT}/main/ui/assets/otto/*")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${OTTO_INPUTS} "${REPO_ROOT}/tools/generate_otto_assets.py")
 execute_process(COMMAND ${Python3_EXECUTABLE} "${REPO_ROOT}/tools/generate_otto_assets.py" --embed "${OTTO_SOURCE}" COMMAND_ERROR_IS_FATAL ANY)
 
-set(SIM_VARIANT "panel4" CACHE STRING "Panel geometry: panel4, panel10, paneljc, paneljc-v2, tab5, panels3")
-set_property(CACHE SIM_VARIANT PROPERTY STRINGS panel4 panel10 paneljc paneljc-v2 tab5 panels3)
-if(SIM_VARIANT STREQUAL "panels3")
+set(SIM_VARIANT "panel4" CACHE STRING "Panel geometry: panel4, panel10, paneljc, paneljc-v2, tab5, panels3, panels3-ws4")
+set_property(CACHE SIM_VARIANT PROPERTY STRINGS panel4 panel10 paneljc paneljc-v2 tab5 panels3 panels3-ws4)
+if(SIM_VARIANT MATCHES "^panels3(-ws4)?$")
     set(SIM_VARIANT_DEFINE CONFIG_APP_PANEL_VARIANT_S3_480=1)
+    if(SIM_VARIANT STREQUAL "panels3-ws4")
+        list(APPEND SIM_VARIANT_DEFINE CONFIG_APP_PANEL_S3_WS4=1)
+    endif()
 elseif(SIM_VARIANT STREQUAL "panel4")
     set(SIM_VARIANT_DEFINE CONFIG_APP_PANEL_VARIANT_4INCH_720=1)
 elseif(SIM_VARIANT STREQUAL "panel10")
@@ -300,7 +303,7 @@ enable_testing()
 # Windows execv can exit successfully before the simulator reports a failed check.
 set(SIM_FIXED_CLOCK_EXEC
     "import subprocess, sys; sys.path.insert(0, sys.argv[1]); from generate_simulator_gallery import use_fixed_clock; use_fixed_clock(); sys.exit(subprocess.call(sys.argv[2:]))")
-if(SIM_VARIANT STREQUAL "panels3")
+if(SIM_VARIANT MATCHES "^panels3(-ws4)?$")
     # The other CI variants run the controls regression via simulator.sh.
     add_test(NAME knx-layout-and-controls COMMAND ${Python3_EXECUTABLE} -c "${SIM_FIXED_CLOCK_EXEC}"
         "${REPO_ROOT}/tools" "$<TARGET_FILE:betta-widget-sim>" --regression controls

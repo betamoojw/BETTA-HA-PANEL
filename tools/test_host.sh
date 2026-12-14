@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 variant="${VARIANT:-panel4}"
 cjson="managed_components/espressif__cjson/cJSON"
 case "$variant" in
+  panels3-ws4) variant_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1 -DCONFIG_APP_PANEL_S3_WS4=1) ;;
   panels3) variant_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1) ;;
   panel4) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1) ;;
   panel86-v1|panel86-v3)
@@ -181,7 +182,7 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main "${cjson_flags[@]}" \
 
 # Keep the constrained profile covered by the ordinary P4 host/CI runs too.
 discovery_variants=("$variant")
-if [ "$variant" != panels3 ]; then discovery_variants+=(panels3); fi
+if [[ "$variant" != panels3* ]]; then discovery_variants+=(panels3); fi
 for discovery_variant in "${discovery_variants[@]}"; do
   discovery_flags=("${variant_flags[@]}")
   if [ "$discovery_variant" = panels3 ]; then
@@ -253,11 +254,17 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs \
 "$out/test_ha_controls"
 
 # Exercise S3 identity, memory limits and navigation independently of the host variant.
-cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs \
-  -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1 "${cjson_flags[@]}" \
-  tests/host/test_panels3.c main/layout/widget_types.c main/ui/nav_layout.c main/ui/text_scale.c main/net/update_check_parse.c \
-  "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_panels3"
-"$out/test_panels3"
+for compact in panels3 panels3-ws4; do
+  s3_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1)
+  if [[ "$compact" == panels3-ws4 ]]; then s3_flags+=(-DCONFIG_APP_PANEL_S3_WS4=1); fi
+  cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${s3_flags[@]}" "${cjson_flags[@]}" \
+    tests/host/test_panels3.c main/layout/widget_types.c main/ui/nav_layout.c main/ui/text_scale.c main/net/update_check_parse.c \
+    "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_panels3"
+  "$out/test_panels3"
+done
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/ws4_stubs -I tests/host/stubs \
+  tests/host/test_panels3_ws4.c main/drivers/panels3_ws4.c -o "$out/test_panels3_ws4"
+for mode in v1 v23 v4 absent conflict timeout timeout-second timeout-v1 reset-error; do "$out/test_panels3_ws4" "$mode"; done
 # Electricity price lists: both source shapes, the regular grid, the attribute budget, day statistics and cheap windows.
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs \
   -DCONFIG_IDF_TARGET_ESP32P4=1 "${cjson_flags[@]}" \

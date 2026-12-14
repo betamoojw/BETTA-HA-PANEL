@@ -4,7 +4,7 @@
 
 # BETTA HA Panel
 
-A Home Assistant dashboard for ESP32-P4 and Guition ESP32-S3-4848S040 touchscreens. Arrange widgets, import rooms and
+A Home Assistant dashboard for ESP32-P4 and ESP32-S3 touchscreens. Arrange widgets, import rooms and
 choose your appearance in the panel's browser editor. Everyday layout changes need no
 YAML and no firmware rebuild.
 
@@ -26,10 +26,8 @@ use: solar forecast, evcc wallbox, Bambu printer, Matter-based vacuums and more 
 information. A few other things changed with them. The list of what is
 different from upstream v0.8.2 is in the [release notes](docs/release-notes.md).
 
-This fork originally focused on ESP32-P4 devices. The Guition ESP32-S3-4848S040
-profile is restored in this checkout with native Wi-Fi and a compact text profile.
-Its 480 px display needs smaller layouts. The hardware table below summarizes
-the differences; the selection guide lists the scope of the device trials.
+Both 480 px ESP32-S3 profiles use native Wi-Fi and compact layouts. Choose the exact board
+when flashing. Guition and Waveshare use different display wiring and OTA images.
 
 ## What you can do
 
@@ -53,6 +51,7 @@ The [feature guide](docs/features.md), [widget library](docs/widgets/README.md) 
 
 | Variant | Device / screen | Main differences | Coverage |
 | --- | --- | --- | --- |
+| `panels3-ws4` | [Waveshare ESP32-S3-Touch-LCD-4](docs/hardware/panels3-ws4.md) · 4″, 480 × 480 | Compact Wi-Fi dashboard | [USB install and V2/V3 detection](docs/development/panels3-ws4-com29-validation.md) |
 | `panels3` | Guition ESP32-S3-4848S040 · 4″, 480 × 480 | Compact Wi-Fi dashboard | Device: display, brightness save, Live Display and OTA upload |
 | `panel4` | Waveshare LCD-4B · 4″, 720 × 720 | Higher-resolution square display, chime support | Device: P4 v1.3 display/touch |
 | `panel86-v1` | Waveshare ETH-2RO P4 v1.x · 4″, 720 × 720 | Ethernet, 2 relays, raw RS485 and opt-in AI voice | Device: P4 v1.3 wired and voice trials |
@@ -62,7 +61,7 @@ The [feature guide](docs/features.md), [widget library](docs/widgets/README.md) 
 | `paneljc` | Guition JC8012P4A1 original · 10.1″, 1280 × 800 | Default room-light and presence sensing | Device: original display/touch and dashboard |
 | `paneljc-v2` | Guition JC8012P4A1 V2 · 10.1″, 1280 × 800 | Default room-light and presence sensing | Software only |
 
-All eight presets include Home Assistant, KNXnet/IP Routing, MQTT, external camera
+All nine presets include Home Assistant, KNXnet/IP Routing, MQTT, external camera
 tiles, Live Display and OTA. Choose the image for the exact board and chip revision.
 The full comparison includes default settings, optional builds and device-test limits:
 [English](docs/choose-display.md) · [简体中文](docs/choose-display-zh-cn.md).

@@ -34,6 +34,9 @@
 #include "drivers/display_init.h"
 #include "drivers/display_backlight.h"
 #include "drivers/display_timing.h"
+#if CONFIG_APP_PANEL_S3_WS4
+#  include "drivers/panels3_ws4.h"
+#endif
 #include "drivers/touch_track.h"
 #include "net/wifi_diag_store.h"
 #include "net/c6_memory.h"
@@ -244,6 +247,9 @@ esp_err_t api_version_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(root, "project", project_name);
     cJSON_AddStringToObject(root, "version", version);
     cJSON_AddStringToObject(root, "board", APP_BOARD_DESCRIPTION);
+#if CONFIG_APP_PANEL_S3_WS4
+    add_version_if_present(root, "board_revision", ws4_board_revision());
+#endif
     if (!device_capabilities_add_json(root))
     {
         cJSON_Delete(root);

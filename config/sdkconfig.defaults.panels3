@@ -120,7 +120,7 @@ CONFIG_LV_USE_MATRIX=y
 CONFIG_LV_USE_LODEPNG=y
 CONFIG_LV_USE_IMGFONT=y
 
-# RGB scanout uses one PSRAM framebuffer, partial draws and direct EDMA.
+# Both S3 targets use one PSRAM framebuffer. Guition uses direct EDMA, WS4 uses bounce buffers.
 # CONFIG_APP_DISPLAY_PPA is not set
 # CONFIG_ESP_LVGL_ADAPTER_ENABLE_FS is not set
 # CONFIG_ESP_LVGL_ADAPTER_ENABLE_DECODER is not set

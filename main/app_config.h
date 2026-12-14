@@ -43,8 +43,16 @@
 #    error \
         "panels3 requires Wi-Fi IRAM optimizations disabled; regenerate build/panels3/sdkconfig from defaults (docs/development/build.md)"
 #  endif
-#  define APP_NAME               "betta-ha-panel-s3"
-#  define APP_BOARD_DESCRIPTION  "Guition ESP32-S3-4848S040"
+#  if defined(CONFIG_APP_PANEL_S3_WS4)
+#    if CONFIG_LCD_RGB_RESTART_IN_VSYNC
+#      error "Disable LCD_RGB_RESTART_IN_VSYNC or regenerate build/panels3-ws4/sdkconfig from defaults"
+#    endif
+#    define APP_NAME              "betta-ha-panel-s3-ws4"
+#    define APP_BOARD_DESCRIPTION "Waveshare ESP32-S3-Touch-LCD-4"
+#  else
+#    define APP_NAME              "betta-ha-panel-s3"
+#    define APP_BOARD_DESCRIPTION "Guition ESP32-S3-4848S040"
+#  endif
 #  define APP_SCREEN_WIDTH       480
 #  define APP_SCREEN_HEIGHT      480
 #  define APP_CONTENT_BOX_WIDTH  480

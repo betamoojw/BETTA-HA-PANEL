@@ -47,7 +47,7 @@ void flash_gate_leave(void)
 {
     if (s_gate != NULL)
     {
-#if CONFIG_APP_PANEL_VARIANT_S3_480
+#if CONFIG_APP_PANEL_VARIANT_S3_480 && !CONFIG_LCD_RGB_RESTART_IN_VSYNC && !CONFIG_APP_PANEL_S3_WS4
         display_panels3_flash_complete();
 #endif
         xSemaphoreGive(s_gate);

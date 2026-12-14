@@ -16,6 +16,9 @@
 #include "esp_timer.h"
 
 #include "app_config.h"
+#if CONFIG_APP_PANEL_S3_WS4
+#  include "drivers/panels3_ws4.h"
+#endif
 #include "settings/night_mode.h"
 #include "ui/ui_display_protection.h"
 #include "util/log_tags.h"
@@ -53,6 +56,12 @@ esp_err_t display_set_brightness_percent(int percent)
     const int test_percent = ui_display_brightness_test_percent();
     if (test_percent >= 0) percent = test_percent;
     const int next = display_policy_clamp_percent(percent);
+#if CONFIG_APP_PANEL_S3_WS4
+    if (ws4_defer_backlight(next))
+    {
+        return ESP_OK;
+    }
+#endif
     if (s_backlight_percent == next) {
         return ESP_OK;
     }

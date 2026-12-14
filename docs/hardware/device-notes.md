@@ -4,7 +4,7 @@
 
 Pin assignments, checks against manufacturer schematics, BSP versions and open points for each display device. Users want the [device guides](../choose-display.md); this page is for developers.
 
-[Waveshare 4-inch](#panel4) · [M5Stack Tab5](#tab5) · [Waveshare 10.1-inch](#panel10) · [Guition JC8012P4A1](#paneljc)
+[Waveshare 4-inch](#panel4) · [M5Stack Tab5](#tab5) · [Waveshare 10.1-inch](#panel10) · [Guition JC8012P4A1](#paneljc) · [Waveshare S3](#panels3-ws4) · [Guition S3](#panels3)
 
 ## Waveshare 4-inch LCD-4B (`panel4`) { #panel4 }
 
@@ -227,6 +227,25 @@ Other quirks reported for this board (ESPHome and espcontrol threads):
 - Reported crash with SNTP/HA time sync plus LVGL on another stack (ESPHome
   issue 17667): a race between the time callback and the LVGL task; not seen here.
 - CPU 360 MHz (400 MHz is experimental and did not help boot loops).
+
+## Waveshare ESP32-S3-Touch-LCD-4 (`panels3-ws4`) { #panels3-ws4 }
+
+See the [touch board guide](panels3-ws4.md) and [Waveshare schematics and demos](https://docs.waveshare.com/ESP32-S3-Touch-LCD-4/Resources-And-Documents).
+The ST7701 uses GPIO 42/2/1 for CS/clock/data and 41/40/38/39 for PCLK/DE/HSYNC/VSYNC.
+RGB565 D0–D15 run on 5, 45, 48, 47, 21, 14, 13, 12, 11, 10, 9, 46, 3, 8, 18, 17.
+Use the ST7701 480 × 480 timing preset. The GT911 shares SDA 15 and SCL 7. Probe 0x5D and 0x14.
+
+- V4 uses the [CH32V003 expander](https://github.com/waveshareteam/Waveshare-ESP32-components/tree/9daffb7168b3c093a330da700988a22092294eef/sensor/custom_io_expander_ch32v003) at 0x24. Keep SYS_EN asserted, leave GPIO16 alone and invert PWM for the backlight.
+- V2/V3 use the TCA9554 at 0x20 on the touch bus. Its P0/P2 reset touch and LCD, P1 switches the backlight.
+- V1 uses a separate TCA9554 bus on 8/9. Release it before RGB takes over those pins. Use pixel scaling for dimming.
+- Keep UART0 GPIO43/44 free of application console output because they connect to the RS485 transceiver.
+
+`GET /api/version` reports the cached `board_revision` as `V1`, `V2/V3` or `V4` after control initialization succeeds.
+This identifies the wiring separately from `silicon.chip_revision` and the OTA project.
+Only two negative probes on 15/7 allow probing 8/9. A timeout or two simultaneous matches stops initialization before any reset writes.
+The [V2 schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4/ESP32-S3-Touch-LCD-4_V2.0.pdf)
+and [V3 schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4/ESP32-S3-Touch-LCD-4_V3.0.pdf)
+show the same expander address and bus. V3 labels its optional IMU circuit `IMU NC`, so its absence cannot identify V2.
 
 ## Guition ESP32-S3-4848S040 (`panels3`) { #panels3 }
 

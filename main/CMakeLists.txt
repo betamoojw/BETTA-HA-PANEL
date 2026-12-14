@@ -22,6 +22,9 @@ if(CONFIG_APP_PANEL_VARIANT_S3_480)
         "drivers/display_panels3_dma.c"
         "drivers/touch_init_panels3.c"
     )
+    if(CONFIG_APP_PANEL_S3_WS4)
+        list(APPEND PANEL_DRIVER_SRCS "drivers/panels3_ws4.c")
+    endif()
 elseif(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
     set(PANEL_DRIVER_SRCS
         "drivers/display_init_panel10.c"
@@ -560,8 +563,10 @@ if(CONFIG_APP_PANEL_VARIANT_S3_480)
     idf_component_optional_requires(PRIVATE esp_driver_dma)
     target_link_options(${COMPONENT_LIB} INTERFACE
         "-Wl,--wrap=gdma_new_ahb_channel"
-        "-Wl,--wrap=gdma_reset"
         "-Wl,--wrap=esp_intr_alloc_intrstatus")
+    if(NOT CONFIG_LCD_RGB_RESTART_IN_VSYNC AND (NOT CONFIG_APP_PANEL_S3_WS4 OR CONFIG_APP_WS4_RGB_DIAGNOSTICS))
+        target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=gdma_reset")
+    endif()
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/drivers/panels3_bsp_shim")
 endif()
 

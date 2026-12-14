@@ -4,10 +4,11 @@ from dataclasses import dataclass
 
 BASE = "0e1b7a2097d401ef25bea89ebf930dcc6dec7660"
 PROJECTS = {
-    "panels3": "-s3", "panel4": "", "paneljc": "-jc", "paneljc-v2": "-jc-v2",
+    "panels3": "-s3", "panels3-ws4": "-s3-ws4", "panel4": "", "paneljc": "-jc", "paneljc-v2": "-jc-v2",
     "tab5": "-tab5", "panel86-v1": "-86-v1", "panel86-v3": "-86-v3",
     "panel10": "-10.1", "panel10-ip101": "-10.1",
 }
+NATIVE_WIFI = {"panels3", "panels3-ws4"}
 RELAYS = {"panel86-v1", "panel86-v3"}
 WIRED = RELAYS | {"panel10-ip101"}
 INTERFACES = ("wifi", "ethernet")
@@ -119,6 +120,6 @@ def witnesses(board, case):
         items.append("对照原 Dashboard、页面、Widget 绑定和 KNX 工程，核实显示及配置完整。")
     if board in RELAYS and case != "CAP":
         items.append("仅 ETH-2RO 需隔离负载，独立记录两路触点波形。禁止操作继电器。断电或重启分段评估，单独记录上电状态。")
-    if board == "panels3" and case == "WIFI":
+    if board in NATIVE_WIFI and case == "WIFI":
         items.append("S3 需记录试用后内部堆最低值和网络、HTTP 任务栈余量。")
     return items

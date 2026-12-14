@@ -14,6 +14,9 @@ static void test_panels3_release_asset(const char *variant)
 {
     const char *releases =
         "[{\"tag_name\":\"v0.9.3\",\"assets\":["
+        "{\"name\":\"betta86-ha-panel-v0.9.3-panels3-ws4.ota.bin\","
+        "\"browser_download_url\":\"https://example.invalid/waveshare.ota.bin\","
+        "\"digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
         "{\"name\":\"betta86-ha-panel-v0.9.3-panels3.factory.bin\","
         "\"browser_download_url\":\"https://example.invalid/guition.factory.bin\"},"
         "{\"name\":\"betta86-ha-panel-v0.9.3-panel4.ota.bin\","
@@ -24,8 +27,13 @@ static void test_panels3_release_asset(const char *variant)
         "\"digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}]}]";
     update_check_release_t release;
     assert(update_check_parse_releases(releases, strlen(releases), variant, false, "v0.9.1", 0, &release));
+#if CONFIG_APP_PANEL_S3_WS4
+    assert(release.found && release.newer && strcmp(release.tag, "v0.9.3") == 0);
+    assert(strcmp(release.asset_url, "https://example.invalid/waveshare.ota.bin") == 0);
+#else
     assert(release.found && release.newer && strcmp(release.tag, "v0.9.2") == 0);
     assert(strcmp(release.asset_url, "https://example.invalid/betta86-ha-panel-v0.9.2-panels3.ota.bin") == 0);
+#endif
     assert(strcmp(release.asset_sha256, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") == 0);
 }
 
@@ -35,9 +43,15 @@ int main(void)
     _Static_assert(APP_CONTENT_BOX_HEIGHT == 360, "S3 dashboard");
     _Static_assert(APP_MAX_PAGES == 5, "S3 page policy");
     _Static_assert(APP_HA_MAX_ENTITIES == 512 && APP_HA_MAX_STATES == 512, "S3 memory policy");
-    assert(strcmp(APP_NAME, "betta-ha-panel-s3") == 0);
     const char *variant = update_check_variant_for_project(APP_NAME);
+#if CONFIG_APP_PANEL_S3_WS4
+    assert(strcmp(APP_NAME, "betta-ha-panel-s3-ws4") == 0);
+    assert(strcmp(APP_BOARD_DESCRIPTION, "Waveshare ESP32-S3-Touch-LCD-4") == 0);
+    assert(variant && strcmp(variant, "panels3-ws4") == 0);
+#else
+    assert(strcmp(APP_NAME, "betta-ha-panel-s3") == 0);
     assert(variant && strcmp(variant, "panels3") == 0);
+#endif
     test_panels3_release_asset(variant);
     assert(text_scale_build_board() == TEXT_BOARD_S3);
     assert(text_scale_floor_px(TEXT_BOARD_S3) == 16);
@@ -63,6 +77,6 @@ int main(void)
             }
         }
     }
-    puts("PASS: panels3 geometry, memory limits, OTA identity, fonts and navigation");
+    printf("PASS: %s geometry, memory limits, OTA identity, fonts and navigation\n", variant);
     return 0;
 }

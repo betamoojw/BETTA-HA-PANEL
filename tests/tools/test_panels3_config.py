@@ -45,6 +45,14 @@ class Panels3ConfigTests(unittest.TestCase):
     def test_disabled_kconfig_options_are_absent(self):
         self.assert_safe("CONFIG_APP_PANEL_VARIANT_S3_480", {})
 
+    def test_ws4_rejects_cached_per_frame_restart(self):
+        variant = "CONFIG_APP_PANEL_VARIANT_S3_480"
+        self.assert_safe(variant, {"CONFIG_APP_PANEL_S3_WS4": 1})
+        result = self.compile_config(variant, {"CONFIG_APP_PANEL_S3_WS4": 1, "CONFIG_LCD_RGB_RESTART_IN_VSYNC": 1})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("regenerate build/panels3-ws4/sdkconfig", result.stderr)
+        self.assert_safe(variant, {"CONFIG_LCD_RGB_RESTART_IN_VSYNC": 1})
+
     def test_explicit_zero_values_are_accepted(self):
         self.assert_safe("CONFIG_APP_PANEL_VARIANT_S3_480", {
             "CONFIG_ESP_WIFI_IRAM_OPT": 0, "CONFIG_ESP_WIFI_RX_IRAM_OPT": 0})

@@ -96,6 +96,16 @@
                 "SDKCONFIG_DEFAULTS": "config/sdkconfig.defaults.panels3",
                 "SDKCONFIG": "${sourceDir}/build/panels3/sdkconfig"
             }
+        },
+        {
+            "name": "panels3-ws4",
+            "displayName": "Waveshare ESP32-S3-Touch-LCD-4 480x480",
+            "inherits": "panels3",
+            "binaryDir": "${sourceDir}/build/panels3-ws4",
+            "cacheVariables": {
+                "SDKCONFIG_DEFAULTS": "config/sdkconfig.defaults.panels3;config/sdkconfig.defaults.panels3-ws4",
+                "SDKCONFIG": "${sourceDir}/build/panels3-ws4/sdkconfig"
+            }
         }
     ]
 }

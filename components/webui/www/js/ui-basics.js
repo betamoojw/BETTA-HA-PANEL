@@ -425,7 +425,7 @@ async function loadAppVersion() {
     editor.appFreePsram = Number(payload?.memory?.free_psram) || 0;
     editor.appPsramTotal = Number(payload?.memory?.psram_total) || 0;
     renderBuildTime();
-    renderBoardLabel();
+    renderBoardLabel(payload?.board_revision);
     applyCanvasGeometry(payload);
   } catch (_) {
     if (request !== versionRequest || !userAccess.authenticated) return;

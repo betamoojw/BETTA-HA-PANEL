@@ -44,11 +44,15 @@ class LocalCapacityHandlerTest(unittest.TestCase):
 
     def test_default_board_capabilities_and_external_camera_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
-            for variant in ('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3'):
+            for variant in ('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3', 'panels3-ws4'):
                 with self.subTest(variant=variant):
                     handler = self.handler(variant, directory)
                     manifest = self.request(handler, '/api/version')[1]['capabilities']
                     self.assertEqual(manifest['schema_version'], 1)
+                    if variant == 'panels3-ws4':
+                        features = manifest['features']
+                        self.assertTrue(features['wifi'] and features['wifi_ap'])
+                        self.assertFalse(any(features[k] for k in ('hosted_c6', 'ethernet', 'local_camera', 'voice_assistant', 'sound')))
                     self.assertEqual(manifest['limits']['relay_count'], 2 if variant.startswith('panel86-') else 0)
                     path = '/api/camera/config'
                     io_status, io = self.request(handler, '/api/board/io')
@@ -99,7 +103,8 @@ class LocalCapacityHandlerTest(unittest.TestCase):
     def test_capacity_metadata_and_atomic_total_limit_on_all_variants(self):
         with tempfile.TemporaryDirectory() as directory:
             for variant, page_limit, widget_limit in [('panel4', 8, 224), ('panel10', 12, 224),
-                    ('paneljc', 12, 224), ('paneljc-v2', 12, 224), ('tab5', 12, 224), ('panels3', 5, 160)]:
+                    ('paneljc', 12, 224), ('paneljc-v2', 12, 224), ('tab5', 12, 224), ('panels3', 5, 160),
+                    ('panels3-ws4', 5, 160)]:
                 with self.subTest(variant=variant):
                     handler = self.handler(variant, directory)
                     status, limits = self.request(handler, '/api/layout?limits=1')

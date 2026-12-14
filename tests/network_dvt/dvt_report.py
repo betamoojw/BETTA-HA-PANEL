@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from dvt_cases import BASE, CASES, PROJECTS, RELAYS, WIRED, witnesses
+from dvt_cases import BASE, CASES, NATIVE_WIFI, PROJECTS, RELAYS, WIRED, witnesses
 
 LABELS = {
     "NOT_TESTED": "未测", "N/A": "不适用", "PLANNED": "待测", "MOCK_OK": "模拟符合",
@@ -27,7 +27,7 @@ def utc():
 def matrix(results):
     cells = {(r["variant"], r["case"]): r["status"] for r in results}
     for variant in PROJECTS:
-        row = [variant, "Native" if variant == "panels3" else "Hosted C6",
+        row = [variant, "Native" if variant in NATIVE_WIFI else "Hosted C6",
                "IP101" if variant == "panel10-ip101" else "ETH-2RO" if variant in RELAYS else "—",
                2 if variant in RELAYS else 0]
         for key, spec in CASES.items():

@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Cpt_Kirk
  * Modified 2026 by andre68723 -- see docs/release-notes.md
  *
- * Touch init for the Guition CYD ESP32-S3 4848S040.
+ * GT911 polling for compact S3 displays. Waveshare shares the display control bus.
  *
  * Manufacturer Arduino examples:
  *   GT911 SDA=GPIO19, SCL=GPIO45, INT=-1, RST=-1
@@ -28,8 +28,14 @@
 #include "util/log_tags.h"
 
 #define PANELS3_TOUCH_I2C_NUM       I2C_NUM_0
-#define PANELS3_TOUCH_SDA_GPIO      GPIO_NUM_19
-#define PANELS3_TOUCH_SCL_GPIO      GPIO_NUM_45
+#if CONFIG_APP_PANEL_S3_WS4
+#  include "drivers/panels3_ws4.h"
+#  define PANELS3_TOUCH_SDA_GPIO WS4_SDA
+#  define PANELS3_TOUCH_SCL_GPIO WS4_SCL
+#else
+#  define PANELS3_TOUCH_SDA_GPIO GPIO_NUM_19
+#  define PANELS3_TOUCH_SCL_GPIO GPIO_NUM_45
+#endif
 #define PANELS3_TOUCH_INT_GPIO      GPIO_NUM_NC
 #define PANELS3_TOUCH_RST_GPIO      GPIO_NUM_NC
 #define PANELS3_TOUCH_I2C_HZ        100000U
@@ -78,6 +84,9 @@ static esp_err_t touch_i2c_bus_init(void)
         return ESP_OK;
     }
 
+#if CONFIG_APP_PANEL_S3_WS4
+    return i2c_master_get_bus_handle(PANELS3_TOUCH_I2C_NUM, &s_i2c_bus);
+#else
     const i2c_master_bus_config_t bus_cfg = {
         .i2c_port = PANELS3_TOUCH_I2C_NUM,
         .sda_io_num = PANELS3_TOUCH_SDA_GPIO,
@@ -94,6 +103,7 @@ static esp_err_t touch_i2c_bus_init(void)
         err = i2c_master_get_bus_handle(PANELS3_TOUCH_I2C_NUM, &s_i2c_bus);
     }
     return err;
+#endif
 }
 
 static esp_err_t touch_detect_gt911_address(uint8_t *out_addr)

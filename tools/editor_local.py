@@ -99,6 +99,8 @@ def demo_responses(variant, fixture_path=None, all_widgets=False, panel10_ethern
     if panel10_ethernet and variant != 'panel10':
         raise ValueError('--panel10-ethernet is only available for panel10')
     geometry_variant = 'panel4' if variant in PANEL86_PROFILES else variant
+    if variant == 'panels3-ws4':
+        geometry_variant = 'panels3'
     fixture, templates = demo_fixture(geometry_variant)
     templates['empty_tile'] = {'type': 'empty_tile', 'entity_id': '', 'rect': {'x': 0, 'y': 0, 'w': 200, 'h': 120}}
     if all_widgets:
@@ -137,13 +139,13 @@ def demo_responses(variant, fixture_path=None, all_widgets=False, panel10_ethern
     width, height, canvas_height = GEOMETRY[geometry_variant]
     version = responses['/api/version']
     version.update(board=variant, screen_w=width, screen_h=height, canvas_w=width, canvas_h=canvas_height,
-                   max_pages=5 if variant == 'panels3' else (8 if width < 1000 else 12),
-                   full_nav_pages=3 if variant == 'panels3' else (5 if width < 1000 else 10),
+                   max_pages=5 if geometry_variant == 'panels3' else (8 if width < 1000 else 12),
+                   full_nav_pages=3 if geometry_variant == 'panels3' else (5 if width < 1000 else 10),
                    version='LOCAL-EDITOR', safe_mode=False)
     version.update(max_pages_capacity=version['max_pages'], max_widgets_per_page=32,
                    max_widgets_total=min(224, version['max_pages'] * 32))
     sizes = (16, 20, 24, 28, 32, 36, 42, 48, 56, 64)
-    offset = -1 if variant == 'panels3' else (1 if variant == 'tab5' else 0)
+    offset = -1 if geometry_variant == 'panels3' else (1 if variant == 'tab5' else 0)
     version['text'].update(board=geometry_variant, floor=20 if geometry_variant in ('panel4', 'tab5') else 16,
                            sizes=[[sizes[index + offset + step] for index in (1, 2, 3, 5, 6)] for step in range(3)])
     responses['/api/settings']['ui'].update(language='de', text_step=0, page_animations=True)
@@ -324,6 +326,8 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
         responses['/api/settings']['device']['room'] = 'Studio'
         responses['/api/settings']['ui']['language'] = 'en'
     geometry_variant = 'panel4' if variant in PANEL86_PROFILES else variant
+    if variant == 'panels3-ws4':
+        geometry_variant = 'panels3'
     suffix = 'all-widgets-state' if all_widgets else 'state'
     if panel10_ethernet: suffix += '-eth'
     if network_scenario: suffix += '-network-' + scenario
@@ -659,7 +663,7 @@ def main():
                         help='initial view; spike loads the bundled local prototype unless --spike overrides it')
     parser.add_argument('--reset', action='store_true', help='replace local saved state with the supplied/default fixture')
     args = parser.parse_args()
-    wide = args.variant not in (*PANEL86_PROFILES, 'panel4', 'panels3')
+    wide = args.variant not in (*PANEL86_PROFILES, 'panel4', 'panels3', 'panels3-ws4')
     all_widgets = args.demo == 'all' or (args.demo is None and args.fixture is None and wide)
     try:
         server = build_server(args.port, args.variant, args.fixture, args.state_file, args.spike, args.ui, args.reset,

@@ -80,7 +80,7 @@ scripts/build.sh panel4 -p <port> flash monitor       # exit the monitor with Ct
 scripts/package_release.sh <built-version> panel4     # factory and OTA files plus SHA256SUMS in release/out/<version>/
 ```
 
-Variants: `panel4`, `panel86-v1`, `panel86-v3`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`, `panels3`. `package_release.sh` checks the version the build
+Variants: `panel4`, `panel86-v1`, `panel86-v3`, `panel10`, `paneljc`, `paneljc-v2`, `tab5`, `panels3`, `panels3-ws4`. `package_release.sh` checks the version the build
 reports (for example `v0.9.2-rc2`) and publishes nothing. `flash` writes bootloader, table and app separately, not a
 merged factory file; flash the factory file with the [USB procedure](../getting-started.md#2-flash-the-panel).
 
@@ -186,6 +186,13 @@ After a successful comparison, boot and verify the source stamp, OTA state and
 logical settings/layout separately. Boot diagnostics and graph history can
 legitimately change persistent bytes after boot. Host regression checks:
 `python -m unittest discover -s tests -p test_flash_storage_check.py`.
+
+## Waveshare ESP32-S3-Touch-LCD-4 { #waveshare-esp32-s3 }
+
+For the [touch model](../hardware/panels3-ws4.md) run `scripts/build.sh panels3-ws4 build` or `.\scripts\build.ps1 panels3-ws4 build`.
+The overlay shares the S3 defaults, `dependencies.lock.panels3`, manifest and 16 MiB partition table. It selects USB Serial/JTAG
+and builds `build/panels3-ws4/betta-ha-panel-s3-ws4.bin` with a distinct OTA identity.
+When migrating from direct scanout, save the generated WS4 `sdkconfig` elsewhere and regenerate it from defaults to pick up [the RGB and memory settings](panels3-ws4-com29-validation.md#ws4-recovery).
 
 ## Guition ESP32-S3 { #guition-esp32-s3 }
 

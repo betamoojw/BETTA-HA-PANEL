@@ -61,7 +61,7 @@ async function localNetworkToolbar(config, toolbar) {
   const language = localNetworkRoot.localLanguage || (config.network_scenario ? "en" : "de");
   const word = (en, zh, de) => ({en, "zh-cn": zh, de})[language];
   const title = document.createElement("strong");
-  const model = ({"panels3": "ESP32-S3", "panel86-v1": "ETH-2RO v1", "panel86-v3": "ETH-2RO v3",
+  const model = ({"panels3": "ESP32-S3", "panels3-ws4": "ESP32-S3", "panel86-v1": "ETH-2RO v1", "panel86-v3": "ETH-2RO v3",
                   panel10: controls.ethernet ? "Panel10 + ETH" : "Panel10"})[config.variant] || config.variant;
   title.textContent = word("Offline demo", "离线模拟", "Lokale Demo") + "  ·  " + model;
   bar.append(title);

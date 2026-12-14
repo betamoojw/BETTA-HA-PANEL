@@ -17,7 +17,7 @@ These entries describe the firmware selected by the maintained presets. All incl
 
 | Build | Notification chimes | Voice assistant | Ambient and presence sensing | Built-in JPEG / MJPEG | Auto rotation | Ethernet | Relay / RS485 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `panels3` | No | No | No | No | No | No | No |
+| `panels3`, `panels3-ws4` | No | No | No | No | No | No | No |
 | `panel4` | Yes | No | No | No | No | No | No |
 | `panel86-v1` | Yes | Yes | No | No | No | IP101 | 2 / 1 |
 | `panel86-v3` | Yes | Yes | No | No | No | IP101 | 2 / 1 |
@@ -131,7 +131,7 @@ coprocessor initialization request instead.
 
 | Physical check | Additional scenario |
 | --- | --- |
-| Native `panels3` | Wi-Fi switch locked under both AP policies, AP+STA, recovery after signal loss, minimum free heap and network/HTTP stack after a trial |
+| Native `panels3` and `panels3-ws4` | Wi-Fi switch locked under both AP policies, AP+STA, recovery after signal loss, minimum free heap and network/HTTP stack after a trial |
 | Hosted P4: `panel4`, `paneljc`, `paneljc-v2`, `tab5` | AP+STA on the pinned C6 adapter; actual channel, failed C6 and recovery. Check Tab5 cold start and radio power ordering |
 | ETH-2RO v1 and v3 | Start without Wi-Fi credentials; cable down/up, no DHCP, fallback/failback, multicast and HA/MQTT/SNTP reconnection. Observe both relay outputs throughout |
 | `panel10` with the explicit IP101 overlay | Repeat cable/failover with the external PHY; also verify the default image offers no Ethernet controls |

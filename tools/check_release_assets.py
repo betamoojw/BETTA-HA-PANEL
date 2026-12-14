@@ -15,6 +15,7 @@ VARIANTS = {
     'paneljc-v2': ('betta-ha-panel-jc-v2', 16),
     'tab5': ('betta-ha-panel-tab5', 16),
     'panels3': ('betta-ha-panel-s3', 16),
+    'panels3-ws4': ('betta-ha-panel-s3-ws4', 16),
 }
 VOICE_VARIANTS = {'panel10', 'panel86-v1', 'panel86-v3'}
 PARTITION_ENTRY = struct.Struct('<HBBII16sI')
@@ -56,7 +57,7 @@ def check_partitions(factory, flash_mb, asset, *, s3):
 
 def check_image_pair(directory, base, variant, version):
     project, flash_mb = VARIANTS[variant]
-    s3 = variant == 'panels3'
+    s3 = variant in ('panels3', 'panels3-ws4')
     chip_id, boot_offset = (9, 0) if s3 else (18, 0x2000)
     app_name, factory_name = f'{base}.ota.bin', f'{base}.factory.bin'
     app = (directory / app_name).read_bytes()

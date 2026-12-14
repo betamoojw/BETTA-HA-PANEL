@@ -72,8 +72,9 @@ class NetworkDVT(unittest.TestCase):
     def test_offline_default_matrix(self):
         data, matrix, report = self.invoke()
         self.assertEqual(data["mode"], "dry-run")
-        self.assertEqual(len(matrix), 9)
-        self.assertEqual(len(data["results"]), 102)
+        self.assertCountEqual((row["固件配置"] for row in matrix), PROJECTS.keys())
+        self.assertIn("panels3-ws4", PROJECTS)
+        self.assertEqual(len(data["results"]), 112)
         self.assertTrue(all(not r["steps"] and r["hardware"] == "NOT_TESTED" for r in data["results"]))
         self.assertIn("未连接设备", report)
         for row in matrix:
@@ -83,7 +84,7 @@ class NetworkDVT(unittest.TestCase):
 
     def test_mock_matrix_no_socket_no_hardware_credit(self):
         data, matrix, report = self.invoke("--mode", "mock")
-        self.assertEqual(data["summary"], {"counts": {"MOCK_OK": 102}, "hardware_pass": 0})
+        self.assertEqual(data["summary"], {"counts": {"MOCK_OK": 112}, "hardware_pass": 0})
         self.assertIn("不计入实机验收", report)
         self.assertNotIn("PASS", str(matrix))
         for r in data["results"]:

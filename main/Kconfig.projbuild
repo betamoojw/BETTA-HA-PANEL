@@ -73,7 +73,7 @@ choice APP_PANEL_VARIANT
         sequence and touch-controller driver selection.
 
 config APP_PANEL_VARIANT_S3_480
-    bool "4\" 480x480 (Guition ESP32-S3-4848S040)"
+    bool "4\" 480x480 (ESP32-S3 RGB, GT911)"
     depends on IDF_TARGET_ESP32S3
     help
         ST7701S RGB565 display, GT911 touch and native ESP32-S3 Wi-Fi.
@@ -115,6 +115,24 @@ config APP_PANEL_VARIANT_TAB5_1280
         Builds with `scripts/build.sh tab5 build`; NOT YET RUN ON HARDWARE (docs/hardware.md).
 
 endchoice
+
+config APP_PANEL_S3_WS4
+    bool "Waveshare ESP32-S3-Touch-LCD-4 wiring"
+    depends on APP_PANEL_VARIANT_S3_480
+    default n
+    help
+        Select the panels3-ws4 preset for the Waveshare touch model.
+        Use internal RGB bounce buffers and allow IDF to move eligible
+        networking BSS to PSRAM.
+        The panels3 preset uses Guition ESP32-S3-4848S040 wiring.
+
+config APP_WS4_RGB_DIAGNOSTICS
+    bool "Trace Waveshare LCD-4 VSYNC intervals and internal memory"
+    depends on APP_PANEL_S3_WS4
+    default n
+    help
+        Report VSYNC interrupt spacing, RGB DMA resets and internal heap
+        and DMA block sizes every ten seconds. No frame content is recorded.
 
 config APP_PANEL_86_ETH_2RO
     bool "Waveshare ESP32-P4-86-Panel-ETH-2RO assembly"

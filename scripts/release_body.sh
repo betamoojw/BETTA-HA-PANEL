@@ -15,11 +15,12 @@ fi
 version=$1
 commit=$2
 site=https://andre68723.github.io/BETTA-HA-PANEL
+docs=https://github.com/${GITHUB_REPOSITORY:-betamoojw/BETTA-HA-PANEL}/blob/${GITHUB_SHA:-$commit}/docs
 
 cat <<BODY
 # BETTA HA Panel $version
 
-The changes are listed in the [release notes]($site/release-notes.html); installation is described in
+The changes are listed in the [release notes]($docs/release-notes.md); installation is described in
 [Installation and first-run setup]($site/getting-started.html).
 
 ## Images
@@ -32,13 +33,15 @@ The changes are listed in the [release notes]($site/release-notes.html); install
 | \`tab5\` | M5Stack Tab5 | maintainer device |
 | \`panel10\` | Waveshare 10.1-inch | **compile-checked only, testers wanted** |
 | \`paneljc-v2\` | Guition JC8012P4A1 V2 | **compile-checked only, testers wanted** |
-| \`panels3-ws4\` | Waveshare ESP32-S3-Touch-LCD-4 (touch, 16 MiB flash, GT911) | build and offline checks only |
+| \`panels3-ws4\` | Waveshare ESP32-S3-Touch-LCD-4 (touch, 16 MiB flash, GT911) | V2/V3 startup display checked on one unit. Wi-Fi setup still unverified. |
 | \`panels3\` | Guition ESP32-S3-4848S040 (16 MiB flash, GT911) | ESP32-S3 rev 0.2: brightness persistence and external camera binding checked |
 
 Use \`*.factory.bin\` for a first USB installation and \`*.ota.bin\` for an update from the panel. Verify downloads with
 \`SHA256SUMS\`.
 
-For [Waveshare ESP32-S3-Touch-LCD-4]($site/hardware/panels3-ws4.html), use only the \`panels3-ws4\` images.
+For [Waveshare ESP32-S3-Touch-LCD-4]($docs/hardware/panels3-ws4.md),
+use \`betta86-ha-panel-$version-panels3-ws4.factory.bin\` at USB offset \`0x0\` or
+\`betta86-ha-panel-$version-panels3-ws4.ota.bin\` on an existing WS4 installation.
 For Guition S3, use \`betta86-ha-panel-$version-panels3.factory.bin\` at USB offset \`0x0\` or
 \`betta86-ha-panel-$version-panels3.ota.bin\` on an existing installation with the matching S3 partition table.
 Back up settings and layout and use USB to migrate from the [older S3 partition layout]($site/hardware/panels3.html#installation);

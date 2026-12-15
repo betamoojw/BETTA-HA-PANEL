@@ -125,8 +125,8 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
 - The [Waveshare ESP32-S3-Touch-LCD-4](hardware/panels3-ws4.md) touch model has its own `panels3-ws4`
   build and OTA identity. The editor shows the detected control revision (`V1`, `V2/V3` or `V4`).
   RGB scanout uses two internal buffers and recovers on missed refills. On V2/V3 and V4
-  the backlight waits for the boot image. Alignment still needs a new device check.
-  A [USB installation on COM29](development/panels3-ws4-com29-validation.md) detected V2/V3 wiring.
+  the backlight waits for the boot image. One [V2/V3 panel on COM29](development/panels3-ws4-com29-validation.md)
+  reached setup with stable alignment on six starts using `61e715f0`. Wi-Fi setup remains unverified.
 
 - **ESP-IDF 6.1.1 and LVGL adapter 0.7.9:** the SDK includes the PPA fix for 90° and 270° rotations and stricter HTTP/WebSocket
   checks. The adapter adds PPA alignment and cache-coherency fixes.

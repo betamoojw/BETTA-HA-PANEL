@@ -80,6 +80,9 @@ Merging a pull request into `main` publishes the release; nothing is pushed or r
 The build workflow packages seven ESP32-P4 defaults and two ESP32-S3 profiles, `panels3` and `panels3-ws4`.
 Both S3 jobs check the compiler, configuration and shared S3 lock, use the same 16 MiB partition table
 and skip ESP-Hosted C6 and voice resources. Each S3 app must carry its own project name.
+Local and CI packaging both verify IDF's generated `config/sdkconfig.json` before accepting the images.
+Both S3 profiles use 80 MHz octal PSRAM and disable per-frame RGB restarts. WS4 uses USB Serial/JTAG,
+external BSS and RGB bounce buffers. Guition keeps its UART console and direct scanout.
 
 1. It reads `BETTAOS_RELEASE_VERSION` from the root `CMakeLists.txt`. Raise it in the pull request that is meant to release
    (`v0.9.2-rc2` for a test version, `v0.9.2` for a release) and describe it in `docs/release-notes.md`.
@@ -91,10 +94,12 @@ and skip ESP-Hosted C6 and voice resources. Each S3 app must carry its own proje
 4. It creates the tag on the merged commit and the GitHub release with those assets, the text of
    `scripts/release_body.sh` and GitHub's list of merged work. A version with a suffix (`-rc1`) is a pre-release.
 
-`workflow_dispatch` builds and checks the artifacts, then prints the proposed release on branches other than `main`
-or with `dry_run: true`, without querying or changing releases or tags. For an authorized CI check, select
-the ref with this workflow, set `dry_run: true`, and check `images-panels3` and `images-panels3-ws4` for their S3 image pairs and
-`release-images` for the checked bundle. The release log must show `Dry run, would publish`.
+For a read-only preview, select `workflow_dispatch` with `dry_run: true` when the workflow is available on the
+default branch. On `dev`, include `[dry_run]` in the head commit message to request the same preview on push.
+Other `dev` pushes skip the firmware matrix. Check `images-panels3` and `images-panels3-ws4` for their distinct
+factory/OTA pairs and `release-images` for the checked bundle. The `dry_run` job rechecks the downloaded checksums
+and prints `Dry run, would publish`. Only `main` without a dry run can enter the write-enabled release job.
+
 For a manual release, set the version and run `scripts/build.sh <variant> reconfigure build` for each board, then
 package and preview the complete release locally (Bash, ESP-IDF active):
 
@@ -118,6 +123,8 @@ The [S3 host test](testing.md) checks OTA asset selection against example releas
 Build in an activated ESP-IDF 6.1.1 PowerShell terminal with the S3 tools installed. Use a clean
 `build/panels3` configuration for release packaging; follow the [S3 build guide](build.md#guition-esp32-s3)
 if you have an older build directory. No C6 or wake-model download is needed.
+For [Waveshare S3](build.md#waveshare-esp32-s3), use `panels3-ws4` instead of `panels3` in both build commands
+and the package command. Keep the shared lock filename `dependencies.lock.panels3`.
 
 ```powershell
 idf.py --version

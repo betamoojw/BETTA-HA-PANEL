@@ -2,6 +2,7 @@
 """Check the exact release asset set and the identities of the shipped ESP images."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import struct
 from zipfile import BadZipFile, ZipFile
@@ -87,7 +88,38 @@ def check_image_pair(directory, base, variant, version):
         raise ValueError(f'{factory_name}: unexpected data after the ota_0 application')
 
 
-def check_assets(directory, version, variants):
+def check_s3_config(build, variant):
+    """Check IDF's effective configuration after the last reconfigure."""
+    config = json.loads((build / 'config/sdkconfig.json').read_text(encoding='utf-8'))
+    ws4 = variant == 'panels3-ws4'
+    expected = {
+        'IDF_TARGET': 'esp32s3',
+        'APP_PANEL_VARIANT_S3_480': True,
+        'APP_PANEL_S3_WS4': ws4,
+        'ESPTOOLPY_FLASHSIZE_16MB': True,
+        'PARTITION_TABLE_CUSTOM_FILENAME': 'config/partitions.panels3.csv',
+        'BOOTLOADER_APP_ROLLBACK_ENABLE': True,
+        'SPIRAM_BOOT_INIT': True,
+        'SPIRAM_MODE_OCT': True,
+        'SPIRAM_SPEED_80M': True,
+        'SPIRAM_XIP_FROM_PSRAM': True,
+        'SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY': ws4,
+        'ESP_CONSOLE_USB_SERIAL_JTAG': ws4,
+        'ESP_CONSOLE_UART_DEFAULT': not ws4,
+        'LCD_RGB_ISR_IRAM_SAFE': True,
+        'LCD_RGB_RESTART_IN_VSYNC': False,
+    }
+    for key, value in expected.items():
+        if config.get(key) != value:
+            raise ValueError(f'{variant}: expected CONFIG_{key}={value}, got {config.get(key)}')
+    for key in ('APP_WS4_RGB_DIAGNOSTICS', 'ESP_HOSTED', 'APP_FEATURE_VOICE_ASSISTANT'):
+        if config.get(key):
+            raise ValueError(f'{variant}: disable CONFIG_{key} for release')
+    console = 'USB Serial/JTAG' if ws4 else 'UART'
+    print(f'Verified {variant} sdkconfig: {console}, octal PSRAM 80 MHz, RGB restart at every VSYNC disabled')
+
+
+def check_assets(directory, version, variants, build_root=None):
     if not version or len(variants) != len(set(variants)) or set(variants) - VARIANTS.keys():
         raise ValueError('expected a release version and unique, supported variants')
     bases = {v: f'betta86-ha-panel-{version}-{v}' for v in variants}
@@ -113,6 +145,8 @@ def check_assets(directory, version, variants):
     if sorted(line.replace(' *', '  ', 1) for line in reported) != sorted(sums):
         raise ValueError('SHA256SUMS does not match the release assets')
     for variant, base in bases.items():
+        if build_root is not None and variant in ('panels3', 'panels3-ws4'):
+            check_s3_config(build_root / variant, variant)
         check_image_pair(directory, base, variant, version)
     if voice:
         with ZipFile(directory / 'chinese-font.zip') as font:
@@ -127,9 +161,10 @@ def main():
     parser.add_argument('version')
     parser.add_argument('directory', type=Path)
     parser.add_argument('variants', nargs='*', help='omit to require all default variants')
+    parser.add_argument('--build-root', type=Path, help='also verify S3 profiles against the local IDF builds')
     args = parser.parse_args()
     try:
-        check_assets(args.directory, args.version, args.variants or VARIANTS)
+        check_assets(args.directory, args.version, args.variants or VARIANTS, args.build_root)
     except (ValueError, OSError, BadZipFile) as exc:
         parser.exit(1, f'{parser.prog}: {exc}\n')
 

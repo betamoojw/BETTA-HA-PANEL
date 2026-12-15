@@ -7,6 +7,7 @@ import hashlib
 import json
 from operator import xor
 from pathlib import Path
+import re
 import shlex
 import shutil
 import struct
@@ -34,6 +35,19 @@ PARTITIONS = {'paneljc': '.paneljc', 'paneljc-v2': '.paneljc', 'tab5': '.tab5', 
 VERSION = 'v0.9.2'
 FONT_ZIP = 'chinese-font.zip'
 FONT_NAME = 'noto_cjk_reply.ttf.gz'
+
+
+def s3_config(variant):
+    ws4 = variant == 'panels3-ws4'
+    return {
+        'IDF_TARGET': 'esp32s3', 'APP_PANEL_VARIANT_S3_480': True, 'APP_PANEL_S3_WS4': ws4,
+        'ESPTOOLPY_FLASHSIZE_16MB': True, 'PARTITION_TABLE_CUSTOM_FILENAME': 'config/partitions.panels3.csv',
+        'BOOTLOADER_APP_ROLLBACK_ENABLE': True, 'SPIRAM_BOOT_INIT': True,
+        'ESP_CONSOLE_USB_SERIAL_JTAG': ws4, 'ESP_CONSOLE_UART_DEFAULT': not ws4,
+        'SPIRAM_MODE_OCT': True, 'SPIRAM_SPEED_80M': True, 'SPIRAM_XIP_FROM_PSRAM': True,
+        'SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY': ws4, 'LCD_RGB_ISR_IRAM_SAFE': True,
+        'LCD_RGB_RESTART_IN_VSYNC': False,
+    }
 
 
 def esp_image(chip, project=None, *, version=VERSION, flash_mb=16):
@@ -115,6 +129,9 @@ class ReleasePackagingTests(unittest.TestCase):
                 project = PROJECTS[variant]
                 chip, boot_offset = (9, '0x0') if variant in ('panels3', 'panels3-ws4') else (18, '0x2000')
                 flash_mb = 16 if variant in PARTITIONS else 32
+                if chip == 9:
+                    (build / 'config').mkdir()
+                    (build / 'config/sdkconfig.json').write_text(json.dumps(s3_config(variant)))
                 (build / 'project_description.json').write_text(json.dumps({
                     'project_version': VERSION, 'target': 'esp32s3' if chip == 9 else 'esp32p4',
                     'project_name': project, 'app_bin': f'{project}.bin',
@@ -160,6 +177,8 @@ class ReleasePackagingTests(unittest.TestCase):
                 self.assertFalse((out / FONT_ZIP).exists())
                 return
             self.assertEqual(result.returncode, 0, result.stderr)
+            for variant in models.keys() & {'panels3', 'panels3-ws4'}:
+                self.assertIn(f'Verified {variant} sdkconfig:', result.stdout)
             sums = (out / 'SHA256SUMS').read_text().splitlines()
             self.assertCountEqual(sums, [f'{hashlib.sha256(p.read_bytes()).hexdigest()} *{p.name}'
                                          for p in out.iterdir() if p.name != 'SHA256SUMS'])
@@ -191,24 +210,76 @@ class ReleasePackagingTests(unittest.TestCase):
         shared = self.package({**{v: v.encode() for v in VOICE_VARIANTS}, 'panel4': b'stale resource'})
         self.assertEqual(shared, self.package({'panel86-v3': b'current model'}))
 
+    def test_s3_effective_profiles(self):
+        def inspect(out):
+            builds = out.parents[2] / 'build'
+            for variant, key in (
+                ('panels3-ws4', 'LCD_RGB_RESTART_IN_VSYNC'),
+                ('panels3-ws4', 'APP_PANEL_S3_WS4'),
+                ('panels3-ws4', 'ESP_CONSOLE_USB_SERIAL_JTAG'),
+                ('panels3-ws4', 'SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY'),
+                ('panels3-ws4', 'APP_WS4_RGB_DIAGNOSTICS'),
+                ('panels3-ws4', 'BOOTLOADER_APP_ROLLBACK_ENABLE'),
+                ('panels3', 'APP_PANEL_S3_WS4'),
+                ('panels3', 'LCD_RGB_RESTART_IN_VSYNC'),
+                ('panels3', 'ESP_CONSOLE_UART_DEFAULT'),
+                ('panels3', 'SPIRAM_MODE_OCT'),
+                ('panels3', 'ESP_HOSTED'),
+            ):
+                with self.subTest(variant=variant, key=key):
+                    path = builds / variant / 'config/sdkconfig.json'
+                    config = s3_config(variant)
+                    path.write_text(json.dumps({**config, key: not config.get(key)}))
+                    result = subprocess.run([sys.executable, str(ROOT / 'tools/check_release_assets.py'),
+                                             VERSION, str(out), 'panels3', 'panels3-ws4', '--build-root', str(builds)],
+                                            text=True, capture_output=True, timeout=10)
+                    path.write_text(json.dumps(config))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'CONFIG_{key}', result.stderr)
+
+        self.package({'panels3': None, 'panels3-ws4': None}, inspect=inspect)
+
+    def test_release_workflow_and_s3_downloads(self):
+        workflow = (ROOT / '.github/workflows/build.yml').read_text(encoding='utf-8')
+        variants = re.search(r'variant: \[([^\]]+)\]', workflow).group(1)
+        self.assertCountEqual([v.strip() for v in variants.split(',')], PROJECTS)
+        self.assertIn('scripts/package_release.sh "$version" "$VARIANT"', workflow)
+        self.assertIn('git diff --exit-code HEAD -- dependencies.lock.panels3', workflow)
+        self.assertNotIn('CONFIG_LCD_RGB_RESTART_IN_VSYNC', workflow)
+        preview, publish = workflow.split('\n  release:\n')
+        self.assertNotIn('contents: write', preview)
+        self.assertNotIn('gh release create', preview)
+        self.assertIn("github.ref == 'refs/heads/main' && !inputs.dry_run", publish)
+        notes = subprocess.check_output([BASH, str(ROOT / 'scripts/release_body.sh'), VERSION, 'b256db1'],
+                                        encoding='utf-8', timeout=10)
+        for variant in ('panels3', 'panels3-ws4'):
+            for kind in ('factory', 'ota'):
+                self.assertEqual(notes.count(f'betta86-ha-panel-{VERSION}-{variant}.{kind}.bin'), 1)
+
     def test_complete_release_and_rejection_of_mislabeled_assets(self):
         def inspect(out):
-            def verify():
-                return subprocess.run([sys.executable, str(ROOT / 'tools/check_release_assets.py'), VERSION, str(out)],
+            def verify(*variants):
+                return subprocess.run([sys.executable, str(ROOT / 'tools/check_release_assets.py'), VERSION, str(out), *variants],
                                       capture_output=True, text=True, timeout=10)
 
             result = verify()
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('unique', verify('panels3', 'panels3').stderr)
             self.assertIn(f'{2 * len(PROJECTS)} firmware images, 3 wake models, 1 font ZIP', result.stdout)
             manifest = out / 'SHA256SUMS'
             sums = manifest.read_text()
             ota = out / f'betta86-ha-panel-{VERSION}-panels3.ota.bin'
             factory = out / f'betta86-ha-panel-{VERSION}-panels3.factory.bin'
+            ws4_ota = out / f'betta86-ha-panel-{VERSION}-panels3-ws4.ota.bin'
+            ws4_factory = out / f'betta86-ha-panel-{VERSION}-panels3-ws4.factory.bin'
             p4 = out / f'betta86-ha-panel-{VERSION}-panel4.ota.bin'
             factory_bytes = factory.read_bytes()
             ota.rename(ota.with_suffix('.wrong'))
             self.assertIn('asset set mismatch', verify().stderr)
             ota.with_suffix('.wrong').rename(ota)
+            ws4_ota.rename(ws4_ota.with_suffix('.missing'))
+            self.assertIn(ws4_ota.name, verify().stderr)
+            ws4_ota.with_suffix('.missing').rename(ws4_ota)
             manifest.write_text(sums + sums.splitlines()[0] + '\n')
             self.assertIn('SHA256SUMS does not match', verify().stderr)
 
@@ -216,7 +287,9 @@ class ReleasePackagingTests(unittest.TestCase):
                 (ota, p4.read_bytes(), 'wrong application chip ID'),
                 (ota, factory_bytes, 'expected a standalone ESP application'),
                 (ota, ota.read_bytes()[:-1], 'invalid application image digest'),
-                (ota, esp_image(9, PROJECTS['panels3-ws4']), 'application must report'),
+                (ota, ws4_ota.read_bytes(), 'application must report'),
+                (ws4_ota, ota.read_bytes(), 'application must report'),
+                (ws4_factory, factory_bytes, 'ota_0 does not contain the matching OTA image'),
                 (ota, esp_image(9, PROJECTS['panels3'], version='v0.9.1'), 'application must report'),
                 (p4, esp_image(18, PROJECTS['panel10'], flash_mb=32), 'application must report'),
                 (factory, esp_image(18) + factory_bytes[len(esp_image(18)):], 'expected chip ID 9 bootloader'),

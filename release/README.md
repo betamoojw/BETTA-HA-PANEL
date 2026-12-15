@@ -7,8 +7,9 @@ The guide covers display device/revision selection, factory versus OTA files, US
 and Wi-Fi/Home Assistant setup.
 
 Check the asset list of the [release](https://github.com/betamoojw/BETTA-HA-PANEL/releases)
-for your exact variant. Use `panels3` images for the 16 MiB Guition ESP32-S3-4848S040,
-not an earlier P4 image. An older S3 partition table needs USB migration before OTA.
+for your exact variant. The Waveshare [ESP32-S3-Touch-LCD-4 touch](../docs/hardware/panels3-ws4.md)
+uses `panels3-ws4`. The Guition ESP32-S3-4848S040 uses `panels3`. Their images are not interchangeable.
+An older S3 partition table needs USB migration before OTA.
 
 | File | Use |
 | --- | --- |

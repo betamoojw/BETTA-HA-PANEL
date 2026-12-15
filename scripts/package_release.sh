@@ -83,5 +83,5 @@ fi
         sha256sum "${assets[@]}"
     fi > SHA256SUMS
 )
-"$python_cmd" "$root/tools/check_release_assets.py" "$version" "$out" "$@"
+"$python_cmd" "$root/tools/check_release_assets.py" "$version" "$out" "$@" --build-root "$root/build"
 ls -l "$out" | awk 'NR>1 {print $5, $9}'

@@ -49,6 +49,9 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # IDF hashes the checked-out bytes. The pinned KNX component was locked with CRLF.
+          printf '%s\n' 'components/esp_knx_ip/** text=auto eol=crlf' > "$RUNNER_TEMP/knx.gitattributes"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$RUNNER_TEMP/knx.gitattributes"
           if [ "$VARIANT" = panels3 ] || [ "$VARIANT" = panels3-ws4 ]; then
             idf.py --version
             xtensa-esp32s3-elf-gcc --version

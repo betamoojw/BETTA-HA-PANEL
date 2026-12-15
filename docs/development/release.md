@@ -83,6 +83,9 @@ and skip ESP-Hosted C6 and voice resources. Each S3 app must carry its own proje
 Local and CI packaging both verify IDF's generated `config/sdkconfig.json` before accepting the images.
 Both S3 profiles use 80 MHz octal PSRAM and disable per-frame RGB restarts. WS4 uses USB Serial/JTAG,
 external BSS and RGB bounce buffers. Guition keeps its UART console and direct scanout.
+IDF hashes Git component files after checkout. The locked `esp_knx_ip` hash uses CRLF.
+The build step applies a temporary Git attribute to that component only, leaving the source checkout
+and the dependency locks unchanged.
 
 1. It reads `BETTAOS_RELEASE_VERSION` from the root `CMakeLists.txt`. Raise it in the pull request that is meant to release
    (`v0.9.2-rc2` for a test version, `v0.9.2` for a release) and describe it in `docs/release-notes.md`.

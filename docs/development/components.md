@@ -170,7 +170,9 @@ and the Apache-2.0 license are in that directory.
 build at a commit whose manifest differs from the lock). The small edits needed there live in
 `tools/apply_component_patches.py`, never by hand:
 
-- two esp_hosted SDIO fixes (byte-mode TX workaround, bounded `esp_hosted_tx()` queue wait instead of an infinite one),
+- mDNS 1.15.1 keeps the advertised DNS label within 63 bytes when adding or incrementing a conflict suffix,
+- ESP-Hosted SDIO byte-mode TX and bounded TX queue waits on P4. ETH-2RO v1.x also lets the connection owner
+  [stop the bus on a pre-INIT timeout](panel86-mdns-validation.md#sdio-recovery-candidate),
 - compatibility fixes for the older fetched Waveshare BSPs, including panel10,
 - a KNX group listener that routes telegrams to the panel's address index and preserves per-address callbacks on ordinary transport handles,
 - serialized WebSocket polling/close, post-lock connection checks and stalled-frame

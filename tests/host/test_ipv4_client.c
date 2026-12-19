@@ -30,6 +30,7 @@ static struct netif sta, eth, *netif_default, *idf_default;
 static ip_addr_t global_dns[DNS_MAX_SERVERS];
 static const ip_addr_t any;
 static bool in_tcpip;
+static bool lookup_pending;
 static esp_err_t stop_failure;
 #define IP_ADDR_ANY (&any)
 #define lwip_htonl(n) (n)
@@ -57,7 +58,12 @@ static esp_err_t esp_netif_tcpip_exec(esp_err_t (*fn)(void *), void *ctx)
 
 static void dns_setserver_with_netif(esp_netif_t *n, int i, const ip_addr_t *dns) { n->dns[i] = *dns; }
 static void dns_setserver(int i, const ip_addr_t *dns) { global_dns[i] = dns ? *dns : any; }
-static void dns_clear_cache(void) { assert(in_tcpip); }
+static void dns_clear_cache(void)
+{
+    assert(in_tcpip);
+    /* lwIP calls pending DNS callbacks with NULL when clearing the table. */
+    lookup_pending = false;
+}
 static esp_err_t esp_netif_set_dns_info(esp_netif_t *n, int i, const esp_netif_dns_info_t *dns)
 {
     assert(dns->ip.u_addr.ip4.addr);
@@ -124,4 +130,48 @@ int main(void)
     dns_setserver_with_netif(&sta, 0, &(ip_addr_t) {.u_addr.ip4.addr = 0xc0000235});
     ipv4_client_sync_route(&sta);
     assert(netif_default == &sta && global_dns[0].u_addr.ip4.addr == 0xc0000235);
+
+    /* Ethernet gets its lease first. Starting STA DHCP clears global DNS
+     * even while SNTP is resolving its server over Ethernet. */
+    eth.dns[0].u_addr.ip4.addr = 0xc0000235;
+    eth.dns[1].u_addr.ip4.addr = 0xc0000236;
+    ipv4_client_sync_route(&eth);
+    lookup_pending = true;
+    assert(ipv4_client_apply(&sta, &dhcp) == ESP_OK);
+    assert(!global_dns[0].u_addr.ip4.addr && !global_dns[1].u_addr.ip4.addr);
+    ipv4_client_sync_route(&eth);
+    assert(netif_default == &eth && !memcmp(global_dns, eth.dns, sizeof(global_dns)));
+    assert(lookup_pending);
+    memcpy(sta.dns, eth.dns, sizeof(sta.dns));
+    ipv4_client_sync_route(&eth);
+    assert(lookup_pending);
+
+    /* A real handover invalidates queries even with identical DNS. */
+    ipv4_client_sync_route(&sta);
+    assert(!lookup_pending);
+    /* The SDK can update the default or its servers before our callback. */
+    lookup_pending = true;
+    idf_default = netif_default = &eth;
+    ipv4_client_sync_route(&eth);
+    assert(!lookup_pending);
+    lookup_pending = true;
+    eth.dns[0].u_addr.ip4.addr++;
+    global_dns[0] = eth.dns[0];
+    ipv4_client_sync_route(&eth);
+    assert(!lookup_pending);
+    ipv4_client_sync_route(&sta);
+    lookup_pending = true;
+    sta.dns[1].u_addr.ip4.addr++;
+    ipv4_client_sync_route(&sta);
+    assert(!lookup_pending && global_dns[1].u_addr.ip4.addr == sta.dns[1].u_addr.ip4.addr);
+    lookup_pending = true;
+    dns_setserver(0, NULL);
+    dns_setserver(1, NULL);
+    sta.dns[0].u_addr.ip4.addr++;
+    ipv4_client_sync_route(&sta);
+    assert(!lookup_pending && global_dns[0].u_addr.ip4.addr == sta.dns[0].u_addr.ip4.addr);
+    lookup_pending = true;
+    netif_default = NULL; /* lwIP has already removed the default route. */
+    ipv4_client_sync_route(NULL);
+    assert(!lookup_pending && !netif_default && !global_dns[0].u_addr.ip4.addr && !global_dns[1].u_addr.ip4.addr);
 }

@@ -141,9 +141,7 @@ void time_sync_refresh_route(void)
 
 bool time_sync_wait_for_sync(uint32_t timeout_ms)
 {
-    const uint32_t step_ms = 500;
-    uint32_t waited = 0;
-    while (waited < timeout_ms)
+    for (;;)
     {
         time_t now = 0;
         struct tm info = {0};
@@ -154,9 +152,13 @@ bool time_sync_wait_for_sync(uint32_t timeout_ms)
             ESP_LOGI(TAG_TIME, "Time synchronized");
             return true;
         }
-        vTaskDelay(pdMS_TO_TICKS(step_ms));
-        waited += step_ms;
+        if (!timeout_ms)
+        {
+            ESP_LOGW(TAG_TIME, "Time synchronization timeout");
+            return false;
+        }
+        const uint32_t delay_ms = timeout_ms < 500 ? timeout_ms : 500;
+        vTaskDelay(pdMS_TO_TICKS(delay_ms));
+        timeout_ms -= delay_ms;
     }
-    ESP_LOGW(TAG_TIME, "Time synchronization timeout");
-    return false;
 }

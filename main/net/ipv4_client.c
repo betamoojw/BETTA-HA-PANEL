@@ -74,10 +74,13 @@ void ipv4_client_forget_lease(esp_netif_t *netif)
 
 static esp_err_t select_route(void *arg)
 {
+    /* Owned by the TCP/IP thread, like lwIP's global resolver table. */
+    static esp_netif_t *dns_owner;
+    static esp_netif_dns_info_t applied_dns[2];
     esp_netif_t *netif = arg;
     if (!netif)
     {
-        if (netif_default)
+        if (netif_default || dns_owner)
         {
             /* esp_netif_set_default_netif does not accept NULL in IDF 6.1.1. */
             netif_set_default(NULL);
@@ -86,22 +89,37 @@ static esp_err_t select_route(void *arg)
                 dns_setserver(i, NULL);
             }
             dns_clear_cache();
+            dns_owner = NULL;
         }
         return ESP_OK;
     }
-    bool sync = netif != esp_netif_get_default_netif() || netif_default != esp_netif_get_netif_impl(netif);
-    for (esp_netif_dns_type_t i = ESP_NETIF_DNS_MAIN; !sync && i <= ESP_NETIF_DNS_BACKUP; ++i)
+    const bool route_changed = netif != esp_netif_get_default_netif() || netif_default != esp_netif_get_netif_impl(netif);
+    bool sync = route_changed;
+    esp_netif_dns_info_t expected[2] = {0};
+    for (esp_netif_dns_type_t i = ESP_NETIF_DNS_MAIN; i <= ESP_NETIF_DNS_BACKUP; ++i)
     {
-        esp_netif_dns_info_t expected = {0}, current = {0};
-        if (esp_netif_get_dns_info(netif, i, &expected) == ESP_OK && esp_netif_get_dns_info(NULL, i, &current) == ESP_OK)
+        ESP_RETURN_ON_ERROR(esp_netif_get_dns_info(netif, i, &expected[i]), TAG, "read interface DNS");
+        if (!sync)
         {
-            sync = memcmp(&expected.ip, &current.ip, sizeof(current.ip)) != 0;
+            esp_netif_dns_info_t current = {0};
+            ESP_RETURN_ON_ERROR(esp_netif_get_dns_info(NULL, i, &current), TAG, "read global DNS");
+            sync = memcmp(&expected[i].ip, &current.ip, sizeof(current.ip)) != 0;
         }
     }
     if (sync)
     {
         ESP_RETURN_ON_ERROR(esp_netif_set_default_netif(netif), TAG, "select network route");
-        dns_clear_cache();
+    }
+    /* Starting DHCP on a standby interface clears global DNS. Restoring the
+     * same servers must not cancel in-flight lookups via dns_clear_cache(). */
+    if (route_changed || netif != dns_owner || memcmp(expected, applied_dns, sizeof(expected)))
+    {
+        if (dns_owner || sync)
+        {
+            dns_clear_cache();
+        }
+        dns_owner = netif;
+        memcpy(applied_dns, expected, sizeof(expected));
     }
     return ESP_OK;
 }

@@ -26,6 +26,44 @@ On 2026-12-03 the `panel86-v1` working-tree build with ESP-IDF 6.1.1 reported `e
 - **Serial and HTTP.** In 150.194 s of UART, the owner’s cable removal registered at 59.988 s, link up at 71.987 s and the same IPv4 address at 73.007 s. The editor and screenshot endpoint responded again after DHCP. One previously observed MAC-type diagnostic appeared. There was one application boot and no recorded panic, watchdog reset or GPIO27 conflict.
 - **Data and I/O.** The layout, KNX registry, login state and board I/O status matched the pre-flash API bytes. Persisted settings matched. The zero-page layout contained no charts for a history comparison. Both relay commands read off and RS485 read 115200 baud. No Wi-Fi station was configured on this unit.
 
+### COM27 startup time with dual DHCP
+
+On 2026-12-19 the owner saw the correct date and time when the flip clock first appeared on the P4 v1.3.
+Ethernet stayed preferred. Both interfaces kept DHCP, the same gateway and the same DNS server pair.
+Both builds used ESP-IDF 6.1.1, `pool.ntp.org` and an eight-second startup wait.
+
+| Event after reset | Previous BIN `d695685d` | Updated BIN `ad2c369c` |
+| --- | ---: | ---: |
+| IP101 link up | 10.537 s | 10.545 s |
+| Ethernet address | 11.550 s | 11.555 s |
+| Wi-Fi address | 17.986 s | 17.977 s |
+| Startup clock check | Timeout at 21.708 s | Synchronized at 16.178 s |
+| HTTP clock status | Invalid at 37.659 s, valid by 106.495 s | Valid on the first successful read at 16.821 s |
+
+**Timing and limits.** The host timed UART lines and HTTP responses from each reset with a monotonic clock.
+In the new run, three early version requests timed out before the web service responded.
+All 12 clock reads through 125.697 s returned `clock_valid=true`. The 140.799 s serial capture contained one
+successful startup check and no clock timeout. These measurements bound when the panel reported a valid clock.
+
+The Wi-Fi host saw 629 HTTP packets involving the panel and no DNS or SNTP packets.
+It had no gateway capture or mirrored port. **The DNS race remains unconfirmed on hardware.**
+This boot synchronized before the station obtained a lease. To verify an overlap, capture DNS and UDP 123
+on both uplinks at the gateway or mirror port and correlate them with DHCP and the UART reset marker.
+
+**Offline evidence.** Starting DHCP on a standby interface can clear the global resolver list.
+The host regression keeps a lookup pending while the panel restores the same servers on the same route.
+Switching routes, changing the resolver pair or losing the route still invalidates pending lookups.
+The simulated clock also checks a valid time arriving at 7.8 s and a timeout with SNTP still running.
+
+**Image and data.** Both builds reported `574e320b-dirty`. The new v0.9.2 API stamp was `15:21:12`
+and the running ELF prefix was `ac6a70a10`. The BIN was 6,600,208 bytes, leaving 215,536 bytes per OTA slot.
+Its SHA-256 was `ad2c369cd9d7834b81cae5bd36eca54a247ad7089867b1d5392090db3fdf628b`.
+After verifying a 32 MiB backup, only `ota_0` was written. The complete 6,815,744-byte readback
+matched the expected slot with SHA-256 `4f4d54ef7f4413ae07ed6a2842d6e3a662b420cfc97b102231372af0aa6869b9`.
+All six other partitions and the reconstructed whole-device digest matched before reset.
+At uptimes 29 s and 126 s the same image was valid on `ota_0` with no rollback.
+Layout, KNX registry and stored configuration were preserved. There were no local chart samples to compare.
+
 ## Device and image identity
 
 | Physical ETH-2RO | Expected application project | Silicon and image range in `/api/version` | Build profile |

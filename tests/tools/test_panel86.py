@@ -75,6 +75,12 @@ class Panel86Tests(unittest.TestCase):
         ])]
         self.run_c("test_ipv4_client.c", units)
 
+    def test_sntp_route_and_boot_wait(self):
+        units = [("net/net_mgr.c", ["net_mgr_connection_changed"]),
+                 ("net/time_sync.c", ["time_sync_refresh_route", "time_sync_wait_for_sync"])]
+        self.run_c("test_time_sync.c", units, flags=("-Itests/knx/stubs/network",),
+                   stub_headers=("cJSON.h", "sdkconfig.h"))
+
     def test_device_identity_mac(self):
         units = [("net/net_mgr.c", ["net_mgr_active_netif"]),
                  ("net/wifi_mgr.c", ["wifi_mgr_get_sta_mac"]),

@@ -2118,6 +2118,8 @@ Object.assign(WEB_I18N_BUILTIN["de"], {
   "network.reset_pending": "Standardwerte gewählt. Innerhalb von 3 Minuten nach dem Speichern bestätigen, sonst werden die Änderungen zurückgesetzt.",
   "network.ap_replace": "Die Bestätigung ersetzt das eigene Kennwort durch ein automatisch erzeugtes.",
   "network.ap": "WLAN-Zugangspunkt",
+  "network.mdns": "mDNS-Adresse (zum Deaktivieren leer lassen)",
+  "network.invalid_hostname": "1–63 Buchstaben (A–Z), Ziffern oder Bindestriche. Kein Bindestrich am Anfang oder Ende. Ohne .local.",
   "network.ap_policy": "Betriebsart des Zugangspunkts",
   "network.ap_auto": "Automatisch (Einrichtung und Wiederherstellung)",
   "network.ap_always": "Immer an (Verwaltung)",

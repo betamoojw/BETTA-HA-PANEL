@@ -19,6 +19,8 @@ static bool fail_public_write, namespace_missing;
 static unsigned json_alloc, fail_json;
 static void *json_malloc(size_t n) { if (++json_alloc == fail_json) return NULL; return malloc(n); }
 static bool gate_available = true, validation_ok = true;
+static unsigned mac_reads;
+static bool fail_mac;
 static unsigned char blobs[4][2048];
 static size_t blob_lengths[4];
 static char legacy_values[3][512];
@@ -47,6 +49,14 @@ static size_t storage_strlcpy(char *out, const char *text, size_t capacity)
 #include "ui/ui_conn_endpoint.h"
 #undef fopen
 #undef calloc
+
+esp_err_t esp_efuse_mac_get_default(uint8_t *mac)
+{
+    ++mac_reads;
+    if (fail_mac) return ESP_FAIL;
+    memcpy(mac, (uint8_t[]){0x02, 0xab, 0xcd, 0x00, 0x01, 0xaf}, 6);
+    return ESP_OK;
+}
 
 static FILE *storage_fopen(const char *path, const char *mode)
 {
@@ -192,6 +202,65 @@ static network_field_error_t merge_network(runtime_settings_t *settings, const c
     return error;
 }
 
+static void check_mdns_persistence(void)
+{
+    baseline();
+    runtime_settings_t settings, saved;
+    fail_mac = true;
+    assert(runtime_settings_init() == ESP_OK && writes == 0);
+    assert(runtime_settings_load(&settings) == ESP_OK && !settings.mdns_hostname[0]);
+    fail_mac = false;
+    baseline();
+    public_file[0] = '\0';
+    assert(runtime_settings_init() == ESP_OK && strstr(public_file, "\"mdns_hostname\":\"betta-0001af\""));
+    assert(runtime_settings_load(&settings) == ESP_OK && !strcmp(settings.mdns_hostname, "betta-0001af"));
+
+    baseline();
+    mac_reads = 0;
+    assert(runtime_settings_init() == ESP_OK && writes == 0);
+    assert(runtime_settings_load(&settings) == ESP_OK && !strcmp(settings.mdns_hostname, "betta-0001af"));
+    assert(runtime_settings_load(&saved) == ESP_OK && !strcmp(saved.mdns_hostname, settings.mdns_hostname));
+    assert(mac_reads == 1);
+    assert(!merge_network(&settings, "{\"mdns_hostname\":\"Betta-55A9A8\"}").code);
+    assert(!strcmp(settings.mdns_hostname, "betta-55a9a8"));
+    assert(!network_settings_changes(&saved, &settings));
+    assert(runtime_settings_save(&settings) == ESP_OK);
+    assert(runtime_settings_init() == ESP_OK);
+    assert(runtime_settings_load(&saved) == ESP_OK && !strcmp(saved.mdns_hostname, "betta-55a9a8"));
+    assert(!merge_network(&saved, "{\"wifi\":{\"ap\":{\"policy\":\"always\"}}}").code);
+    assert(!strcmp(saved.mdns_hostname, "betta-55a9a8"));
+
+    static const struct { const char *input, *error; } invalid[] = {
+        {"{\"mdns_hostname\":true}", "invalid_type"},
+        {"{\"mdns_hostname\":null}", "invalid_type"},
+        {"{\"mdns_hostname\":\"a\",\"mdns_hostname\":\"b\"}", "duplicate_field"},
+        {"{\"mdns_hostname\":\"-panel\"}", "invalid_hostname"},
+        {"{\"mdns_hostname\":\"panel-\"}", "invalid_hostname"},
+        {"{\"mdns_hostname\":\"panel.local\"}", "invalid_hostname"},
+        {"{\"mdns_hostname\":\"http://panel\"}", "invalid_hostname"},
+        {"{\"mdns_hostname\":\"panel name\"}", "invalid_hostname"},
+        {"{\"mdns_hostname\":\"a_b\"}", "invalid_hostname"},
+        {"{\"mdns_hostname\":\"\\u00e9\"}", "invalid_hostname"},
+        {"{\"mdns_hostname\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}", "invalid_hostname"},
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        network_field_error_t error = merge_network(&saved, invalid[i].input);
+        assert(error.code && !strcmp(error.field, "mdns_hostname") && !strcmp(error.code, invalid[i].error));
+        assert(!strcmp(saved.mdns_hostname, "betta-55a9a8"));
+    }
+    const char embedded[] = "{\"mdns_hostname\":\"panel\\u0000junk\"}";
+    assert(!network_settings_json_text(embedded, sizeof(embedded) - 1));
+    assert(!merge_network(&saved, "{\"mdns_hostname\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\"}").code);
+    assert(strlen(saved.mdns_hostname) == 63);
+    assert(runtime_settings_save(&saved) == ESP_OK && runtime_settings_load(&settings) == ESP_OK);
+    assert(!strcmp(settings.mdns_hostname, saved.mdns_hostname));
+    assert(!merge_network(&settings, "{\"mdns_hostname\":\"\"}").code && !network_settings_changes(&saved, &settings));
+    assert(runtime_settings_save(&settings) == ESP_OK && runtime_settings_init() == ESP_OK);
+    assert(runtime_settings_load(&saved) == ESP_OK);
+    assert(!saved.mdns_hostname[0] && !strcmp(saved.wifi_password, "old-wifi") && !strcmp(saved.ha_access_token, "old-token"));
+    puts("mDNS settings: factory MAC defaults, migration, validation, rename, disable and preserved credentials passed");
+}
+
 static void check_network_persistence(void)
 {
     baseline();
@@ -268,6 +337,7 @@ static void check_network_size(void)
     FILL(wifi_password, 'f');
     FILL(wifi_bssid, 'A');
     FILL(wifi_ap_password, '"');
+    FILL(mdns_hostname, 'a');
     FILL(ha_ws_url, '"');
     memcpy(settings.ha_ws_url, "wss://", 6);
     FILL(ha_access_token, '"');
@@ -421,6 +491,7 @@ static void check_popup_endpoints(void)
 int main(void)
 {
     check_network_size();
+    check_mdns_persistence();
     check_network_persistence();
     check_clock_persistence();
     check_ha_setup();

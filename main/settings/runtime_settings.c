@@ -18,11 +18,12 @@
 
 #include "cJSON.h"
 #include "esp_log.h"
-#include <stdatomic.h>
+#include "esp_mac.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "settings/runtime_secrets.h"
 #include "util/flash_gate.h"
+#include <stdatomic.h>
 
 #include "settings/i18n_store.h"
 #include "util/atomic_file.h"
@@ -33,6 +34,8 @@
 #define SETTINGS_LOCK_WAIT_MS 2000U
 /** @brief Serialize public settings and the corresponding secret generation. */
 static _Atomic(SemaphoreHandle_t) s_settings_lock;
+/* Derived once at startup, independent of which network interfaces are running. */
+static char s_default_mdns_hostname[sizeof("betta-xxxxxx")];
 
 static esp_err_t settings_lock(bool writing)
 {
@@ -824,6 +827,8 @@ void runtime_settings_set_defaults(runtime_settings_t *out)
     memset(out, 0, sizeof(*out));
     out->wifi_ipv4.enabled = true;
     out->ethernet_ipv4.enabled = true;
+    /* Missing fields inherit this label. An explicitly saved empty string disables mDNS. */
+    strcpy(out->mdns_hostname, s_default_mdns_hostname);
 
     if (!is_placeholder(APP_WIFI_SSID))
     {
@@ -1094,6 +1099,11 @@ esp_err_t runtime_settings_save_revision(const runtime_settings_t *settings, uin
 
 esp_err_t runtime_settings_init(void)
 {
+    uint8_t mac[6];
+    if (esp_efuse_mac_get_default(mac) == ESP_OK)
+    {
+        snprintf(s_default_mdns_hostname, sizeof(s_default_mdns_hostname), "betta-%02x%02x%02x", mac[3], mac[4], mac[5]);
+    }
     runtime_settings_t *settings = calloc(1, sizeof(runtime_settings_t));
     if (settings == NULL)
     {

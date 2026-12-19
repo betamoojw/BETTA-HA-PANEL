@@ -104,6 +104,15 @@
 }
 
 .network-settings p.meta { margin: 0; }
+.network-mdns {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 0.85rem;
+}
+.network-mdns input { min-width: 0; }
 .network-details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
 .network-details:has(dl:empty) { display: none; }
 .network-details .kv-list { grid-template-columns: minmax(0, auto) minmax(0, 1fr); overflow-wrap: anywhere; }

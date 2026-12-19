@@ -2,6 +2,7 @@
 # LCD-4B display/touch and hosted Wi-Fi, plus the bottom board's Ethernet PHY.
 dependencies:
   idf: ">=6.1.1"
+  espressif/mdns: "1.15.1"
   esp_knx_ip:
     git: https://github.com/betamoojw/esp32_knx_ip.git
     path: components/esp_knx_ip

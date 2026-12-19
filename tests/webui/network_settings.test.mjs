@@ -54,7 +54,7 @@ function setup(features = fullFeatures, initial = saved, schema = 1) {
   for (const id of ["networkProfileTemplate", "networkApplyTemplate"]) htmlModel[id] = { content: { cloneNode: () => ({}) } };
   for (const id of ["settingsNetworkApPolicy", "settingsNetworkApPassword", "settingsNetworkApClearPassword",
     "settingsNetworkApError", "settingsNetworkApClearRow", "settingsNetworkApPasswordInfo", "settingsNetworkApInfo", "settingsEthernetInfo",
-    "settingsWifiDetails", "settingsEthernetDetails",
+    "settingsWifiDetails", "settingsEthernetDetails", "settingsMdnsHostname", "settingsMdnsError", "settingsMdnsGroup",
     "settingsNetworkOverview", "settingsNetworkDraftInfo", "settingsNetworkWifiGroup", "settingsNetworkEthernetGroup",
     "settingsNetworkApGroup", "settingsNetworkReset", "settingsWifiCredentials", "provWifiCredentials",
     "provWifiStationFields", "provisioningNetworkApPolicy",
@@ -110,6 +110,126 @@ function setup(features = fullFeatures, initial = saved, schema = 1) {
     field(scope, iface, key) { return run(`networkDrafts.${scope}.profiles.${iface}.fields.${key}`); },
   };
 }
+
+test("mDNS shows the panel's editable default and preserves a deliberate blank after reload", async () => {
+  const s = setup(fullFeatures, { ...saved, mdns_hostname: "betta-00a1b2" });
+  const field = s.html.settingsMdnsHostname;
+  assert.equal(field.value, "betta-00a1b2");
+  assert.equal(field.disabled, false);
+  await s.save();
+  assert.equal(s.payloads()[0].mdns_hostname, undefined);
+  field.value = "";
+  field.fire("input");
+  await s.save();
+  assert.equal(s.payloads()[1].mdns_hostname, "");
+  const reload = setup(fullFeatures, { ...saved, mdns_hostname: s.payloads()[1].mdns_hostname });
+  assert.equal(reload.html.settingsMdnsHostname.value, "");
+  assert.equal(reload.run("settingsForBackup(editor.settings).mdns_hostname"), "");
+});
+
+test("mDNS name saves and reloads on Wi-Fi and dual-network boards, with blank disabling it", async () => {
+  for (const features of [fullFeatures, {wifi: true, wifi_ipv4: true, wifi_ap: true}]) {
+    const s = setup(features, { ...saved, mdns_hostname: "" });
+    assert.equal(s.html.settingsMdnsGroup.hidden, false);
+    const field = s.html.settingsMdnsHostname;
+    assert.equal(field.value, "");
+    field.value = "Betta-55A9A8";
+    field.fire("input");
+    assert.equal(s.run("editor.settingsDirty"), true);
+    assert.equal(s.html.settingsNetworkDraftInfo.hidden, true); // No 180-second address trial.
+    await s.save();
+    const [payload] = s.payloads();
+    assert.equal(payload.mdns_hostname, "betta-55a9a8");
+    assert.equal(payload.wifi, undefined);
+    assert.equal(payload.ethernet, undefined);
+    assert.equal(payload.reboot, "auto");
+    assert.equal(field.value, payload.mdns_hostname);
+    assert.equal(s.run("editor.settingsDirty"), false);
+    await s.save();
+    assert.equal(s.payloads()[1].mdns_hostname, undefined);
+    const reload = setup(features, { ...saved, mdns_hostname: payload.mdns_hostname });
+    reload.html.settingsNetworkReset.fire("click");
+    assert.equal(reload.html.settingsMdnsHostname.value, "betta-55a9a8");
+    field.value = "";
+    field.fire("input");
+    await s.save();
+    assert.equal(s.payloads()[2].mdns_hostname, "");
+    assert.equal(s.run("editor.settings.mdns_hostname"), "");
+  }
+});
+
+test("mDNS validates one label before settings or backup writes and skips unsupported panels", async () => {
+  const s = setup(fullFeatures, { ...saved, mdns_hostname: "room" });
+  const field = s.html.settingsMdnsHostname;
+  for (const name of ["-edge", "edge-", "bad name", "a.local", "http://a", "_", "墙", "a".repeat(64)]) {
+    field.value = name;
+    field.fire("input");
+    await s.save();
+    assert.equal(field.attrs["aria-invalid"], "true");
+    assert.equal(s.html.settingsMdnsError.hidden, false);
+    assert.equal(s.requests.length, 0);
+  }
+  for (const name of ["a", "a".repeat(63)]) {
+    field.value = name;
+    field.fire("input");
+    await s.save();
+    assert.equal(s.html.settingsMdnsError.hidden, true);
+    assert.equal(s.payloads().at(-1).mdns_hostname, name);
+    assert.equal(s.run("settingsForBackup(editor.settings).mdns_hostname"), name);
+  }
+  assert.throws(() => s.run('sanitizeNetworkRestore({ mdns_hostname: "http://panel" }, [])'), /invalid_hostname/);
+  const legacy = setup();
+  assert.equal(legacy.html.settingsMdnsGroup.hidden, true);
+  assert.equal(legacy.run("settingsForBackup(editor.settings).mdns_hostname"), undefined);
+  legacy.run('const skipped = [], restore = {mdns_hostname: "panel"}; sanitizeNetworkRestore(restore, skipped)');
+  assert.equal(legacy.run("restore.mdns_hostname"), undefined);
+  assert.equal(legacy.run("skipped[0]"), "mdns_hostname");
+  legacy.html.settingsMdnsHostname.value = "unsupported";
+  await legacy.save();
+  assert.equal(legacy.payloads()[0].mdns_hostname, undefined);
+  s.run('userAccess.role = "viewer"; syncNetworkFormVisibility()');
+  assert.equal(s.html.settingsMdnsGroup.hidden, true);
+});
+
+test("a late settings read and a rolled-back network trial preserve the mDNS draft", async () => {
+  const s = setup(fullFeatures, { ...saved, mdns_hostname: "before" });
+  const read = reopenNetwork(s, "settings");
+  await new Promise(resolve => setImmediate(resolve));
+  const field = s.html.settingsMdnsHostname;
+  field.value = "after";
+  field.fire("input");
+  s.run("releaseRead()");
+  await read;
+  assert.equal(field.value, "after");
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPolicy.fire("change");
+  s.response(() => ({ ok: true, json: async () => ({ network_apply: { state: "pending" } }) }));
+  await s.save();
+  s.run("receiveNetworkStatus({ apply: { state: 'rolled_back' } })");
+  assert.equal(s.run("editor.settings.mdns_hostname"), "before");
+  assert.equal(field.value, "after");
+  await s.save();
+  assert.equal(s.payloads()[1].mdns_hostname, "after");
+  s.run("receiveNetworkStatus({ apply: { state: 'confirmed' } })");
+  assert.equal(s.run("editor.settings.mdns_hostname"), "after");
+});
+
+test("a network trial confirmed in another window keeps the new mDNS name across renders", async () => {
+  for (const name of ["new-name", ""]) {
+    const network = { connected: true, apply: { state: "awaiting_confirmation", confirmable: true } };
+    const s = setup(fullFeatures, { ...saved, network, mdns_hostname: "old-name" });
+    const confirmed = { connected: true, apply: { state: "confirmed" } };
+    s.response(path => ({ ok: true, json: async () => path === "/api/settings"
+      ? { ...saved, network: confirmed, mdns_hostname: name } : { network: confirmed } }));
+    await s.poll();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(s.html.settingsMdnsHostname.value, name);
+    s.run("renderSettings()");
+    assert.equal(s.html.settingsMdnsHostname.value, name);
+    assert.equal(s.run("settingsFormSnapshot() === editor.settingsBaseline"), true);
+    assert.deepEqual(s.payloads(), []);
+  }
+});
 
 test("independent IPv4 edits are partial, retained when disabled or switched to DHCP, and loaded back", async () => {
   const s = setup();

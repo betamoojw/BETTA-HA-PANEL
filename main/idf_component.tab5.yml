@@ -13,6 +13,7 @@ dependencies:
     version: 19059496b9c8230cf7473f6b729d2176350d1eb6
   # Same pins as the other manifests (see idf_component.panel4.yml for why they are exact).
   idf: ">=5.5"
+  espressif/mdns: "1.15.1"
   espressif/esp_wifi_remote:
     version: "1.6.5"
     rules:

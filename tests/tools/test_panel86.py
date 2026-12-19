@@ -51,6 +51,13 @@ class Panel86Tests(unittest.TestCase):
                             "tests/host/" + fixture, *files, "-o", str(exe)], cwd=ROOT, check=True)
             subprocess.run([str(exe), *args], cwd=ROOT, check=True, timeout=15)
 
+    def test_mdns_conflict_label(self):
+        # Exercise the same writes as the locked component, including 9 -> 10.
+        writes = [args[1] for component, path, _, _, args, *_ in PATCHES
+                  if component == "espressif__mdns" and path == "mdns_receive.c"]
+        first, increment = writes
+        self.run_c("test_mdns_conflict.c", [], snippets={"first.inc": first, "increment.inc": increment})
+
     def test_sdio_pre_init_timeout(self):
         # Compile the exact before/after blocks without needing the IDF component cache on CI.
         patches = [args for _, path, label, _, args, *_ in PATCHES

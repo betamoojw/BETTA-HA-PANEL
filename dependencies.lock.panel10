@@ -556,6 +556,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.10.0
+  espressif/mdns:
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.15.1
   espressif/mqtt:
     component_hash: fb18bc3b65aa8c94693a9811ffc322cca8a65d92d5ec84983d3e385080e3969c
     dependencies:
@@ -745,6 +755,7 @@ direct_dependencies:
 - espressif/esp_codec_dev
 - espressif/esp_hosted
 - espressif/esp_lcd_touch
+- espressif/esp_lcd_touch_gt911
 - espressif/esp_lvgl_adapter
 - espressif/esp_sccb_intf
 - espressif/esp_video
@@ -752,6 +763,7 @@ direct_dependencies:
 - espressif/esp_wifi_remote
 - espressif/ip101
 - espressif/libpng
+- espressif/mdns
 - espressif/mqtt
 - espressif/usb
 - espressif/zlib
@@ -759,6 +771,6 @@ direct_dependencies:
 - joltwallet/littlefs
 - lvgl/lvgl
 - waveshare/esp32_p4_wifi6_touch_lcd_x
-manifest_hash: 5b574f0d22a4ceed78be6ccb2adefe777e3544f2317d6af179cdb9b0286276be
+manifest_hash: ce1556d05c667064f69616baa767a9ca65eab5cc1c692fdd2d171c52687946f2
 target: esp32p4
 version: 3.0.0

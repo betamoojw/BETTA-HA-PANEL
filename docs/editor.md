@@ -198,12 +198,12 @@ Network changes that affect access are tried before they are saved permanently. 
 
 ### Network settings
 
-**Settings → Network** shows the current uplink and each interface's connection status.
-Open **Connection details** under Wi-Fi or Ethernet for the link, MAC address and assigned network parameters.
-On Wi-Fi you can also check the channel, BSSID and whether the panel has a saved password.
-If several access points share a network name, use the BSSID to identify the one you want.
-Ethernet takes priority only once it has a usable address. An unplugged cable or missing DHCP server does not take over from working Wi-Fi.
+**Settings → Network** shows the active connection. Ethernet takes priority once it has a usable address.
+**Connection details** shows link, MAC and IP settings. Wi-Fi also shows the channel, BSSID and saved password status.
 
+- **mDNS address** defaults to `betta-` plus the last six hex digits of the panel's factory MAC. For example,
+  `…:55:A9:A8` gives `http://betta-55a9a8.local/`. Save a different name to rename it or clear it to turn mDNS off.
+  A name conflict may add `-2`. Open the panel by IP to rename it or if `.local` names do not resolve.
 - **Wi-Fi station** and **Ethernet** have separate enable switches and IPv4 profiles. Use DHCP unless you know an unused address
   and the subnet mask. A gateway is optional; without one, access is limited to the local subnet. Use an IP address instead of a
   hostname if no DNS server can resolve it. Switching to DHCP or disabling an interface keeps valid static entries
@@ -217,10 +217,10 @@ Ethernet takes priority only once it has a usable address. An unplugged cable or
   Use the administrator's password or read the generated one in the panel's network popup.
   If an older configuration left both connections off, join the access point and enable one connection before saving network changes.
 - **Reset IPv4 and access point options** edits the form only. It enables supported uplinks, selects DHCP, clears static entries,
-  and selects automatic access point mode with a generated passphrase. Wi-Fi station credentials stay unchanged.
+  and selects automatic access point mode with a generated passphrase. Wi-Fi credentials and the mDNS name stay unchanged.
   You can reset or edit the form as soon as you reopen Settings. A pending read keeps your changes.
   Select **Save** to apply. If a trial rolls back, the same open form keeps the reset choices for another attempt.
-- After saving, reconnect if needed and select **Confirm network settings**. A changed, enabled uplink must be
+- For changes that start a network trial, reconnect if needed and select **Confirm network settings**. A changed, enabled uplink must be
   ready; for example, a working cable alone does not confirm new Wi-Fi credentials. If a DHCP address is not known in advance,
   find it on the panel or router. Unconfirmed changes roll back after three minutes, including if the browser closes. Power loss
   before confirmation resumes the last saved configuration.

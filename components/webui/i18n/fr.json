@@ -2217,6 +2217,8 @@
   "network.reset_pending": "Réglages par défaut sélectionnés. Confirmez dans les 3 minutes après l’enregistrement ou les changements seront annulés.",
   "network.ap_replace": "La confirmation remplacera votre mot de passe par un mot de passe généré.",
   "network.ap": "Point d’accès",
+  "network.mdns": "Adresse mDNS (laisser vide pour désactiver)",
+  "network.invalid_hostname": "Utilisez 1 à 63 lettres (A–Z), chiffres ou traits d’union. Aucun trait d’union au début ou à la fin. Omettez .local.",
   "network.ap_policy": "Mode du point d’accès",
   "network.ap_auto": "Automatique (configuration et récupération)",
   "network.ap_always": "Toujours actif (administration)",

@@ -24,6 +24,7 @@ dependencies:
     version: "1.0.0"
   espressif/button:
     version: "4.2.2"
+  espressif/esp_lcd_touch_gt911: "1.2.1"
   espressif/libpng:
     version: "1.6.58~2"
   espressif/zlib:
@@ -43,6 +44,7 @@ dependencies:
   # Pinning keeps every variant on the same, already-tested version regardless of which one is built
   # next; bump all three manifests together, deliberately.
   idf: ">=5.5"
+  espressif/mdns: "1.15.1"
   espressif/esp_wifi_remote:
     version: "1.6.5"
     rules:

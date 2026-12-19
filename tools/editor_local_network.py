@@ -10,6 +10,7 @@ import re
 import time
 
 FIXTURE = json.loads((Path(__file__).parent / 'editor_local/network-scenarios.json').read_text(encoding='utf-8'))
+BASE_MAC = bytes.fromhex('02 42 00 0A 1A 2B')  # Synthetic chip identity, independent of the active interface.
 SCENARIOS = FIXTURE['scenarios']
 IP_FIELDS = ('address', 'netmask', 'gateway', 'dns1', 'dns2')
 UPLINKS = ('wifi', 'ethernet')
@@ -28,6 +29,7 @@ class NetworkError(ValueError):
 def seed_network(settings, wired, scenario):
     preset = SCENARIOS[scenario]
     setup = preset.get('setup', False)
+    settings['mdns_hostname'] = 'betta-' + BASE_MAC[-3:].hex()
     settings['wifi'] = dict(ssid='' if setup else FIXTURE['scan'][0]['ssid'], country_code='US', bssid='',
                             password_set=not setup, ap=dict(policy='always' if preset.get('always') else 'auto',
                                                             password_set=False))
@@ -345,6 +347,13 @@ class NetworkDemo:
         else:
             if self.candidate:
                 raise NetworkError('A network trial is active', status=409)
+            if 'mdns_hostname' in body:
+                name = body['mdns_hostname']
+                if not isinstance(name, str):
+                    raise NetworkError('invalid_type', 'mdns_hostname')
+                if name and not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', name):
+                    raise NetworkError('invalid_hostname', 'mdns_hostname')
+                candidate['mdns_hostname'] = name.lower()
             changes = apply_patch(saved, candidate, body) if body.keys() & set(UPLINKS) else set()
             if not changes:
                 commit(candidate)

@@ -242,6 +242,40 @@ static network_field_error_t read_ap(const cJSON *obj, runtime_settings_t *setti
     return (network_field_error_t) {0};
 }
 
+static network_field_error_t read_mdns_hostname(const cJSON *root, runtime_settings_t *settings)
+{
+    const char *field = "mdns_hostname";
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, field);
+    if (!item)
+    {
+        return (network_field_error_t) {0};
+    }
+    for (const cJSON *other = item->next; other; other = other->next)
+    {
+        if (!strcmp(other->string, field))
+        {
+            return (network_field_error_t) {field, "duplicate_field"};
+        }
+    }
+    const char *name = cJSON_GetStringValue(item);
+    if (!name)
+    {
+        return (network_field_error_t) {field, "invalid_type"};
+    }
+    const size_t length = strlen(name);
+    if (length >= sizeof(settings->mdns_hostname) || (length && (name[0] == '-' || name[length - 1] == '-')) ||
+        strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != length)
+    {
+        return (network_field_error_t) {field, "invalid_hostname"};
+    }
+    for (size_t i = 0; i < length; ++i)
+    {
+        settings->mdns_hostname[i] = (char) tolower((unsigned char) name[i]);
+    }
+    settings->mdns_hostname[length] = '\0';
+    return (network_field_error_t) {0};
+}
+
 network_field_error_t network_settings_read(const cJSON *root, runtime_settings_t *settings, bool from_storage, bool *ap_secret)
 {
     const cJSON *wifi = cJSON_GetObjectItemCaseSensitive(root, "wifi");
@@ -259,7 +293,11 @@ network_field_error_t network_settings_read(const cJSON *root, runtime_settings_
     {
         error = read_profile(cJSON_GetObjectItemCaseSensitive(eth, "ipv4"), &settings->ethernet_ipv4, true);
     }
-    return error.code ? error : read_ap(cJSON_GetObjectItemCaseSensitive(wifi, "ap"), settings, from_storage, ap_secret);
+    if (!error.code)
+    {
+        error = read_ap(cJSON_GetObjectItemCaseSensitive(wifi, "ap"), settings, from_storage, ap_secret);
+    }
+    return error.code ? error : read_mdns_hostname(root, settings);
 }
 
 static bool write_profile(cJSON *parent, const ipv4_profile_t *profile)
@@ -306,7 +344,7 @@ bool network_settings_write(cJSON *root, cJSON *wifi, const runtime_settings_t *
             return false;
         }
     }
-    return true;
+    return cJSON_AddStringToObject(root, "mdns_hostname", settings->mdns_hostname) != NULL;
 }
 
 static network_field_error_t validate_static(const ipv4_profile_t *profile, bool eth)

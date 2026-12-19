@@ -22,6 +22,8 @@ typedef struct
 
 /** @brief Start Ethernet, station and the needed AP, then own subsequent changes in a single worker. */
 esp_err_t network_service_start(const runtime_settings_t *settings);
+/** @brief Publish a committed DNS label to the network worker. Empty disables mDNS. */
+void network_service_set_mdns(const char *hostname);
 bool network_service_provisioning_required(void);
 /** @brief Deliberate AP management can run the dashboard without an uplink. */
 bool network_service_local_management_ready(void);

@@ -8,6 +8,7 @@ dependencies:
     path: components/esp_knx_ip
     version: 19059496b9c8230cf7473f6b729d2176350d1eb6
   idf: ">=5.5.5"
+  espressif/mdns: "1.15.1"
   espressif/esp_lvgl_adapter: "0.7.3"
   lvgl/lvgl: "9.6.0~1"
   espressif/esp_lcd_st7701: "2.0.2"

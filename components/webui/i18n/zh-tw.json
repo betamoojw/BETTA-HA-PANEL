@@ -2217,6 +2217,8 @@
   "network.reset_pending": "已選取預設值。儲存後請在 3 分鐘內確認，否則將自動還原。",
   "network.ap_replace": "確認後將以自動產生的密碼取代自訂密碼。",
   "network.ap": "無線基地台",
+  "network.mdns": "mDNS 位址（留空停用）",
+  "network.invalid_hostname": "請輸入 1–63 個英文字母、數字或連字號，開頭和結尾不可用連字號。無需輸入 .local。",
   "network.ap_policy": "無線基地台運作模式",
   "network.ap_auto": "自動（設定與復原）",
   "network.ap_always": "一律開啟（管理）",

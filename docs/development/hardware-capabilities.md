@@ -55,6 +55,13 @@ SoftAP switch. On the P4 presets AP and AP+STA run on the C6. The manifest is co
 coprocessor, IP101 PHY, cable or associated station. Check [build profiles](#default-build-profiles) for IP101 eligibility.
 
 Administrators (including the intentional unclaimed-panel setup role) can read or merge settings through `/api/settings`.
+All boards expose `mdns_hostname` as a top-level field. New panels and stored settings without this field default to
+`betta-` plus the last three bytes of the SoC's factory MAC in lowercase hex, including leading zeros. Switching interfaces
+does not change the name. An omitted PUT field preserves the saved value. A saved `""` keeps advertising off after restart.
+Supply a single label of up to 63 ASCII letters, digits or internal hyphens. The panel stores it in lowercase.
+The network worker publishes the host and `_http._tcp` after saving, or after confirmation for a combined network trial.
+Check changes with an uncached lookup on the same link. A name conflict may add a numeric suffix.
+
 Here is a partial PUT on firmware with Ethernet support:
 
 ```json

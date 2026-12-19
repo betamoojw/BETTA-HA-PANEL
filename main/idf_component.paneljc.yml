@@ -22,6 +22,7 @@ dependencies:
   # Pinning keeps every variant on the same, already-tested version regardless of which one is built
   # next; bump all three manifests together, deliberately.
   idf: ">=5.5"
+  espressif/mdns: "1.15.1"
   espressif/esp_wifi_remote:
     version: "1.6.5"
     rules:

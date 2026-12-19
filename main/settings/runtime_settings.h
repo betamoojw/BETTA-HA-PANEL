@@ -31,6 +31,7 @@ typedef struct runtime_settings
     ipv4_profile_t ethernet_ipv4;
     bool wifi_ap_always;
     char wifi_ap_password[NETWORK_AP_PASSWORD_CAPACITY];
+    char mdns_hostname[NETWORK_MDNS_HOSTNAME_CAPACITY]; /**< Single DNS label, without .local. Empty disables mDNS. */
     char ha_ws_url[APP_HA_WS_URL_MAX_LEN];
     char ha_access_token[APP_HA_ACCESS_TOKEN_MAX_LEN];
     bool ha_rest_enabled;

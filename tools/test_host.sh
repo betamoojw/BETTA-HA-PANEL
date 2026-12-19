@@ -93,6 +93,9 @@ cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/camera_stubs "${cjson_fl
 "$out/test_camera_store_capabilities"
 cc -std=gnu11 -Wall -Wextra -Werror -I main tests/host/test_http_socket_budget.c -o "$out/test_http_socket_budget"
 "$out/test_http_socket_budget"
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/mdns_stubs -I tests/host/stubs -I tests/host/storage_stubs "${variant_flags[@]}" \
+  tests/host/test_mdns_manager.c main/net/mdns_manager.c -o "$out/test_mdns_manager"
+"$out/test_mdns_manager"
 cc -std=gnu11 -Wall -Wextra -Werror -I main -I tests/host/remote_display_stubs -I tests/host/auth_stubs -I tests/host/storage_stubs \
   tests/host/test_remote_display_send.c main/api/remote_display_send.c -o "$out/test_remote_display_send"
 "$out/test_remote_display_send"

@@ -2217,6 +2217,8 @@
   "network.reset_pending": "Wybrano ustawienia domyślne. Potwierdź zmiany w ciągu 3 minut od zapisu albo zostaną cofnięte.",
   "network.ap_replace": "Po potwierdzeniu panel zastąpi własne hasło automatycznie wygenerowanym.",
   "network.ap": "Punkt dostępowy",
+  "network.mdns": "Adres mDNS (pozostaw puste, aby wyłączyć)",
+  "network.invalid_hostname": "Wpisz od 1 do 63 liter (A–Z), cyfr lub łączników. Nie zaczynaj ani nie kończ łącznikiem. Pomiń .local.",
   "network.ap_policy": "Tryb punktu dostępowego",
   "network.ap_auto": "Automatyczny (konfiguracja i odzyskiwanie dostępu)",
   "network.ap_always": "Zawsze włączony (zarządzanie)",

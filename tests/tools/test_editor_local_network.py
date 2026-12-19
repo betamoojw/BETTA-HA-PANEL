@@ -87,10 +87,12 @@ class OfflineNetworkTest(unittest.TestCase):
         return trial
 
     def test_capabilities_and_board_specific_writes(self):
-        for variant in ('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3'):
+        for variant in ('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5',
+                        'panels3', 'panels3-ws4'):
             with self.subTest(variant=variant):
                 self.start(variant)
                 features = self.request('/api/version')['capabilities']['features']
+                self.assertEqual(self.request()['mdns_hostname'], 'betta-0a1a2b')
                 self.assertTrue(all(features[key] for key in ('wifi', 'wifi_ipv4', 'wifi_ap')))
                 wired = variant.startswith('panel86-')
                 self.assertEqual((features['ethernet'], features['ethernet_ipv4']), (wired, wired))
@@ -106,6 +108,45 @@ class OfflineNetworkTest(unittest.TestCase):
             build_server(0, 'panels3', panel10_ethernet=True)
         self.start('panel10', reset=False)
         self.assertNotIn('ethernet', self.request())
+
+    def test_mdns_saves_without_a_trial_and_migrates_old_state(self):
+        self.start('panels3')
+        self.assertEqual(self.request()['mdns_hostname'], 'betta-0a1a2b')
+        saved = json.loads(self.path.read_text(encoding='utf-8'))
+        del saved[SETTINGS]['mdns_hostname']
+        self.path.write_text(json.dumps(saved), encoding='utf-8')
+        self.start('panels3', reset=False)
+        self.assertEqual(self.request()['mdns_hostname'], 'betta-0a1a2b')
+        wifi = self.request()['wifi']
+        result = self.put({'mdns_hostname': 'Betta-55A9A8'})
+        self.assertNotIn('network_apply', result)
+        self.assertFalse(result['rebooting'])
+        self.start('panels3', reset=False)
+        self.assertEqual(self.request()['mdns_hostname'], 'betta-55a9a8')
+        self.assertEqual(self.request()['wifi'], wifi)
+        before = self.path.read_bytes()
+        for name in ('a.local', 'a b', '-a', 'a-', 'a' * 64, '汉', None):
+            error = self.put({'mdns_hostname': name}, 400)
+            self.assertEqual(error['field'], 'mdns_hostname')
+            self.assertEqual(error['error'], 'invalid_type' if name is None else 'invalid_hostname')
+            self.assertEqual(self.path.read_bytes(), before)
+        self.put({'mdns_hostname': ''})
+        self.start('panels3', reset=False)
+        self.assertEqual(self.request()['mdns_hostname'], '')
+
+    def test_mdns_follows_the_network_trial_when_saved_together(self):
+        self.start()
+        self.put({'mdns_hostname': 'before'})
+        trial = dict(static('ethernet'), mdns_hostname='After')
+        for action in (CANCEL, None, CONFIRM):
+            self.trial(trial)
+            self.assertEqual(self.request()['mdns_hostname'], 'before')
+            if action:
+                self.put(action)
+            else:
+                self.control(advance=180)
+            self.start(reset=False)
+            self.assertEqual(self.request()['mdns_hostname'], 'after' if action == CONFIRM else 'before')
 
     def test_scenarios_and_ethernet_priority_require_a_lease(self):
         for scene in SCENARIOS:

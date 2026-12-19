@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 #include "lwip/def.h"
 #include "net/eth_mgr.h"
+#include "net/mdns_manager.h"
 #include "net/mqtt_mgr.h"
 #include "net/net_mgr.h"
 #include "net/network_support.h"
@@ -68,6 +69,17 @@ static struct
 static _Atomic bool s_sta_enabled, s_sta_expected, s_eth_enabled, s_sta_static, s_eth_static, s_ap_always;
 static _Atomic esp_err_t s_sta_error, s_ap_error;
 static int64_t s_ap_retry_at;
+static char s_mdns_hostname[NETWORK_MDNS_HOSTNAME_CAPACITY];
+
+void network_service_set_mdns(const char *hostname)
+{
+    if (s_lock)
+    {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        strcpy(s_mdns_hostname, hostname);
+        xSemaphoreGive(s_lock);
+    }
+}
 
 static bool station_expected(const runtime_settings_t *settings)
 {
@@ -404,6 +416,12 @@ static void network_worker(void *arg)
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
         network_trial_step(esp_timer_get_time());
         maintain_network();
+        /* mDNS can wait for its responder task. Never hold the trial lock while advertising. */
+        char hostname[sizeof(s_mdns_hostname)];
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        strcpy(hostname, s_mdns_hostname);
+        xSemaphoreGive(s_lock);
+        mdns_manager_sync(hostname, esp_timer_get_time());
     }
 }
 
@@ -424,6 +442,7 @@ esp_err_t network_service_start(const runtime_settings_t *settings)
     {
         return ESP_ERR_NO_MEM;
     }
+    network_service_set_mdns(settings->mdns_hostname);
     if (xTaskCreate(network_worker, "network", 6144, NULL, 3, &s_worker) != pdPASS)
     {
         return ESP_ERR_NO_MEM;

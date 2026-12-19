@@ -2,7 +2,7 @@
  * Copyright (c) 2026 andre68723
  */
 /** @file
- * @brief Saved IPv4 client profiles and AP policy, independent of interface state.
+ * @brief Saved IPv4 client profiles, AP policy and mDNS name, independent of interface state.
  */
 #pragma once
 
@@ -13,6 +13,7 @@
 typedef struct cJSON cJSON;
 
 #define NETWORK_AP_PASSWORD_CAPACITY 64
+#define NETWORK_MDNS_HOSTNAME_CAPACITY 64
 #define NETWORK_AP_NETMASK           UINT32_C(0xffffff00)
 
 /** @brief IPv4 values are in host byte order; zero means not configured. */

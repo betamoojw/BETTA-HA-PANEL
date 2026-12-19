@@ -5,6 +5,16 @@ dependencies:
       path: components/esp_cam_sensor
       type: local
     version: 2.7.0
+  esp_knx_ip:
+    component_hash: 606cc36d8a86e0ad19534ec9c011ec97d3d9d7d33e37cb9aa9428c55114b5d9b
+    dependencies:
+    - name: idf
+      version: '>=5.0'
+    source:
+      git: https://github.com/betamoojw/esp32_knx_ip.git
+      path: components/esp_knx_ip
+      type: git
+    version: 19059496b9c8230cf7473f6b729d2176350d1eb6
   espressif/bmi270:
     component_hash: a234ece0bea3595c45bb75f80449b823b366ca677aed6e3d4c35f14c90c4ace5
     dependencies:
@@ -595,6 +605,16 @@ dependencies:
     targets:
     - esp32p4
     version: 1.3.3
+  espressif/mdns:
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.15.1
   espressif/mqtt:
     component_hash: fb18bc3b65aa8c94693a9811ffc322cca8a65d92d5ec84983d3e385080e3969c
     dependencies:
@@ -744,6 +764,7 @@ dependencies:
       type: service
     version: 9.6.0~1
 direct_dependencies:
+- esp_knx_ip
 - espressif/cjson
 - espressif/cmake_utilities
 - espressif/esp_codec_dev
@@ -755,11 +776,12 @@ direct_dependencies:
 - espressif/esp_websocket_client
 - espressif/esp_wifi_remote
 - espressif/m5stack_tab5
+- espressif/mdns
 - espressif/mqtt
 - espressif/usb
 - idf
 - joltwallet/littlefs
 - lvgl/lvgl
-manifest_hash: c0102579b7cb24c1e096f2196e934bcdc359cdd4b3fe8f0e02f80db87b1429e4
+manifest_hash: 846efe6e2c966d4beefd79eb07f5bd9b44541f9966a2b6b780af219d0db918d2
 target: esp32p4
 version: 3.0.0

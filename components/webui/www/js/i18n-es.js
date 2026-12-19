@@ -2221,6 +2221,8 @@ WEB_I18N_BUILTIN["es"] = {
   "network.reset_pending": "Valores predeterminados seleccionados. Confirma los cambios en los 3 minutos siguientes al guardado o se revertirán.",
   "network.ap_replace": "Al confirmar, se sustituirá tu contraseña por una generada automáticamente.",
   "network.ap": "Punto de acceso",
+  "network.mdns": "Dirección mDNS (dejar en blanco para desactivar)",
+  "network.invalid_hostname": "Usa de 1 a 63 letras (A–Z), dígitos o guiones. No empieces ni termines con un guion. Omite .local.",
   "network.ap_policy": "Modo del punto de acceso",
   "network.ap_auto": "Automático (configuración y recuperación)",
   "network.ap_always": "Siempre activo (administración)",

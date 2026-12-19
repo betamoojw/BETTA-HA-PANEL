@@ -9,6 +9,8 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- [mDNS](editor.md#network-settings) gives new and upgraded panels a local editor address such as
+  `http://betta-55a9a8.local/`, based on the factory MAC. Rename or clear it without restarting the panel.
 - [Network settings](editor.md#network-settings) now offer independent DHCP/static IPv4 profiles for Wi-Fi and supported Ethernet,
   plus an optional persistent access point policy. Confirm changes from a usable address within three minutes; unconfirmed changes
   roll back without restarting the panel. After **Roll back**, the editor checks the outcome even if the reply is lost

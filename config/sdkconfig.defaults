@@ -6,6 +6,12 @@
 CONFIG_APP_LICENSE_PUBLIC_KEY_HEX="043c090cdf703dc3608dc9e632b66c540b2a5b2fecfb374bf8c54f80ea167b468086adb484c058822312643a6f075567af08ff9e58dad6f4ff7c13820ac5709bc4"
 
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# Serve the editor on demand without a discovery browser or console.
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
+CONFIG_MDNS_ENABLE_BROWSE=n
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
 # Wall-clock time (HH:MM:SS.sss) instead of milliseconds-since-boot: the device has real time from
 # SNTP (main/net/time_sync.c), so this is readable right away instead of needing to add the boot
 # time back in by hand when reading a log. LOG_VERSION_1 (the version this project builds with) has

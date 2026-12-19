@@ -336,6 +336,7 @@ idf_component_register(
         "net/net_mgr.c"
         "net/ipv4_client.c"
         "net/network_service.c"
+        "net/mdns_manager.c"
         "net/network_info.c"
         "net/wifi_diag_store.c"
         "net/c6_memory.c"

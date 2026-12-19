@@ -13,6 +13,13 @@ const networkNode = id => document.getElementById(id);
 const networkSupported = feature => !deviceCapabilitiesLegacy() && deviceCapability(feature) === true;
 const networkEnhanced = () => [...Object.values(networkProfileFeatures), "wifi_ap"].some(networkSupported);
 const networkLegacyWifiAvailable = () => deviceCapability("wifi") !== false;
+const networkMdnsSupported = () => networkAdmin() && typeof networkDrafts.settings.mdns === "string";
+
+function networkHostname(name) {
+  if (typeof name !== "string" || (name && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(name)))
+    throw networkFieldError("mdns_hostname", "invalid_hostname");
+  return name.toLowerCase();
+}
 
 // Status polls do not edit the form. A reset can leave the same field values,
 // and Save can clear the dirty flag before a previous settings read returns.
@@ -115,6 +122,9 @@ function fillNetworkDraft(settings, scope = "settings") {
   const policy = networkNode(scope + "NetworkApPolicy");
   if (policy) policy.value = draft.apPolicy;
   if (scope === "settings") {
+    draft.mdns = settings?.mdns_hostname;
+    const hostname = networkNode("settingsMdnsHostname");
+    if (hostname) hostname.value = draft.mdns || "";
     draft.apPasswordSet = ap?.password_set === true;
     const password = networkNode(networkApInputs.password), clear = networkNode(networkApInputs.clear_password);
     if (password) password.value = "";
@@ -140,6 +150,7 @@ function fillSettingsNetworkForm(settings) {
 
 function networkFormFields() {
   const inputs = [];
+  if (networkMdnsSupported()) inputs.push(networkNode("settingsMdnsHostname"));
   for (const [iface, form] of Object.entries(networkDrafts.settings.profiles)) {
     if (networkSupported(networkProfileFeatures[iface])) inputs.push(...Object.values(form.fields));
   }
@@ -214,6 +225,10 @@ function networkDraftAfterSave(scope, payload) {
   if (apPolicy) draft.apPolicy = apPolicy;
   return confirmed => {
     if (confirmed) {
+      if (payload.mdns_hostname !== undefined) {
+        draft.mdns = payload.mdns_hostname;
+        editor.settings.mdns_hostname = draft.mdns;
+      }
       if (apPasswordSet !== undefined) draft.apPasswordSet = apPasswordSet;
     } else {
       if (draft.wifi === wifi) {
@@ -290,6 +305,7 @@ function networkFieldLabel(field) {
 }
 
 function networkFieldErrorText(error) {
+  if (error?.field === "mdns_hostname") return t("network.invalid_hostname");
   const label = networkFieldLabel(error?.field || "");
   if (!label) return "";
   const localized = ["invalid_ipv4", "invalid_netmask", "invalid_host", "invalid_gateway", "duplicate_address", "ap_subnet_conflict",
@@ -306,6 +322,7 @@ function networkFieldErrorText(error) {
 }
 
 function networkFieldTarget(scope, path) {
+  if (path === "mdns_hostname") return [networkNode("settingsMdnsHostname"), networkNode("settingsMdnsError")];
   const [iface, group, key] = path.split(".");
   const form = networkDrafts[scope].profiles[iface];
   if (group === "ipv4" && form) return [form.fields[key], form.error];
@@ -354,6 +371,7 @@ function syncNetworkFormVisibility() {
   hidden("settingsNetworkWifiGroup", !wifi && !networkSupported("wifi_ipv4"));
   hidden("settingsNetworkEthernetGroup", !ethernet && !networkStatus.network?.ethernet?.enabled);
   hidden("settingsNetworkApGroup", !ap);
+  hidden("settingsMdnsGroup", !networkMdnsSupported());
   hidden("settingsNetworkReset", !networkEnhanced());
   hidden("provWifiCredentials", !wifi);
   hidden("provisioningEthernetHint", !wifi || !ethernet);
@@ -443,6 +461,7 @@ function bindNetworkSettings() {
   bindNetworkProfiles("settings");
   bindNetworkProfiles("provisioning");
   networkNode("settingsNetworkReset")?.addEventListener("click", resetNetworkDraft);
+  networkNode("settingsMdnsHostname")?.addEventListener("input", networkDraftChanged);
   networkNode("settingsWifiCredentials")?.addEventListener("input", networkDraftChanged);
   networkNode("settingsWifiCredentials")?.addEventListener("change", networkDraftChanged);
   networkNode("provWifiStationFields")?.addEventListener("input", networkDraftChanged);
@@ -559,6 +578,13 @@ function networkConfigForBackup(settings) {
 }
 
 function sanitizeNetworkRestore(settings, skipped) {
+  if (Object.hasOwn(settings, "mdns_hostname")) {
+    if (networkMdnsSupported()) settings.mdns_hostname = networkHostname(settings.mdns_hostname);
+    else {
+      skipped.push("mdns_hostname");
+      delete settings.mdns_hostname;
+    }
+  }
   const wifi = networkFields(settings.wifi, ["ssid", "country_code", "bssid"]);
   let ethernet;
   if (!networkLegacyWifiAvailable()) {

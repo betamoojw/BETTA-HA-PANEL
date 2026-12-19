@@ -2250,6 +2250,8 @@ static void test_settings_restart(void)
     CHECK(!settings_need_restart(&before, &after));
 
     /* Applied at once by the settings API. */
+    snprintf(after.mdns_hostname, sizeof(after.mdns_hostname), "betta-55a9a8");
+    CHECK(!settings_need_restart(&before, &after));
     after.ha_enabled = !before.ha_enabled;
     CHECK(!settings_need_restart(&before, &after));
     snprintf(after.ui_style, sizeof(after.ui_style), "glow");

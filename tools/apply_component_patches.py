@@ -231,6 +231,16 @@ SDIO_REG_RECOVERY = SDIO_REG_FAILURE.replace(
 
 # (component directory, file inside it, what, edit function, its arguments[, optional: the place may not exist])
 PATCHES = [
+    # A DNS label is at most 63 bytes even after conflict resolution. The
+    # component already allocates enough space for both writes.
+    ("espressif__mdns", "mdns_receive.c", "mDNS: reserve space for the first conflict suffix",
+     replace, ('sprintf(ret, "%s-2", in);', 'sprintf(ret, "%.61s-2", in);')),
+    ("espressif__mdns", "mdns_receive.c", "mDNS: keep growing numeric suffixes within one label",
+     replace, ('sprintf(ret + baseLen, "-%d", suffix + 1);',
+               'char tail[12];\n'
+               '        int len = snprintf(tail, sizeof(tail), "-%u", suffix >= 2147483647 ? 2U : (unsigned)suffix + 1U);\n'
+               '        if (baseLen + len > 63) baseLen = 63 - len;\n'
+               '        memcpy(ret + baseLen, tail, len + 1);')),
     ("waveshare__esp_lcd_st7703", "esp_lcd_st7703.c", "panel86-v1: release ST7703 DMA2D and DPI ownership",
      patch_panel86_st7703, ()),
     # BETTA already owns the group-address registry. Route group telegrams directly

@@ -2118,6 +2118,8 @@ Object.assign(WEB_I18N_BUILTIN["en"], {
   "network.reset_pending": "Defaults selected. Confirm within 3 minutes of saving or changes will roll back.",
   "network.ap_replace": "Confirm to replace the custom passphrase with a generated one.",
   "network.ap": "Access point",
+  "network.mdns": "mDNS address (leave blank to disable)",
+  "network.invalid_hostname": "Use 1–63 letters (A–Z), digits or hyphens. No hyphen at either end. Omit .local.",
   "network.ap_policy": "Access point policy",
   "network.ap_auto": "Automatic (setup and recovery)",
   "network.ap_always": "Always on (management)",

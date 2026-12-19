@@ -1615,6 +1615,7 @@ function settingsForBackup(s) {
   };
   return {
     ...(Object.keys(wifi).length ? { wifi } : {}),
+    ...networkFields(s, ["mdns_hostname"]),
     ...(network.ethernet ? { ethernet: network.ethernet } : {}),
     ha: { ws_url: s.ha?.ws_url || "", rest_enabled: !!s.ha?.rest_enabled,
       ...(typeof s.ha?.enabled === "boolean" ? { enabled: s.ha.enabled } : {}) },
@@ -2596,6 +2597,11 @@ async function saveSettings() {
   }
 
   const network = networkProfilesPayload("settings");
+  if (networkMdnsSupported()) {
+    const hostname = networkNode("settingsMdnsHostname");
+    hostname.value = networkHostname(hostname.value);
+    if (hostname.value !== networkDrafts.settings.mdns) network.mdns_hostname = hostname.value;
+  }
   if (writeWifi) network.wifi = { ...network.wifi, ...wifi, ...(wifiPassword ? { password: wifiPassword } : {}) };
   const payload = {
     ...network,

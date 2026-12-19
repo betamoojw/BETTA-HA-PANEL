@@ -2221,6 +2221,8 @@ WEB_I18N_BUILTIN["zh-cn"] = {
   "network.reset_pending": "已选默认设置。保存后请在 3 分钟内确认，否则自动回退。",
   "network.ap_replace": "确认后将用自动生成的密码替换自定义密码。",
   "network.ap": "无线接入点",
+  "network.mdns": "mDNS 地址（留空停用）",
+  "network.invalid_hostname": "请输入 1–63 个英文字母、数字或连字符，首尾不能用连字符。无需填写 .local。",
   "network.ap_policy": "接入点运行模式",
   "network.ap_auto": "自动（设置和恢复）",
   "network.ap_always": "始终开启（管理）",

@@ -616,6 +616,15 @@
               <div id="settingsNetworkOverview" class="meta no-shorten"></div>
               <button id="settingsNetworkReset" class="btn small" type="button" hidden data-i18n-key="network.reset">Reset IPv4 and access point options</button>
             </div>
+            <div id="settingsMdnsGroup" hidden>
+              <label for="settingsMdnsHostname" data-i18n-key="network.mdns">mDNS address (leave blank to disable)</label>
+              <div class="network-mdns field-md" dir="ltr">
+                <span>http://</span>
+                <input id="settingsMdnsHostname" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="settingsMdnsError" />
+                <span>.local</span>
+              </div>
+              <p id="settingsMdnsError" class="meta error no-shorten" role="alert" hidden></p>
+            </div>
             <div id="settingsNetworkDraftInfo" class="meta no-shorten" role="status" hidden></div>
           </div>
           <div id="settingsNetworkWifiGroup" class="form">

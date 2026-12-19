@@ -223,6 +223,7 @@ class Store:
                 responses['/api/camera/config'][key] = self.seed['/api/camera/config'][key]
             # Migrate pre-trial fixtures. A state file cannot enable an uncompiled interface.
             settings, seed = responses['/api/settings'], self.seed['/api/settings']
+            settings.setdefault('mdns_hostname', seed['mdns_hostname'])
             if 'ipv4' not in settings.get('wifi', {}):
                 settings['wifi'] = copy.deepcopy(seed['wifi'])
             if 'ethernet' in seed:

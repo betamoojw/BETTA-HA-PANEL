@@ -284,6 +284,7 @@ async function refreshConfirmedNetworkDraft(safe) {
     if (!networkAdmin() || generation !== deviceCapabilityGeneration() || !safe() || !editor.settings) return;
     editor.settings.wifi = result.wifi;
     editor.settings.ethernet = result.ethernet;
+    editor.settings.mdns_hostname = result.mdns_hostname;
     fillSettingsNetworkForm(result);
     resetSettingsDirty();
     networkReceiveSettings(result, revision);

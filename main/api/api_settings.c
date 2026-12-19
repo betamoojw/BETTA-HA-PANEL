@@ -729,6 +729,10 @@ static esp_err_t commit_settings(const runtime_settings_t *settings, uint32_t re
     {
         return err;
     }
+    if (strcmp(before->mdns_hostname, settings->mdns_hostname))
+    {
+        network_service_set_mdns(settings->mdns_hostname);
+    }
     if (!reboot || !settings->ha_enabled)
     {
         ha_client_set_enabled(settings->ha_enabled);
@@ -1283,7 +1287,8 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     }
 
     /* true, false, or "auto": restart only when a setting changed that takes effect at boot. */
-    const bool toggle_only = ha && cJSON_HasObjectItem(ha, "enabled") && cJSON_GetArraySize(ha) == 1 &&
+    const bool toggle_only = ((ha && cJSON_HasObjectItem(ha, "enabled") && cJSON_GetArraySize(ha) == 1) ||
+                              cJSON_GetObjectItemCaseSensitive(root, "mdns_hostname")) &&
                              cJSON_GetArraySize(root) == (cJSON_HasObjectItem(root, "reboot") ? 2 : 1);
     bool reboot = !toggle_only;
     bool reboot_auto = false;

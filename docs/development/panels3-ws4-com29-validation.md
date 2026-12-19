@@ -242,31 +242,26 @@ These linker and buffer deltas do not predict the runtime minimum.
 
 ## COM29 default bounce-buffer trial (2026-12-14)
 
-The complete old slot matched the `7d497fd9` trial's full slot above. The fresh 16 MiB backup had SHA-256
-`55c38c98abb79b95deffb2ba91f9ba3035d34e8bc6ceaedf78abc3df1cb339ec`.
-Only the default `61e715f0` was written. Before reset, the 6,815,744-byte `ota_0`
-matched the BIN plus erased padding. SHA-256 was
-`85ee571681da73a8c4a974e566c58782b18b1e2c63d949f37898e2ca18394944`.
-All 9,961,472 bytes outside it matched the backup. Full readback matched the expected
-bytes and chip MD5. The 16 MiB readback SHA-256 was
-`2953e0d6eec66117967b85202ce88cf8c0fea8a0696d013242248f68feffa828`.
+Only `ota_0` changed from the verified `7d497fd9` slot to default `61e715f0`. Before reset, all 9,961,472 other bytes matched.
 
-The matching ELF has SHA-256
-`33fd8d2cb3c0e7204de381dc329ef671605eb549ded337f60bb440647c94183f`.
-Its application descriptor reports 22:29:11 and its separate `app_build_stamp` is 22:31:39.
+| Verified artifact | SHA-256 |
+| --- | --- |
+| Fresh 16 MiB backup | `55c38c98abb79b95deffb2ba91f9ba3035d34e8bc6ceaedf78abc3df1cb339ec` |
+| 6,815,744-byte slot, BIN plus erased padding | `85ee571681da73a8c4a974e566c58782b18b1e2c63d949f37898e2ca18394944` |
+| 16 MiB readback, expected bytes and chip MD5 matched | `2953e0d6eec66117967b85202ce88cf8c0fea8a0696d013242248f68feffa828` |
+| ELF, descriptor 22:29:11 and `app_build_stamp` 22:31:39 | `33fd8d2cb3c0e7204de381dc329ef671605eb549ded337f60bb440647c94183f` |
 
 ### Physical observations
 
-The owner checked the first start, three powered USB resets and two complete power cycles.
-All six reached setup without a reported large white interval, sideways displacement,
-wrap, ghosting or jitter. The first logo was centered with both edges intact.
-The three powered resets had all failed on `7d497fd9`. The new observations were visual,
-without frame-by-frame measurement against the old recording.
+The owner saw a centered logo and intact edges on **all six starts** (first start, three powered USB resets
+and two cold starts). Each reached the setup page without a large white interval, displacement, wrap,
+ghosting or jitter. On `7d497fd9`, all three powered resets had shown sustained displacement and brief jumps.
+The comparison was visual. It does not measure VSYNC timing or establish stability during network traffic.
 
 ### Serial evidence and limits
 
 Five captured starts loaded v0.9.2, ELF prefix `33fd8d2cb`, from `ota_0` at `0x20000`.
-Each reported `valid`, V2/V3, GT911 at `0x5D`, `2x5-line bounce, EOF recovery` at 16 MHz,
+Each reported `valid`, the shared V2/V3 wiring, GT911 at `0x5D`, `2x5-line bounce, EOF recovery` at 16 MHz,
 the setup AP and HTTP listener. No rollback, panic or RGB initialization failure was logged.
 The display message identifies the mode. The default build does not count DMA restarts or time VSYNC.
 
@@ -283,17 +278,16 @@ Host monotonic time with COM29 connected totaled **429.206 s**, longest stretch 
 USB did not return after the second cut. The owner ended the test. The continuous 600 s target remains open.
 The first start logged `mmap otadata` at +96.522 s (`0x101`, `ESP_ERR_NO_MEM`). The three USB restarts each
 reported **12 bytes** minimum internal heap for the preceding run. The first start's previous value belongs to the old image.
-Cold power loss invalidates that history. The 48 KiB DMA/internal reservation does not measure free DMA memory.
+Cold power loss invalidates that history. The minimum sums per-region lows that can occur at different times.
+Current internal free space, the largest block and free DMA memory were not measured.
 
 Compared with 8 `wifi:m f auth` and 15 mapping errors in 519.76 s on `7d497fd9`, this capture had 0 and 1.
 The windows and client activity differed. One unidentified client generated 33 AP join messages and 29 reason-15
 disconnects (four-way handshake timeout). No DHCP assignment was observed. Credential validity and the cause remain unknown.
 
-The owner deferred provisioning and kept the empty layout and display settings. Editor access, web revision and OTA reads,
-network stability, current free internal and DMA memory, largest block, touch corners, brightness, page changes and
-flip screensaver wake remain untested. The optional diagnostic image was not installed.
+### Remaining checks
 
-Next, capture 600 uninterrupted seconds including a known setup client and five minutes of periodic status reads.
-Check the editor label, OTA state and display during traffic. Keep the default clock on an empty dashboard
-separate from an idle screensaver. If separately authorized, compare diagnostic 10 s samples of DMA restarts,
-free and largest internal/DMA blocks and VSYNC spacing against 16,575 µs. ISR spacing alone cannot establish latency.
+The [Wi-Fi setup follow-up](panels3-ws4-wifi-validation.md) recorded a client lease on the setup AP.
+Loading the editor on the phone and joining the home network remain unverified.
+Keep the empty layout and display settings. Touch corners, brightness, page changes and flip screensaver wake remain open. The default clock is separate from the screensaver.
+The optional image was not installed. If authorized, compare 10 s samples of DMA restarts, free and largest internal/DMA blocks and VSYNC spacing against 16,575 µs. ISR spacing alone cannot establish latency.

@@ -111,6 +111,7 @@ nav = [
       { "Panel86 KNX initial sync validation" = "development/panel86-knx-initial-sync-validation.md" },
       { "Screenshot resources" = "development/screenshot-resources.md" },
       { "Waveshare S3 LCD-4 first installation" = "development/panels3-ws4-com29-validation.md" },
+      { "Waveshare S3 LCD-4 Wi-Fi setup" = "development/panels3-ws4-wifi-validation.md" },
       { "S3 BMP screenshot validation" = "development/panels3-bmp-validation.md" },
       { "S3 startup and COM18 validation" = "development/panels3-startup-validation.md" },
       { "S3 entity-search validation" = "development/panels3-entity-discovery-validation.md" },

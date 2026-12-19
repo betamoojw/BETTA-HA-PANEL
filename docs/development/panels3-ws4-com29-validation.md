@@ -253,9 +253,9 @@ Only `ota_0` changed from the verified `7d497fd9` slot to default `61e715f0`. Be
 
 ### Physical observations
 
-The owner saw a centered logo and intact edges on **all six starts** (first start, three powered USB resets
-and two cold starts). Each reached the setup page without a large white interval, displacement, wrap,
-ghosting or jitter. On `7d497fd9`, all three powered resets had shown sustained displacement and brief jumps.
+On the first start, the owner confirmed a centered logo and intact edges. **All six starts** (first start,
+three powered USB resets and two cold starts) reached setup with no reported large white interval,
+displacement, wrap, ghosting or jitter. On `7d497fd9`, all three powered resets had shown sustained displacement and brief jumps.
 The comparison was visual. It does not measure VSYNC timing or establish stability during network traffic.
 
 ### Serial evidence and limits

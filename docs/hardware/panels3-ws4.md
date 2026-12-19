@@ -44,6 +44,10 @@ use the compact S3 profile. The firmware offers no Ethernet, built-in camera, vo
 or notification sound on this board. The RS485, CAN, RTC, SD and extra I/O peripherals
 have no application integration in this profile.
 
+For first setup, stay connected to the panel's hotspot even if the phone reports no internet.
+Open the HTTP address shown on the display. If the editor offers **Reload**, check the phone's
+Wi-Fi connection and retry. See the [COM29 Wi-Fi checks](../development/panels3-ws4-wifi-validation.md).
+
 ## Validation
 
 The 2026-12-14 local build used ESP-IDF 6.1.1. Host checks exercise the three control paths,

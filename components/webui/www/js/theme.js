@@ -612,7 +612,6 @@ function initThemeSection() {
       }
     };
   }
-  void themeLoadAndRender();
 }
 
 function themeRefreshTranslations() {

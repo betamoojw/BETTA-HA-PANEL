@@ -8,6 +8,22 @@
 #include "util/json_util.h"
 
 #include <stdlib.h>
+#ifdef ESP_PLATFORM
+#  include "esp_heap_caps.h"
+
+/** @brief Allocate cJSON storage in PSRAM first, with the standard heap as fallback. */
+static void *json_psram_malloc(size_t size)
+{
+    void *p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p != NULL ? p : malloc(size);
+}
+
+void json_util_init_psram(void)
+{
+    cJSON_Hooks hooks = {.malloc_fn = json_psram_malloc, .free_fn = free};
+    cJSON_InitHooks(&hooks);
+}
+#endif
 
 cJSON *json_util_parse(const char *json)
 {

@@ -9,7 +9,8 @@
 #include <stdarg.h>
 
 void host_log(const char *level, const char *tag, const char *fmt, ...) { (void)level; (void)tag; (void)fmt; }
-void user_activity_note(uint32_t seconds) { (void)seconds; }
+static unsigned activity_notes;
+void user_activity_note(uint32_t seconds) { (void)seconds; ++activity_notes; }
 int getpeername(int fd, struct sockaddr *peer, socklen_t *length) {
     (void)fd; struct sockaddr_in *p = (void *)peer; p->sin_family = AF_INET; p->sin_addr.s_addr = 42; *length = sizeof(*p); return 0;
 }
@@ -47,6 +48,7 @@ esp_err_t httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *u
 static unsigned called;
 static esp_err_t protected_handler(httpd_req_t *r) {
     ++called;
+    if (!strcmp(r->uri, "/favicon.ico")) return httpd_resp_set_status(r, "204 No Content");
     if (!strcmp(r->uri, "/api/settings")) {
         cJSON *settings = cJSON_Parse("{\"ok\":true,\"ui\":{\"language\":\"de\"},\"hardware\":{},\"topbar\":{},\"wifi\":{\"ssid\":\"private\"},"
                                       "\"ha\":{\"enabled\":false,\"configured\":true,\"ws_url\":\"private\",\"access_token_set\":true},"
@@ -74,6 +76,13 @@ static void login(const char *name, char *cookie) {
     snprintf(cookie,96,"%.*s",78,r.set_cookie);
 }
 #ifndef LICENSE_HTTP_REUSE
+/* Simulate a synchronous send error after admission, before HTTPD closes the socket. */
+static esp_err_t reset_version_response(httpd_req_t *r) {
+    CHECK(r->method == HTTP_GET && s_current.role == USER_ROLE_ADMIN);
+    CHECK(*s_guard_lock == 1 && *s_active_sem == HTTP_GUARD_MAX_ACTIVE_REQUESTS - 1);
+    return ESP_FAIL;
+}
+
 int main(void) {
     fresh(); http_user_auth_register((void *)1); CHECK(route_count == 6);
 #if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
@@ -85,6 +94,11 @@ int main(void) {
     CHECK(called == 0 && !exists);
     memory_fail = false;
 #endif
+    for (unsigned i = 0; i < HTTP_GUARD_MAX_ACTIVE_REQUESTS + 1; ++i) {
+        httpd_req_t poll = {.method=HTTP_GET, .uri=i % 2 ? "/api/version" : "/api/version?tasks=1"};
+        CHECK(http_guard_handle(&poll, reset_version_response) == ESP_FAIL);
+        CHECK(*s_active_sem == HTTP_GUARD_MAX_ACTIVE_REQUESTS && s_current.role == USER_ROLE_NONE);
+    }
     expect(request(HTTP_GET,"/api/auth/session",NULL,NULL,NULL,NULL),200);
     expect(request(HTTP_POST,"/api/users","{\"action\":\"create\",\"username\":\"owner\",\"password\":\"password1\",\"role\":\"administrator\",\"enabled\":true}",NULL,"http://evil.example","1"),403);
     CHECK(user_auth_state() == USER_AUTH_OPEN);
@@ -179,6 +193,18 @@ int main(void) {
     auth_handler(&basic); expect(basic,200); CHECK(strstr(basic.response,"owner"));
     basic=(httpd_req_t){.uri="/api/settings",.method=HTTP_PUT,.authorization="Basic b3duZXI6cGFzc3dvcmQx",.content_type="text/plain"};
     http_guard_handle(&basic,protected_handler); expect(basic,415);
+    unsigned before = activity_notes;
+    expect(request(HTTP_GET,"/api/version",NULL,NULL,NULL,NULL),200);
+    CHECK(activity_notes == before);
+    expect(request(HTTP_GET,"/favicon.ico",NULL,NULL,NULL,NULL),204);
+#if CONFIG_APP_PANEL_S3_WS4
+    CHECK(activity_notes == before);
+#else
+    CHECK(activity_notes == before + 1);
+#endif
+    before = activity_notes;
+    expect(request(HTTP_GET,"/",NULL,NULL,NULL,NULL),200);
+    CHECK(activity_notes == before + 1);
     boot();
 #if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
     user_auth_memory_free(s_attempts); s_attempts = NULL; CHECK(memory_live == 0);

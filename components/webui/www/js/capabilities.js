@@ -71,6 +71,7 @@ function acceptDeviceVersion(payload) {
 function invalidateDeviceCapabilities() {
   ++versionRequest;
   versionController?.abort();
+  settingsVersionPoll?.abort();
   acceptDeviceVersion(null);
 }
 function syncCapabilityModules() {

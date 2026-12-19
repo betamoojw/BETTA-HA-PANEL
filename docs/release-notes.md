@@ -104,6 +104,7 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   changes to its bound KNX objects without repeatedly loading the whole directory.
 - **Editor workspace:** page and widget inspectors stay in Layout when Settings
   is restored after login or a delayed layout response refreshes the editor.
+  Device and Display no longer queue overlapping status polls that can replace newer readings.
 - **Panel10 touch:** bound shared-bus I2C transfers to recover from NACK/busy
   faults without holding the LVGL loop indefinitely. Failed scans use gesture
   cancellation protection, and initialization failures release their IO handles.
@@ -126,7 +127,11 @@ Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below re
   build and OTA identity. The editor shows the detected control revision (`V1`, `V2/V3` or `V4`).
   RGB scanout uses two internal buffers and recovers on missed refills. On V2/V3 and V4
   the backlight waits for the boot image. One [V2/V3 panel on COM29](development/panels3-ws4-com29-validation.md)
-  reached setup with stable alignment on six starts using `61e715f0`. Wi-Fi setup remains unverified.
+  reached setup with stable alignment on six starts using `61e715f0`. WS4 now keeps more internal RAM
+  available during setup. The editor defers background requests and recovers from stalled settings reads.
+  On the same panel, [phone setup](development/panels3-ws4-wifi-validation.md) reached the Wi-Fi form
+  and the panel joined the home network. Handshake timeouts and HTTP send errors still occurred.
+  WS4 now serves large editor files in a separate task so a slow download can run alongside status checks.
 
 - **ESP-IDF 6.1.1 and LVGL adapter 0.7.9:** the SDK includes the PPA fix for 90° and 270° rotations and stricter HTTP/WebSocket
   checks. The adapter adds PPA alignment and cache-coherency fixes.

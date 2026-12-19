@@ -300,7 +300,7 @@ async function eraseCrashReport(report) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const items = editor.crashReports.filter(item => crashDumpId(item) !== crashDumpId(report));
     renderCrashBanner({ present: items.length > 0, items });
-    await refreshDeviceStatus();
+    await refreshDeviceStatus(true);
   } catch (_) {
     if (error) error.textContent = t("settings.status.coredump_erase_failed");
   } finally {
@@ -451,7 +451,7 @@ async function loadAppVersion() {
   }
   renderAppVersion();
   renderFirmwareInfo();
-  void loadOtaStatus(true); // also carries the panel's daily update check
+  if (editor.editorStarted) void loadOtaStatus(true); // also carries the panel's daily update check
 }
 
 async function loadHaDiagnostics() {

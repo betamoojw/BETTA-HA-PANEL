@@ -258,7 +258,8 @@ only to that attempt. It does not permit an image for a different board or chip.
 ## Restart and crash reports
 
 **Settings → Device → Restart panel** restarts the device without clearing layout or settings; the page also
-shows the recent restart history, device information, memory and the log.
+shows the recent restart history, device information, memory and the log. On a slow connection,
+Device and Display wait for the current status read to finish before polling again.
 
 **Device status → C6 Wi-Fi memory** shows the Wi-Fi coprocessor's free heap, its lowest free heap since
 the C6 started and its largest internal allocation block. A report arrives about once a minute; the minimum

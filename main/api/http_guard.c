@@ -340,8 +340,12 @@ esp_err_t http_guard_handle(httpd_req_t *req, http_guard_handler_t next_handler)
     bool allow_rate = true;
     bool allow_concurrency = true;
     bool enforce_api_limits = is_api_request(req);
-    /* Status polling (monitors, the editor's device page) is not somebody using the panel. */
-    if (strncmp(req->uri, "/api/version", 12) != 0)
+    /* Status polling must not reset the idle timer for scheduled updates. */
+    bool polling = strncmp(req->uri, "/api/version", 12) == 0;
+#if CONFIG_APP_PANEL_S3_WS4
+    polling = polling || strcmp(req->uri, "/favicon.ico") == 0;
+#endif
+    if (!polling)
     {
         user_activity_note((uint32_t) (esp_timer_get_time() / 1000000));
     }

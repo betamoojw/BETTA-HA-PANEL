@@ -28,9 +28,10 @@
 
 #include "app_config.h"
 #include "build_stamp.h"
+#include "net/net_mgr.h"
 #include "net/update_check_parse.h"
 #include "net/wifi_mgr.h"
-#include "net/net_mgr.h"
+#include "util/json_util.h"
 
 #define TAG_UPDATE "update_check"
 
@@ -81,12 +82,6 @@ static void schedule_in(int64_t seconds)
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     s_next_due_us = esp_timer_get_time() + seconds * 1000000;
     xSemaphoreGive(s_mutex);
-}
-
-static void *cjson_psram_malloc(size_t size)
-{
-    void *p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    return p != NULL ? p : malloc(size);
 }
 
 /* __DATE__ " " __TIME__ of this build, read in the panel's time zone; 0 if it cannot be read. */
@@ -289,11 +284,9 @@ esp_err_t update_check_start(bool enabled, bool include_prereleases)
     {
         return ESP_ERR_NO_MEM;
     }
-    /* Same PSRAM hooks as ha_client_start(): a release list parses into a few hundred cJSON nodes,
-     * which should not come from internal RAM on a panel without Home Assistant configured. Both
-     * allocators are released with free(), so switching hooks while another task uses cJSON is safe. */
-    cJSON_Hooks hooks = {.malloc_fn = cjson_psram_malloc, .free_fn = free};
-    cJSON_InitHooks(&hooks);
+#if !CONFIG_APP_PANEL_S3_WS4
+    json_util_init_psram();
+#endif
 
     s_status.enabled = enabled;
     s_status.include_prereleases = include_prereleases;

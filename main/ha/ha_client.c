@@ -18,12 +18,13 @@
 #include <time.h>
 
 #include "cJSON.h"
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
-#include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
+#include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/queue.h"
@@ -201,7 +202,6 @@ typedef struct {
 typedef ha_registry_device_t ha_light_discovery_device_t;
 
 typedef struct {
-    atomic_bool started;
     bool authenticated;
     bool published_disconnect;
     bool pending_send_auth;
@@ -342,7 +342,13 @@ typedef struct {
     SemaphoreHandle_t mutex;
 } ha_client_state_t;
 
-static ha_client_state_t s_client = {0};
+/** @brief Internal publication flag for the task-owned HA session and trace buffers. */
+static atomic_bool s_client_started;
+#if CONFIG_APP_PANEL_S3_WS4
+static EXT_RAM_BSS_ATTR ha_client_state_t s_client;
+#else
+static ha_client_state_t s_client;
+#endif
 static ha_lifecycle_t s_lifecycle;
 static SemaphoreHandle_t s_send_mutex;
 
@@ -369,7 +375,7 @@ static bool ha_transport_allowed(void)
 void ha_client_set_enabled(bool enabled)
 {
     ha_lifecycle_set(&s_lifecycle, enabled);
-    if (s_client.started)
+    if (s_client_started)
     {
         xTaskNotifyGive(s_client.task_handle);
     }
@@ -6395,24 +6401,12 @@ static void ha_client_task(void *arg) {
     }
 }
 
-static void *cjson_psram_malloc(size_t sz) {
-    void *p = heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (p == NULL) {
-        p = malloc(sz);
-    }
-    return p;
-}
-
-static void cjson_psram_free(void *ptr) {
-    free(ptr);
-}
-
 static esp_err_t ha_client_create(const ha_client_config_t *cfg)
 {
     if (cfg == NULL || cfg->ws_url == NULL || cfg->access_token == NULL || cfg->ws_url[0] == '\0' || cfg->access_token[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
-    if (s_client.started)
+    if (s_client_started)
     {
         return !strcmp(cfg->ws_url, s_client.ws_url) && !strcmp(cfg->access_token, s_client.access_token) &&
                        cfg->rest_enabled == s_client.rest_enabled
@@ -6420,13 +6414,14 @@ static esp_err_t ha_client_create(const ha_client_config_t *cfg)
                    : ESP_ERR_INVALID_STATE; /* Credential changes require the existing restart path. */
     }
 
-    /* Route all cJSON allocations to PSRAM to keep internal RAM free for TLS. */
+#if !CONFIG_APP_PANEL_S3_WS4
     static bool s_cjson_hooks_set = false;
-    if (!s_cjson_hooks_set) {
-        cJSON_Hooks hooks = {.malloc_fn = cjson_psram_malloc, .free_fn = cjson_psram_free};
-        cJSON_InitHooks(&hooks);
+    if (!s_cjson_hooks_set)
+    {
+        json_util_init_psram();
         s_cjson_hooks_set = true;
     }
+#endif
 
     if (s_client.mutex == NULL) {
         s_client.mutex = xSemaphoreCreateMutex();
@@ -6493,7 +6488,7 @@ static esp_err_t ha_client_create(const ha_client_config_t *cfg)
         return ESP_FAIL;
     }
 
-    s_client.started = true;
+    s_client_started = true;
     xTaskNotifyGive(s_client.task_handle);
     return ESP_OK;
 }
@@ -6667,7 +6662,7 @@ esp_err_t ha_client_notify_layout_updated(void) {
     bool rest_enabled = false;
     bool ws_entities_stream = false;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    started = s_client.started;
+    started = s_client_started;
     rest_enabled = s_client.rest_enabled;
     ws_entities_stream = (!rest_enabled && HA_USE_WS_ENTITIES_SUBSCRIPTION && s_client.ws_entities_subscribe_supported);
     if (has_snapshot) {
@@ -6841,7 +6836,8 @@ esp_err_t ha_client_request_energy_refresh(void) {
     int64_t now_ms = ha_client_now_ms();
     bool scheduled = false;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    if (s_client.started && s_client.authenticated) {
+    if (s_client_started && s_client.authenticated)
+    {
         s_client.layout_needs_ha_energy = true;
         if (!s_client.pending_energy_prefs && !s_client.pending_energy_stats && !s_client.energy_prefs_req_inflight &&
             !s_client.energy_stats_req_inflight &&

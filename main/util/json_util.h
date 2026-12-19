@@ -12,6 +12,11 @@
 
 #include "cJSON.h"
 
+#ifdef ESP_PLATFORM
+/** @brief Prefer PSRAM for cJSON trees and output while retaining malloc fallback. */
+void json_util_init_psram(void);
+#endif
+
 /** @return A caller-owned tree to release with cJSON_Delete(), or NULL on failure. */
 cJSON *json_util_parse(const char *json);
 /** @return Caller-owned compact JSON text from the cJSON allocator, or NULL on failure. */

@@ -115,19 +115,26 @@ static void ping_gateway(void)
 }
 
 /** @brief Probe the local server over loopback to distinguish it from a failed network link.
- * @return 1 for HTTP 200, 0 for a failed request, or -1 when the client cannot be created.
+ * @return 1 for the expected status, 0 for a failed request, or -1 when the client cannot be created.
  */
 static int http_self_probe(void)
 {
     char url[48];
+#if CONFIG_APP_PANEL_S3_WS4
+    /* Exercise the same guarded server without a version JSON tree or OTA mapping. */
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/favicon.ico", APP_HTTP_PORT);
+    const int expected = 204;
+#else
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/api/version", APP_HTTP_PORT);
+    const int expected = 200;
+#endif
     esp_http_client_config_t cfg = {.url = url, .timeout_ms = 4000};
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (client == NULL)
     {
         return -1;
     }
-    const int ok = (esp_http_client_perform(client) == ESP_OK && esp_http_client_get_status_code(client) == 200) ? 1 : 0;
+    const int ok = esp_http_client_perform(client) == ESP_OK && esp_http_client_get_status_code(client) == expected;
     esp_http_client_cleanup(client);
     return ok;
 }

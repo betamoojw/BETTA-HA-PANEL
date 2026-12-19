@@ -61,8 +61,8 @@ function renderLanguageOptions() {
   }
 }
 
-async function loadLanguageCatalog() {
-  const payload = await apiGet("/api/i18n/languages");
+async function loadLanguageCatalog(signal) {
+  const payload = await apiGet("/api/i18n/languages", signal);
   if (!payload || !Array.isArray(payload.languages)) {
     throw new Error("Invalid language catalog");
   }
@@ -70,27 +70,27 @@ async function loadLanguageCatalog() {
   return payload;
 }
 
-async function loadEffectiveTranslation(language) {
+async function loadEffectiveTranslation(language, signal) {
   const lang = normalizeUiLanguage(language);
-  const response = await fetch(`/api/i18n/effective?lang=${encodeURIComponent(lang)}`, { cache: "no-store" });
+  const response = await fetch(`/api/i18n/effective?lang=${encodeURIComponent(lang)}`, { cache: "no-store", signal });
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText}`);
   }
   return response.json();
 }
 
-async function loadI18nLanguage(language, refreshCatalog = false) {
+async function loadI18nLanguage(language, refreshCatalog = false, signal) {
   const lang = normalizeUiLanguage(language);
 
   if (refreshCatalog || !Array.isArray(editor.languageCatalog) || editor.languageCatalog.length === 0) {
     try {
-      await loadLanguageCatalog();
+      await loadLanguageCatalog(signal);
     } catch (_) {}
   }
 
   let effective = {};
   try {
-    effective = await loadEffectiveTranslation(lang);
+    effective = await loadEffectiveTranslation(lang, signal);
   } catch (_) {
     effective = {};
   }

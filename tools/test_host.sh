@@ -261,10 +261,18 @@ for compact in panels3 panels3-ws4; do
     tests/host/test_panels3.c main/layout/widget_types.c main/ui/nav_layout.c main/ui/text_scale.c main/net/update_check_parse.c \
     "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_panels3"
   "$out/test_panels3"
+  cc -std=gnu11 -Wall -Wextra -Werror "${s3_flags[@]}" -I tests/host/ws4_stubs -I tests/host/storage_stubs \
+    -I tests/host/user_auth_stubs -I tests/host/stubs -I main -I components/webui tests/host/test_ws4_assets.c -o "$out/test_ws4_assets"
+  "$out/test_ws4_assets"
 done
 cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/ws4_stubs -I tests/host/stubs \
   tests/host/test_panels3_ws4.c main/drivers/panels3_ws4.c -o "$out/test_panels3_ws4"
 for mode in v1 v23 v4 absent conflict timeout timeout-second timeout-v1 reset-error; do "$out/test_panels3_ws4" "$mode"; done
+cc -std=gnu11 -Wall -Wextra -Werror -DESP_PLATFORM -DCONFIG_APP_PANEL_VARIANT_S3_480=1 -DCONFIG_APP_PANEL_S3_WS4=1 \
+  -I tests/host/storage_stubs -I main -I tests/host/stubs "${cjson_flags[@]}" \
+  tests/host/test_ws4_setup.c main/app_events.c main/util/json_util.c main/util/net_watchdog.c \
+  "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_ws4_setup"
+"$out/test_ws4_setup"
 # Electricity price lists: both source shapes, the regular grid, the attribute budget, day statistics and cheap windows.
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs \
   -DCONFIG_IDF_TARGET_ESP32P4=1 "${cjson_flags[@]}" \
@@ -474,9 +482,10 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I tests/host/auth_stubs -I main \
 "$out/test_admin_auth"
 
 # User account migration, bounded sessions, revocation and the real HTTP guard.
-for auth_variant in p4 s3; do
+for auth_variant in p4 s3 ws4; do
   auth_flags=()
-  if [[ "$auth_variant" == s3 ]]; then auth_flags=(-DCONFIG_APP_PANEL_VARIANT_S3_480=1); fi
+  if [[ "$auth_variant" != p4 ]]; then auth_flags=(-DCONFIG_APP_PANEL_VARIANT_S3_480=1); fi
+  if [[ "$auth_variant" == ws4 ]]; then auth_flags+=(-DCONFIG_APP_PANEL_S3_WS4=1); fi
   cc -std=gnu11 -Wall -Wextra -Werror -g -I tests/host/user_auth_stubs -I tests/host/auth_stubs -I main \
     "${auth_flags[@]}" tests/host/test_user_auth.c -o "$out/test_user_auth_$auth_variant"
   "$out/test_user_auth_$auth_variant"

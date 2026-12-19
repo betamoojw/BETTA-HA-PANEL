@@ -7,6 +7,9 @@
  */
 #include "app_events.h"
 
+#if CONFIG_APP_PANEL_S3_WS4
+#  include "esp_attr.h"
+#endif
 #include "esp_log.h"
 #include <stdatomic.h>
 
@@ -28,7 +31,14 @@ esp_err_t app_events_init(void)
     {
         return ESP_OK;
     }
+#if CONFIG_APP_PANEL_S3_WS4
+    /* Only tasks copy events. Keep the FreeRTOS control block in internal RAM. */
+    static StaticQueue_t control;
+    static EXT_RAM_BSS_ATTR uint8_t storage[APP_EVENT_QUEUE_LENGTH * sizeof(app_event_t)];
+    s_event_queue = xQueueCreateStatic(APP_EVENT_QUEUE_LENGTH, sizeof(app_event_t), storage, &control);
+#else
     s_event_queue = xQueueCreate(APP_EVENT_QUEUE_LENGTH, sizeof(app_event_t));
+#endif
     if (s_event_queue == NULL)
     {
         ESP_LOGE(TAG_APP, "Failed to create event queue");

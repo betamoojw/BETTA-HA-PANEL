@@ -23,6 +23,16 @@
 #include "webui_assets.h"
 #include "util/log_tags.h"
 
+#if CONFIG_APP_PANEL_S3_WS4
+#  include "esp_heap_caps.h"
+#  include "esp_timer.h"
+#  include "freertos/FreeRTOS.h"
+#  include "freertos/queue.h"
+#  include "freertos/task.h"
+#  include "lwip/sockets.h"
+#  include <stdatomic.h>
+#endif
+
 static httpd_handle_t s_server = NULL;
 
 /** @brief Send the embedded gzip bytes verbatim, including the binary trailer.
@@ -52,14 +62,9 @@ static esp_err_t send_embedded(httpd_req_t *req, const uint8_t *start, const uin
     return httpd_resp_send(req, (const char *) start, (ssize_t) (end - start));
 }
 
-/* One handler for every embedded editor file: the table entry comes in through user_ctx. */
-static esp_err_t asset_get_handler_impl(httpd_req_t *req)
+static esp_err_t send_asset(httpd_req_t *req)
 {
     const webui_asset_t *asset = (const webui_asset_t *) req->user_ctx;
-    if (asset == NULL || asset->end <= asset->start)
-    {
-        return httpd_resp_send_404(req);
-    }
     bool cache = strcmp(asset->content_type, "text/html") != 0;
 #if CONFIG_APP_PANEL_86_ETH_2RO
     /* The optional hardware controls module has a stable URL across upgrades. */
@@ -69,6 +74,105 @@ static esp_err_t asset_get_handler_impl(httpd_req_t *req)
     }
 #endif
     return send_embedded(req, asset->start, asset->end, asset->content_type, cache);
+}
+
+#if CONFIG_APP_PANEL_S3_WS4
+/* One slow script transfer can outlast the HTTP watchdog probe. Keep one sender
+ * with room for two cold clients fetching a stylesheet and script each.
+ * Only HTTPD enqueues. The sender never accesses session credentials or writes flash. */
+#  define ASSET_LIMIT 4
+static QueueHandle_t s_assets;
+static atomic_uint s_asset_pending;
+static atomic_bool s_asset_stopping;
+
+static void asset_sender(void *arg)
+{
+    QueueHandle_t queue = arg;
+    httpd_req_t *req;
+    for (;;)
+    {
+        if (xQueueReceive(queue, &req, portMAX_DELAY) != pdTRUE)
+        {
+            continue;
+        }
+        const webui_asset_t *asset = req->user_ctx;
+        int64_t started = esp_timer_get_time();
+        esp_err_t err = atomic_load(&s_asset_stopping) ? ESP_ERR_INVALID_STATE : send_asset(req);
+        if (err != ESP_OK)
+        {
+            ESP_LOGW(TAG_HTTP, "Editor send failed for %s (%u bytes, %u ms): %s", asset->uri, (unsigned) (asset->end - asset->start),
+                     (unsigned) ((esp_timer_get_time() - started) / 1000), esp_err_to_name(err));
+            /* An incomplete Content-Length response must not be reused. HTTPD
+             * owns close(), and may reuse the descriptor as soon as we complete. */
+            shutdown(httpd_req_to_sockfd(req), SHUT_RDWR);
+        }
+        ESP_ERROR_CHECK_WITHOUT_ABORT(httpd_req_async_handler_complete(req));
+        atomic_fetch_sub(&s_asset_pending, 1);
+    }
+}
+
+static bool asset_sender_ready(void)
+{
+    if (s_assets)
+    {
+        return true;
+    }
+    QueueHandle_t queue = xQueueCreate(ASSET_LIMIT, sizeof(httpd_req_t *));
+    if (!queue)
+    {
+        return false;
+    }
+    if (xTaskCreateWithCaps(asset_sender, "web_assets", 5120, queue, 2, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
+    {
+        vQueueDelete(queue);
+        return false;
+    }
+    s_assets = queue;
+    return true;
+}
+
+static esp_err_t queue_asset(httpd_req_t *req)
+{
+    httpd_req_t *copy;
+    if (atomic_fetch_add(&s_asset_pending, 1) < ASSET_LIMIT && !atomic_load(&s_asset_stopping) && asset_sender_ready() &&
+        httpd_req_async_handler_begin(req, &copy) == ESP_OK)
+    {
+        /* The pending count reserves a slot before IDF transfers socket ownership. */
+        if (xQueueSend(s_assets, &copy, 0) == pdTRUE)
+        {
+            return ESP_OK;
+        }
+        ESP_ERROR_CHECK_WITHOUT_ABORT(httpd_req_async_handler_complete(copy));
+    }
+    atomic_fetch_sub(&s_asset_pending, 1);
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Retry-After", "1");
+    return httpd_resp_sendstr(req, "Editor busy");
+}
+#endif
+
+/* The guard has already checked access and set the security headers. */
+static esp_err_t asset_get_handler_impl(httpd_req_t *req)
+{
+    const webui_asset_t *asset = req->user_ctx;
+    if (!asset || asset->end <= asset->start)
+    {
+        return httpd_resp_send_404(req);
+    }
+#if CONFIG_APP_PANEL_S3_WS4
+    /* Async begin transfers ownership of any unread request body as well. */
+    if (req->content_len != 0)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Editor GET does not accept a body");
+        return ESP_FAIL;
+    }
+    if (asset->end - asset->start > CONFIG_LWIP_TCP_SND_BUF_DEFAULT)
+    {
+        return queue_asset(req);
+    }
+#endif
+    return send_asset(req);
 }
 
 static esp_err_t favicon_get_handler_impl(httpd_req_t *req)
@@ -173,7 +277,31 @@ void http_server_stop(void)
     {
         return;
     }
+#if CONFIG_APP_PANEL_S3_WS4
+    /* Async completion needs the HTTPD control socket. Keep HTTPD alive while
+     * draining, and reuse the idle sender across server restarts. */
+    atomic_store(&s_asset_stopping, true);
+    const int64_t deadline = esp_timer_get_time() + 12000000;
+    while (atomic_load(&s_asset_pending))
+    {
+        if (esp_timer_get_time() >= deadline)
+        {
+            ESP_LOGE(TAG_HTTP, "Timed out draining editor transfers, keeping HTTP server running");
+            atomic_store(&s_asset_stopping, false);
+            return;
+        }
+        vTaskDelay(1);
+    }
+    esp_err_t err = httpd_stop(s_server);
+    atomic_store(&s_asset_stopping, false);
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG_HTTP, "HTTP stop failed: %s", esp_err_to_name(err));
+        return;
+    }
+#else
     httpd_stop(s_server);
+#endif
     s_server = NULL;
 }
 

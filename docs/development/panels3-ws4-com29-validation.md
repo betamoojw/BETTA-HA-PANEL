@@ -287,7 +287,7 @@ disconnects (four-way handshake timeout). No DHCP assignment was observed. Crede
 
 ### Remaining checks
 
-The [Wi-Fi setup follow-up](panels3-ws4-wifi-validation.md) recorded a client lease on the setup AP.
-Loading the editor on the phone and joining the home network remain unverified.
+The [Wi-Fi setup follow-up](panels3-ws4-wifi-validation.md) covers the later phone test and home network
+connection on `f5a95737`. Those results are separate from the six starts on `61e715f0`.
 Keep the empty layout and display settings. Touch corners, brightness, page changes and flip screensaver wake remain open. The default clock is separate from the screensaver.
 The optional image was not installed. If authorized, compare 10 s samples of DMA restarts, free and largest internal/DMA blocks and VSYNC spacing against 16,575 µs. ISR spacing alone cannot establish latency.

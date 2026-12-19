@@ -780,6 +780,8 @@ if (el.addBambuPrinterBtn) {
 async function startEditor() {
   if (editor.editorStarted) return;
   editor.editorStarted = true;
+  if (!themeState.editing) void themeLoadAndRender();
+  void loadOtaStatus(true);
   editor.provisioningStage = null;
   setProvisioningVisible(false);
   // The tabs already accept clicks while the bootstrap settings request is pending.
@@ -853,7 +855,7 @@ async function bootstrap() {
     const lang = browserSetupLanguage();
     if (lang !== DEFAULT_UI_LANGUAGE) {
       editor.provisioningLanguage = lang;
-      await loadI18nLanguage(lang, true);
+      await withBootTimeout(signal => loadI18nLanguage(lang, false, signal));
     }
   }
   if (stage) {

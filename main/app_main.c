@@ -75,6 +75,7 @@
 #include "util/boot_guard.h"
 #include "util/coredump_archive.h"
 #include "util/coredump_report.h"
+#include "util/json_util.h"
 #include "util/log_buffer.h"
 #include "util/log_tags.h"
 #include "util/net_watchdog_esp.h"
@@ -329,6 +330,10 @@ static void app_finish_provisioning(void)
  */
 void app_main(void)
 {
+#if CONFIG_APP_PANEL_S3_WS4
+    /* Setup serves JSON before either dashboard service starts. Install the hooks before any readers. */
+    json_util_init_psram();
+#endif
 #if CONFIG_APP_PANEL_86_ETH_2RO
     ESP_ERROR_CHECK_WITHOUT_ABORT(panel86_relays_init());
 #endif

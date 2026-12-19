@@ -63,8 +63,8 @@ function userInstallFetch() {
   };
 }
 
-async function userRequest(path, payload) {
-  const response = await fetch(path, payload === undefined ? {} : {
+async function userRequest(path, payload, signal) {
+  const response = await fetch(path, payload === undefined ? {signal} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   });
   const data = await response.json();
@@ -259,7 +259,15 @@ async function userBootstrap() {
   try {
     // The local fixture server injects this marker; device builds never do.
     if (document.body.dataset.localUi) userAccess = { enabled: false, authenticated: true, role: "administrator", username: "", local: true };
-    else userAccess = await userRequest("/api/auth/session");
+    else {
+      const session = await withBootTimeout(signal => userRequest("/api/auth/session", undefined, signal));
+      if (!session) {
+        userElement("userLogin").hidden = true;
+        showBootError();
+        return;
+      }
+      userAccess = session;
+    }
     if (!userAccess.authenticated) { userShowLogin(); return; }
     userElement("userLogin").hidden = true;
     userElement("userAccountBar").hidden = userAccess.local;

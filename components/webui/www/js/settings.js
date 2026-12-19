@@ -35,14 +35,26 @@ function provisioningStageForSettings(settings) {
 // inviting the user to overwrite working settings. Retry for a few seconds, then say what happened.
 const SETTINGS_BOOT_RETRY_DELAYS_MS = [1000, 1500, 2000, 2500, 3000];
 
-async function loadSettingsForBootstrap() {
-  let settings = await loadSettings(true);
-  for (const delay of SETTINGS_BOOT_RETRY_DELAYS_MS) {
-    if (settings) break;
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    settings = await loadSettings(true);
+async function withBootTimeout(read) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    return await read(controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted) return null;
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
-  return settings;
+}
+
+async function loadSettingsForBootstrap() {
+  for (const delay of [0, ...SETTINGS_BOOT_RETRY_DELAYS_MS]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    const settings = await withBootTimeout(signal => loadSettings(true, signal));
+    if (settings) return settings;
+  }
+  return null;
 }
 
 function showBootError() {
@@ -405,14 +417,32 @@ function enforceBrightnessOrder(changed) {
   setPercentSlider(night, el.settingsHardwareNightBrightnessValue, n, 0);
 }
 
+// Device and Display poll the same endpoint. A slow body can span several timer ticks.
+let settingsVersionPoll = null;
+async function pollSettingsVersion() {
+  if (document.hidden || !userAccess.authenticated || (settingsVersionPoll && !settingsVersionPoll.signal.aborted)) return;
+  const controller = new AbortController();
+  settingsVersionPoll = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const info = await apiGet("/api/version", controller.signal);
+    if (!controller.signal.aborted) return info;
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (settingsVersionPoll === controller) settingsVersionPoll = null;
+  }
+}
+
 // "Now: 12 % (dimmed, room light 20 %)" from /api/version, while the settings page is on screen.
 async function refreshBrightnessNow() {
   const box = document.getElementById("settingsBrightnessNow");
   if (!box || box.offsetParent === null) return;
   try {
-    const response = await fetch("/api/version", { cache: "no-store" });
-    const info = await response.json();
-    const d = info && info.display;
+    const info = await pollSettingsVersion();
+    if (!info) return;
+    const d = info.display;
     const status = el.settingsCameraBrightnessStatus;
     if (status) status.textContent = deviceCapability("auto_brightness") === true && el.settingsHardwareAutoBrightness?.checked &&
       typeof d?.room_light_percent === "number" ? t("settings.camera.brightness_status", {percent:d.room_light_percent}) : "";
@@ -826,7 +856,7 @@ async function scanWifiNetworks(scope = "settings") {
   }
 }
 
-async function loadSettings(silent = false) {
+async function loadSettings(silent = false, signal) {
   const generation = deviceCapabilityGeneration();
   const networkRevision = networkStatus.revision;
   const draft = networkDraftReadRevision();
@@ -840,10 +870,10 @@ async function loadSettings(silent = false) {
   try {
     const clockRequest = ++timezonePicker.requestId;
     const haRequest = ++haAccess.request;
-    const settings = await apiGet("/api/settings");
+    const settings = await apiGet("/api/settings", signal);
     if (!settings.time && !userIsAdmin()) {
       // Limited accounts receive clock status through the existing read-only endpoint.
-      settings.time = await apiGet("/api/settings?time_only=1").catch(() => ({}));
+      settings.time = await apiGet("/api/settings?time_only=1", signal).catch(() => ({}));
     }
     if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
     if (haRequest < haAccess.applied || haAccess.saving || staleDraft()) return editor.settings;
@@ -859,7 +889,7 @@ async function loadSettings(silent = false) {
     haAccess.applied = haRequest;
     haStateChanged(previous);
     receiveTimezoneClock(settings.time, clockRequest);
-    await loadI18nLanguage(editor.settings?.ui?.language || DEFAULT_UI_LANGUAGE, true);
+    await loadI18nLanguage(editor.settings?.ui?.language || DEFAULT_UI_LANGUAGE, true, signal);
     if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
     if (staleDraft()) return editor.settings;
     renderSettings();
@@ -1257,13 +1287,13 @@ function renderC6MemoryStatus(info) {
     : t("settings.status.c6_no_incident"));
 }
 
-async function refreshDeviceStatus() {
+async function refreshDeviceStatus(fresh = false) {
+  if (fresh) settingsVersionPoll?.abort();
   const pane = document.getElementById("settingsDeviceSection");
-  if (!pane || pane.classList.contains("hidden")) return;
+  if (!pane || pane.offsetParent === null) return;
   try {
-    const response = await fetch("/api/version", { cache: "no-store" });
-    if (!response.ok) return;
-    const info = await response.json();
+    const info = await pollSettingsVersion();
+    if (!info) return;
     renderC6MemoryStatus(info);
     const mem = info.memory || {};
     const cpu = info.cpu || {};
@@ -1833,7 +1863,7 @@ function bindRestartPanel() {
     }
     btn.disabled = false;
     if (msg) msg.textContent = t("settings.restart.done");
-    refreshDeviceStatus();
+    refreshDeviceStatus(true);
   });
 }
 

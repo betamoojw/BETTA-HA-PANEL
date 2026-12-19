@@ -1322,6 +1322,36 @@ static void hosted_event_handler(void *arg, esp_event_base_t event_base, int32_t
     }
 }
 
+static esp_err_t wifi_mgr_connect_hosted(void)
+{
+#  if CONFIG_APP_PANEL_86_ETH_2RO && CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+    /* STA and the fallback AP share one C6. A failed handshake must not
+     * trigger another reset from AP startup or the network worker's first tick. */
+    static int64_t retry_after_ms;
+    if (esp_timer_get_time() / 1000 < retry_after_ms)
+    {
+        return ESP_ERR_TIMEOUT;
+    }
+#  endif
+    int ret = esp_hosted_init();
+    if (ret != ESP_OK)
+    {
+        ESP_LOGE(TAG_WIFI, "esp_hosted_init failed: %s", esp_err_to_name((esp_err_t) ret));
+        return (esp_err_t) ret;
+    }
+    xEventGroupClearBits(s_hosted_event_group, HOSTED_TRANSPORT_UP_BIT | HOSTED_TRANSPORT_FAIL_BIT);
+    ret = esp_hosted_connect_to_slave();
+    if (ret != ESP_OK)
+    {
+        ESP_LOGE(TAG_WIFI, "esp_hosted_connect_to_slave failed: %s (%d)", esp_err_to_name((esp_err_t) ret), ret);
+        esp_hosted_deinit();
+#  if CONFIG_APP_PANEL_86_ETH_2RO && CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+        retry_after_ms = esp_timer_get_time() / 1000 + WIFI_HOSTED_HARD_RECOVER_COOLDOWN_MS;
+#  endif
+    }
+    return (esp_err_t) ret;
+}
+
 static esp_err_t wifi_mgr_init_hosted_transport(void)
 {
     c6_memory_init(wifi_mgr_configure_c6_memory);
@@ -1346,20 +1376,10 @@ static esp_err_t wifi_mgr_init_hosted_transport(void)
             TAG_WIFI, "register ESP_HOSTED_EVENT");
     }
 
-    int ret = esp_hosted_init();
-    if (ret != ESP_OK)
+    esp_err_t err = wifi_mgr_connect_hosted();
+    if (err != ESP_OK)
     {
-        ESP_LOGE(TAG_WIFI, "esp_hosted_init failed: %s", esp_err_to_name((esp_err_t) ret));
-        return (esp_err_t) ret;
-    }
-
-    xEventGroupClearBits(s_hosted_event_group, HOSTED_TRANSPORT_UP_BIT | HOSTED_TRANSPORT_FAIL_BIT);
-    ret = esp_hosted_connect_to_slave();
-    if (ret != ESP_OK)
-    {
-        ESP_LOGE(TAG_WIFI, "esp_hosted_connect_to_slave failed: %s", esp_err_to_name((esp_err_t) ret));
-        esp_hosted_deinit();
-        return (esp_err_t) ret;
+        return err;
     }
 
     EventBits_t hosted_bits = xEventGroupWaitBits(s_hosted_event_group,

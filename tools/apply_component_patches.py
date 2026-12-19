@@ -198,6 +198,37 @@ def ensure_requires(path, keyword, tokens):
     return "applied", text[: m.start(2)] + " ".join(have + add) + text[m.end(2):]
 
 
+# ESP-Hosted 3.1.0 posts the failure before invoking its runtime restart policy.
+# Match only the combined CMD53 read, not the identical tails of other error paths.
+SDIO_REG_FAILURE = (
+    "\t\t\tif (sdio_read_regs(reg_buf)) {\n"
+    '\t\t\t\tESP_LOGE(TAG, "failed to read registers");\n\n'
+    "\t\t\t\tSDIO_DRV_UNLOCK();\n"
+    "\t\t\t\tif (s_running) {\n"
+    "\t\t\t\t\tesp_event_post(EH_HOST_EVENT, (int32_t)EH_HOST_EVENT_TRANSPORT_FAILURE, NULL, 0, 0);\n"
+    "#if EH_HOST_TRANSPORT_RESTART_ON_FAILURE\n"
+    "\t\t\t\t\teh_host_port_restart_host();\n"
+    "#endif\n\t\t\t\t}\n\t\t\t\tcontinue;\n\t\t\t}"
+)
+SDIO_REG_RECOVERY = SDIO_REG_FAILURE.replace(
+    "if (sdio_read_regs(reg_buf))", "res = sdio_read_regs(reg_buf);\n\t\t\tif (res != ESP_OK)"
+).replace(
+    "\t\t\t\t\teh_host_port_restart_host();",
+    """#if CONFIG_APP_PANEL_86_ETH_2RO && CONFIG_ESP32P4_SELECTS_REV_LESS_V3 && EH_HOST_PORT_CP_BRINGUP_ON_TIMEOUT_NONE && CONFIG_ESP_HOSTED_HOST_CP_BRINGUP_TIMEOUT_MS > 0
+                    /* BETTA: no packet can supply INIT yet. The bounded connect
+                     * caller owns teardown and force-cancels this reader outside
+                     * the bus lock. Returning here would race that cancellation. */
+                    if (res == ESP_ERR_TIMEOUT && !sdio_rx_byte_count &&
+                        !sdio_start_write_thread && !is_transport_tx_ready()) {
+                        ESP_LOGW(TAG, "SDIO register timeout before C6 INIT; awaiting transport teardown");
+                        while (1)
+                            eh_host_port_task_delay_ms(1000);
+                    }
+#endif
+                    eh_host_port_restart_host();""",
+)
+
+
 # (component directory, file inside it, what, edit function, its arguments[, optional: the place may not exist])
 PATCHES = [
     ("waveshare__esp_lcd_st7703", "esp_lcd_st7703.c", "panel86-v1: release ST7703 DMA2D and DPI ownership",
@@ -239,6 +270,15 @@ PATCHES = [
     ("espressif__esp_hosted", "host/eh_host_config/include/eh_host_port_master_config.h",
      "esp_hosted: SDIO byte mode TX (workaround for esp-hosted-mcu#167), all P4 variants",
      replace, ("#define EH_HOST_PORT_SDIO_TX_BLOCK_ONLY_XFER (1)", "#define EH_HOST_PORT_SDIO_TX_BLOCK_ONLY_XFER (0)")),
+    ("espressif__esp_hosted", "host/mcu/eh_host_mcu_transport/src/eh_host_bus_sdio.c",
+     "panel86-v1: let bounded C6 bring-up handle a pre-INIT SDIO register timeout",
+     replace, (SDIO_REG_FAILURE, SDIO_REG_RECOVERY)),
+    ("espressif__esp_hosted", "host/mcu/eh_host_mcu_transport/src/eh_host_bus_sdio.c",
+     "panel86-v1: join the SDIO writer even when INIT never arrived",
+     replace, ("\twhile (!sdio_start_write_thread)\n\t\teh_host_port_task_delay_ms(10);",
+               "#if CONFIG_APP_PANEL_86_ETH_2RO && CONFIG_ESP32P4_SELECTS_REV_LESS_V3\n"
+               "\twhile (s_running && !sdio_start_write_thread)\n"
+               "#else\n\twhile (!sdio_start_write_thread)\n#endif\n\t\teh_host_port_task_delay_ms(10);")),
     ("espressif__esp_hosted", "host/mcu/eh_host_mcu_transport/src/eh_host_bus_sdio.c",
      "esp_hosted: bounded eh_host_bus_tx() queue wait instead of an infinite one, all P4 variants",
      replace, (

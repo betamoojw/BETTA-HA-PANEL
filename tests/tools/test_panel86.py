@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PANEL86_BSP = "third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b"
 sys.path.insert(0, str(ROOT / "tools"))
 from check_simulator_fields import function_body
+from apply_component_patches import PATCHES
 
 
 def functions(path, names):
@@ -34,10 +35,12 @@ class Panel86Tests(unittest.TestCase):
         if not shutil.which(cls.cc[0]):
             raise unittest.SkipTest("Provide a host C compiler (CC)")
 
-    def run_c(self, fixture, units, flags=(), files=(), args=(), stub_headers=()):
+    def run_c(self, fixture, units, flags=(), files=(), args=(), stub_headers=(), snippets=None):
         with tempfile.TemporaryDirectory(prefix="betta-eth2ro-") as tmp:
             temp = Path(tmp)
             (temp / "firmware.inc").write_text("\n".join(functions(p, f) for p, f in units), encoding="utf-8")
+            for name, code in (snippets or {}).items():
+                (temp / name).write_text(code, encoding="utf-8")
             for name in stub_headers:
                 header = temp / name
                 header.parent.mkdir(parents=True, exist_ok=True)
@@ -47,6 +50,29 @@ class Panel86Tests(unittest.TestCase):
                             "-I", tmp, "-I", "tests/host/storage_stubs", "-I", "tests/host/stubs", "-I", "main",
                             "tests/host/" + fixture, *files, "-o", str(exe)], cwd=ROOT, check=True)
             subprocess.run([str(exe), *args], cwd=ROOT, check=True, timeout=15)
+
+    def test_sdio_pre_init_timeout(self):
+        # Compile the exact before/after blocks without needing the IDF component cache on CI.
+        patches = [args for _, path, label, _, args, *_ in PATCHES
+                   if path.endswith("/eh_host_bus_sdio.c") and label.startswith("panel86-v1:")]
+        read, = [pair for pair in patches if "sdio_read_regs" in pair[0]]
+        write, = [pair for pair in patches if "sdio_start_write_thread" in pair[0]]
+        for name, panel86, early, timeout, return_on_timeout in (
+            ("upstream", 1, 1, 5000, 1),
+            ("v1", 1, 1, 5000, 1),
+            ("v3", 1, 0, 5000, 1),
+            ("other-p4", 0, 1, 5000, 1),
+            ("unbounded", 1, 1, 0, 1),
+            ("other-policy", 1, 1, 5000, 0),
+        ):
+            with self.subTest(case=name):
+                source = 0 if name == "upstream" else 1
+                flags = (f"-DCONFIG_APP_PANEL_86_ETH_2RO={panel86}", f"-DCONFIG_ESP32P4_SELECTS_REV_LESS_V3={early}",
+                         f"-DCONFIG_ESP_HOSTED_HOST_CP_BRINGUP_TIMEOUT_MS={timeout}",
+                         f"-DEH_HOST_PORT_CP_BRINGUP_ON_TIMEOUT_NONE={return_on_timeout}",
+                         f"-DEXPECT_RECOVERY={int(name == 'v1')}", f"-DEXPECT_WRITER_EXIT={int(name in ('v1', 'unbounded', 'other-policy'))}")
+                self.run_c("test_panel86_sdio.c", [("net/wifi_mgr.c", ["wifi_mgr_connect_hosted"])],
+                           flags=flags, snippets={"read.inc": read[source], "write.inc": write[source]})
 
     def test_provisioning_and_route_changes(self):
         units = [

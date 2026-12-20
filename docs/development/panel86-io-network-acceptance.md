@@ -80,14 +80,11 @@ the wired address and touch close. This observation does not establish when the 
 | Original client, host time | After capture ended at 18:16:53, the first post-reset `GET /api/settings` failed with WinError 10054 while reading the HTTP status line. No concurrent UART sample. |
 | API uptime, same boot | Fresh reads succeeded. The clock was still invalid at 79 s. By 111 s it was valid and both interfaces were up. No new crash report. The interrupted process lost the pre-reset comparison, so settings equality remains unverified. |
 
-**Offline DNS replay.** In IDF 6.1.1, starting the standby DHCP client clears the global resolver
-slots before the panel's connection handler can restore the preferred route. A new uncached SNTP
-lookup in that gap encounters an empty resolver table even though Ethernet still has its servers.
-With the SDK's DNS admission and SNTP request/retry functions, a simulated timer and no network,
-the baseline queued no lookup, waited 15 s, then scheduled the next attempt another 15 s later.
-The Panel86 lookup hook restored the current interface's DNS and admitted the initial query immediately.
-This measures admission only. It leaves the cache, route, 0–4,999 ms startup jitter, retry policy and
-8 s boot budget unchanged. It cannot recover an in-flight reply already discarded during the gap.
+**Offline DNS replay.** IDF 6.1.1 clears global DNS when standby DHCP starts. Ethernet retains
+its servers, but an uncached SNTP lookup can precede the panel's route refresh. With simulated
+timers, the SDK queued no query in that gap, waited 15 s and scheduled a retry 15 s later.
+The Panel86 hook restored the active interface's servers and admitted the first query immediately.
+It preserves the cache, route, 0–4,999 ms jitter, retries and 8 s budget. It cannot recover lost replies.
 
 **Offline HTTP replay.** The local validation process retained its pre-reset HTTP/1.1 pool.
 The request's `Connection: close` header alone did not prevent reuse with a length-delimited response
@@ -108,18 +105,14 @@ DNS and UDP 123 on both uplinks at a mirror port or gateway, plus client TCP SYN
 
 ### COM27 repeated starts on `ad30afbb`
 
-**Device evidence, 2026-12-20.** The running Panel86 v1.3 matched the USB and chip identities,
-the previous `f5bcf8db` application and valid `ota_0` selection. Only the application at
-`0x20000` was written. No backup was requested. The 6,815,744-byte slot matched byte for byte
-including its preserved tail, SHA-256
+**Device evidence, 2026-12-20.** USB, chip and `f5bcf8db` on valid `ota_0` identified the Panel86 v1.3.
+Only the application at `0x20000` was written, without backup. Both outside digests were unchanged
+before reset. All 6,815,744 slot bytes matched, including the preserved tail. Slot SHA-256
 `a779ca118111bd5a8233bb85287d037990c0b2cc927412c04642e33e79868924`.
-Both ranges outside the slot kept their pre-write digests before reset.
 
-The first start after flashing was a separate control. Three more resets used COM27 RTS/EN
-with both interfaces enabled and external power retained. All four reported `POWERON`.
-UART showed the clock starting near zero, then advancing from the unsynchronized local time
-to the current date and time. The firmware checks clock validity every 500 ms for up to 8 s
-after network startup. None of the four waits timed out.
+The first start and three COM27 RTS/EN resets retained external power and dual DHCP.
+All four logged `POWERON`, started near zero and reached current time within the 8 s
+post-network clock check (500 ms polling).
 
 | Boot | Ethernet IP (s) | Wi-Fi IP (s) | Clock valid (s) | Approx. wait (s) | HTTP ready (s) | First settings GET |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -133,13 +126,11 @@ uses the interval from `Wi-Fi power save disabled` just before SNTP startup to `
 It includes intervening startup work and serial delivery uncertainty. No packet capture established
 the exact SNTP response time or whether the DNS hook repaired an empty resolver table on these boots.
 
-On each HTTP listening marker the first test request opened a new TCP connection to Ethernet
-at `192.168.71.143`. Timings include connect through complete response body. Four distinct
-client ports returned full `/api/settings` JSON with `clock_valid=true` on the first attempt.
-No retries or WinError 10054 occurred. The HTTP server code was unchanged. The test client
-closed its pre-reset connection pool. On boots 86 and 87 the Wi-Fi lease was still pending
-at that read. Each follow-up showed both DHCP addresses up, Wi-Fi at `192.168.71.149`,
-matching DNS servers and no pending network trial.
+The HTTP server was unchanged. The client closed its pool before each reset and opened a fresh
+connection to `192.168.71.143` on each listening marker. Timings include connect through body receipt.
+All four distinct client ports yielded full `/api/settings` JSON with `clock_valid=true`, no retries
+and no WinError 10054. Boots 86 and 87 succeeded before Wi-Fi obtained its lease. All follow-ups
+showed dual DHCP, Wi-Fi at `192.168.71.149`, matching DNS servers and no pending network trial.
 
 All four boots loaded `0x20000` and logged the expected ELF prefix `052b01ceb`. The IDF
 descriptor time was 18:34:17. The separate API build stamp was 18:39:12, v0.9.2
@@ -148,12 +139,10 @@ After serial release boot 87 was still running at 47 s uptime with no crash repo
 Layout, settings excluding live fields, KNX registry and switch, board I/O, assistant preferences
 and pairing status, login protection and both enabled DHCP modes matched the pre-flash checks.
 
-**Offline build check after the bench run.** ESP-IDF 6.1.1 retained the old no-hook choice when
-loading a previous Panel86 `sdkconfig` over the new defaults. The Panel86 build now rejects
-that configuration. Use a fresh variant build directory to enable the DNS hook. The archived
-`ad30afbb` configuration and fresh v1 and v3 configurations passed the check. The Panel4
-control kept its previous selection. All 46 host tests in the three modules above passed,
-including the added build check. The guard changes build validation only.
+**Offline follow-up.** IDF 6.1.1 retained a cached no-hook choice over the new defaults.
+The Panel86 build now rejects it. Use a fresh variant build directory. Archived `ad30afbb`
+and fresh v1 and v3 configurations passed. Panel4 kept its selection. All 46 tests in the
+three modules above passed, including the new build check. Runtime code was unchanged.
 
 ## Device and image identity
 

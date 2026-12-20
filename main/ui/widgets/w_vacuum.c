@@ -2769,8 +2769,7 @@ esp_err_t w_vacuum_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     ctx->tick_timer = lv_timer_create(w_rr_tick_cb, W_RR_TICK_MS, ctx);
     if (ctx->tick_timer == NULL)
     {
-        vSemaphoreDelete(ctx->staging_mutex);
-        free(ctx);
+        /* LV_EVENT_DELETE owns the mutex and context once the callback is registered. */
         lv_obj_del(card);
         return ESP_ERR_NO_MEM;
     }

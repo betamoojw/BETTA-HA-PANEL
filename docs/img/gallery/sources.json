@@ -210,7 +210,7 @@
  "main/ui/widgets/w_sonos_favorites.c": "880471e921cd8a4699c7fce7cf03b66dd9ad204542dbe882544d3de6386d0f65",
  "main/ui/widgets/w_stock_quotes.c": "4d1935d2a99daeb5561b191969608244803b8fe6c8d51df7037ff355151924a3",
  "main/ui/widgets/w_todo.c": "1b9b119d7ee797445bfffbeb5b045f574ad9ade61f638751544ca63c2d3dc95e",
- "main/ui/widgets/w_vacuum.c": "ba199d3f91aea82cc4ef48fb6b1c8ce4405c97d79140977e13134178c2dee1c9",
+ "main/ui/widgets/w_vacuum.c": "b5269de4a72bb39e6bbe1ae5f45e1e1b2b2cfc0fefdfbdc365f895d944ae4a22",
  "main/ui/widgets/w_wallbox_evcc.c": "e13146f8563cddd9beae74c45852e2592491fcd295a186cedc45d01172af2055",
  "main/ui/widgets/w_weather_tile.c": "01980c164c912d1b5981f8e882b0fb00f1890cb427653b4ceb547832d9e74816",
  "main/ui/widgets/weather_condition_icon.c": "4afc9a7cb607a6bed753fbaedcfed9a27dce868c1dd603ae8cc4abb40b1681e6",

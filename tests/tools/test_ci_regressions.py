@@ -61,14 +61,21 @@ class CIRegressions(unittest.TestCase):
                     ci.prepare(Path(tmp))
 
     def test_only_host_backed_editor_skips_are_allowed(self):
-        summary = ["# pass 12", "# skipped 2", "# todo 0"]
+        summary = ["# tests 14", "# pass 12", "# fail 0", "# cancelled 0", "# skipped 2", "# todo 0"]
         skips = [f"ok {i} - {name} # SKIP" for i, name in enumerate(ci.NODE_CASES.values(), 1)]
-        ci.verify_editor(skips + summary)
-        for lines in ([], summary, skips + ["# pass 0", "# skipped 2", "# todo 0"],
-                      skips + ["# pass 12", "# skipped 2", "# todo 1"],
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.verify_editor(skips + summary)
+            ci.verify_editor(["# tests 12", *summary[1:4], "# skipped 0", "# todo 0"])
+        duplicate = [skips[0], skips[0].replace("ok 1", "ok 2"), *summary]
+        for lines in ([], summary, duplicate, skips + summary + ["# skipped 3"],
+                      skips + ["# tests 2", "# pass 0", *summary[2:]],
                       [skips[0], "ok 2 - unrelated # SKIP missing component", *summary]):
             with self.assertRaises(ValueError):
                 ci.verify_editor(lines)
+        for field in summary:
+            for replacement in ("", field.rsplit(" ", 1)[0] + " 1"):
+                with self.subTest(field=field, replacement=replacement), self.assertRaises(ValueError):
+                    ci.verify_editor(skips + [replacement if line == field else line for line in summary])
 
     def test_require_each_result_even_with_successful_process_exit(self):
         native = ["Xiaozhi input calibration: gain passed", "Xiaozhi duplex teardown passed",
@@ -78,6 +85,9 @@ class CIRegressions(unittest.TestCase):
             ci.verify(native, tooling)
             with self.assertRaisesRegex(ValueError, "without skips"):
                 ci.verify(native, tooling[:-1] + ["OK (skipped=1)"])
+            for extra in ("OK", "OK (skipped=1)", "FAILED (failures=1)"):
+                with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "without skips"):
+                    ci.verify(native, tooling + [extra])
             without_ws = [line for line in tooling if "WebSocketTransport" not in line]
             without_ws.append("setUpClass (test_websocket_transport.WebSocketTransport) ... skipped 'missing source'")
             with self.assertRaisesRegex(ValueError, "WebSocketTransport"):

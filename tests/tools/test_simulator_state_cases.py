@@ -296,15 +296,18 @@ class CheckRunnerTest(unittest.TestCase):
                                    ("python3", 'if [ "$1" = --version ]; then echo test-python; fi; exit 0')):
                     (bindir / name).write_text("#!/bin/sh\n" + body + "\n")
                     (bindir / name).chmod(0o700)
-            if no_node:
+            if no_node and os.name != "nt":
                 for name in ("bash", "dirname", "mkdir", "head", "rm"):
                     (bindir / name).symlink_to(shutil.which(name))
-            env["PATH"] = str(bindir) + ("" if no_node else os.pathsep + str(root / (".venv/Scripts" if os.name == "nt" else ".venv/bin")) + os.pathsep + os.environ["PATH"])
+                env["PATH"] = str(bindir)
+            else:
+                env["PATH"] = os.pathsep.join((str(bindir), str(root / (".venv/Scripts" if os.name == "nt" else ".venv/bin")), os.environ["PATH"]))
             command = ["bash", str(repo / "scripts/check.sh"), *arguments]
-            if os.name == "nt" and not no_node:
-                # Git Bash prepends its own Git directory; restore the test doubles first.
+            if os.name == "nt":
+                # Git Bash provides the Unix utilities inside its own /usr/bin, outside the Windows PATH.
                 env["CHECK_TEST_BIN"] = str(bindir)
-                command = ["bash", "-c", 'export PATH="$(cygpath -u "$CHECK_TEST_BIN"):$PATH"; exec bash "$@"',
+                path = "/usr/bin" if no_node else '$(cygpath -u "$CHECK_TEST_BIN"):$PATH'
+                command = ["bash", "-c", f'export PATH="{path}"; exec bash "$@"',
                            "check-test", *command[1:]]
             return subprocess.run(command, cwd=folder,
                                   env=env, capture_output=True, text=True)
@@ -353,12 +356,27 @@ class CheckRunnerTest(unittest.TestCase):
         self.assertEqual(editor.returncode, 0)
         self.assertIn("editor unit tests", editor.stdout)
         self.assertNotIn("widget layout", editor.stdout)
-        for path in ("main/ui/assets/otto/neutral.gif", "main/CMakeLists.txt", "tests/host/test_xiaozhi_connection.c",
-                     "tests/host/test_websocket_transport.c", "tools/ci_regressions.py"):
+
+        def assert_selected(path, step):
             with self.subTest(path=path):
                 result = self.run_check(["--changed", "--list"], paths=[path])
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("tooling tests <-", result.stdout)
+                self.assertIn(step + " <-", result.stdout)
+                # A full fallback for an unmapped input would also contain the expected step.
+                self.assertNotIn("documentation build <-", result.stdout)
+
+        for path in ("main/ui/assets/otto/neutral.gif", "main/CMakeLists.txt", "tests/host/test_xiaozhi_connection.c",
+                     "tests/host/test_websocket_transport.c", "tools/ci_regressions.py",
+                     "main/net/network_service.c", "main/settings/runtime_settings.c", "main/api/api_settings.c",
+                     "tests/host/test_network_trial.c", "tests/host/test_xiaozhi_tx.c", "main/ha/ha_alarm_panel_client.c",
+                     "tests/host/test_cjk_font_data.c", "main/ui/assets/RGB.c", "tests/webui/load_editor.mjs"):
+            assert_selected(path, "tooling tests")
+        assert_selected("main/i18n/zh-cn.json", "font subsets")
+        assert_selected("tools/generate_otto_assets.py", "Guition simulator build")
+        assert_selected("tools/pack_lvgl_images.py", "simulator CTest panel4")
+        assert_selected("tools/prepare_reply_font.py", "simulator regressions tab5")
+        assert_selected("components/webui/webui_assets.h", "host tests panel4")
+        assert_selected("components/esp_cam_sensor/sensors/ov5647/private_include/ov5647_meter.h", "host tests paneljc")
         knx = self.run_check(["--changed", "--list"], paths=["tests/knx/knxConfig.json"])
         self.assertIn("KNX host CTest", knx.stdout)
         self.assertIn("editor unit tests", knx.stdout)
@@ -376,6 +394,8 @@ class CheckRunnerTest(unittest.TestCase):
             result = self.run_check(["--changed", "--list"], paths=[path])
             self.assertIn("host tests panel4", result.stdout)
             self.assertIn("widget layout tab5", result.stdout)
+            if path.endswith("w_sensor.c"):
+                self.assertNotIn("tooling tests <-", result.stdout)
 
     def test_empty_unknown_deleted_renamed_and_untracked_inputs(self):
         empty = self.run_check(["--changed", "--list"], paths=[])
@@ -404,12 +424,17 @@ class CheckRunnerTest(unittest.TestCase):
     def test_missing_requirement_is_not_a_ci_pass(self):
         result = self.run_check(["--group", "web"], ci=True, no_node=True)
         self.assertEqual(result.returncode, 1)
+        self.assertIn("unavailable: editor JavaScript syntax requires node", result.stderr)
         self.assertIn("unavailable=1", result.stdout)
 
     def test_stamps_follow_real_inputs_and_tool_identity(self):
         with tempfile.TemporaryDirectory() as folder:
             options = dict(stub_tools=True, workspace=Path(folder) / "repo", log_directory=Path(folder) / "logs")
+            listed = self.run_check(["--quick", "--list"], **options)
+            self.assertEqual(listed.returncode, 0, listed.stderr)
+            self.assertFalse((options["log_directory"] / "tool-versions.log").exists())
             first = self.run_check(["--quick", "--force"], **options)
+            self.assertIn("test-node", (options["log_directory"] / "tool-versions.log").read_text())
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertIn("passed=12", first.stdout)
             warm = self.run_check(["--quick"], **options)
@@ -421,6 +446,10 @@ class CheckRunnerTest(unittest.TestCase):
             version = self.run_check(["--quick"], probe="after", node_version="test-node-v2", **options)
             self.assertIn("passed=12", version.stdout)
             self.assertIn("cached=0", version.stdout)
+            with patch.dict(os.environ, CC="test-alternate-cc"):
+                compiler = self.run_check(["--quick"], probe="after", node_version="test-node-v2", **options)
+            self.assertIn("cached=0", compiler.stdout)
+            self.assertIn("passed=12", compiler.stdout)
 
     def test_script_line_budget(self):
         root = Path(__file__).resolve().parents[2]

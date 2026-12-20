@@ -54,7 +54,7 @@ for i, (title, lines) in enumerate(inner):
     box(410, 78 + i * 83, 380, 72, title, lines, fill="#ffffff")
 
 # results
-box(900, 70, 310, 130, "Firmware builds", ["check.sh --build:", "all five variants", "(explicit, not in CI checks)"])
+box(900, 70, 310, 130, "Firmware builds", ["check.sh --build:", "seven ESP32-P4 presets", "(explicit, not in CI checks)"])
 box(900, 250, 310, 110, "CI on GitHub", ["check.yml runs check.sh --full", "without the builds"], fill="#ffffff")
 box(900, 410, 310, 130, "Real device", ["screenshots, page captures,", "stress test: only when asked"],
     fill="#ffffff", dash=True)

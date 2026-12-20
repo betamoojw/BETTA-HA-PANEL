@@ -102,13 +102,22 @@ def prepare(root):
 def verify_editor(lines):
     # Only the two tests requiring the native worker can defer to the Host job.
     skipped = []
+    totals = {}
     for line in lines:
         match = re.fullmatch(r"ok \d+ - (.+) # SKIP(?: .*)?", line)
         if match:
             skipped.append(match[1])
-    if not any(re.fullmatch(r"# pass [1-9]\d*", line) for line in lines) or "# todo 0" not in lines:
-        raise ValueError("Expected passing editor tests and no TODOs")
-    if f"# skipped {len(skipped)}" not in lines or not set(skipped) <= set(NODE_CASES.values()):
+        count = re.fullmatch(r"# (tests|pass|fail|cancelled|skipped|todo) (\d+)", line)
+        if count:
+            key, value = count.groups()
+            if key in totals:
+                raise ValueError(f"Duplicate editor TAP count: {key}")
+            totals[key] = int(value)
+    passed = totals.get("pass", 0)
+    if not passed or totals != {"tests": passed + len(skipped), "pass": passed, "fail": 0,
+                                "cancelled": 0, "skipped": len(skipped), "todo": 0}:
+        raise ValueError(f"Incomplete or unsuccessful editor TAP summary: {totals}")
+    if len(skipped) != len(set(skipped)) or not set(skipped) <= set(NODE_CASES.values()):
         raise ValueError(f"Unexpected editor skips: {skipped}")
     print(f"Verified editor TAP summary, {len(skipped)} deferred to KNX Host")
 
@@ -120,7 +129,7 @@ def verify(native, tooling):
             raise ValueError(f"Expected one native pass for {prefix}")
     print(f"Verified all {len(NATIVE)} native voice tests")
     # unittest can exit zero when a method or an entire class was skipped.
-    if "OK" not in tooling:
+    if [line for line in tooling if re.match(r"^(OK|FAILED)\b", line)] != ["OK"]:
         raise ValueError("Expected unittest to finish without skips")
     for case in PYTHON:
         if tooling.count(f'{case.rsplit(".", 1)[-1]} ({case}) ... ok') != 1:

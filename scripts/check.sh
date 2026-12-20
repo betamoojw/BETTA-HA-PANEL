@@ -25,14 +25,14 @@ in_group() { [ -z "$group" ] || [ "$group" = "$1" ]; }
 status=0; passed=0; cached=0; missing=0; warned=0; selected=0; fallback=0; planning=1; all_inputs=""; started=$SECONDS
 logdir="${BETTA_CHECK_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/betta-check.XXXXXX")}"
 stampdir="build/check-stamps"; mkdir -p "$logdir" "$stampdir"
-rm -f "$logdir"/.files-*
+((list)) || rm -f "$logdir"/.files-*
 common="scripts/check.sh pyproject.toml uv.lock .gitignore"
 sha_cmd=(shasum -a 256); command -v shasum >/dev/null 2>&1 || sha_cmd=(sha256sum)
 sha() { "${sha_cmd[@]}" "$@"; }
-# Include tool identities as well as locked inputs; CI never reuses local stamps.
-runtime=$( {
+# Listing never consults stamps or needs tool versions.
+((list)) || runtime=$( {
   python3 -c 'import os,sys; sys.path.insert(0,"tools"); from generate_simulator_gallery import FIXED_NOW,use_fixed_clock; use_fixed_clock(os.environ.get("BETTA_SIM_NOW",FIXED_NOW)); print("TZ=%s BETTA_SIM_NOW=%s" % (os.environ.get("TZ","system"),os.environ["BETTA_SIM_NOW"]))'
-  uv --version; uname -sr; pkg-config --modversion libcjson;
+  uv --version; uname -sr; pkg-config --modversion libcjson; pkg-config --modversion zlib; printf 'CC=%s\n' "${CC:-cc}"
   python3 -c "import importlib.metadata as m; print(sorted((d.metadata['Name'],d.version) for d in m.distributions() if d.metadata.get('Name','').lower() in ('pillow','fonttools','brotli')))";
   python3 --version; node --version; cc --version | head -1;
   cmake --version | head -1; sdl2-config --version;
@@ -41,7 +41,7 @@ summary() {
   local rc=$?
   ((list)) || printf 'check: exit=%s duration=%ss passed=%s cached=%s unavailable=%s warnings=%s selected=%s logs=%s\n' "$rc" "$((SECONDS-started))" "$passed" "$cached" "$missing" "$warned" "$selected" "$logdir"
 }
-printf '%s\n' "$runtime" >"$logdir/tool-versions.log"
+((list)) || printf '%s\n' "$runtime" >"$logdir/tool-versions.log"
 trap summary EXIT
 matches() {
   local file="$1" input
@@ -111,11 +111,12 @@ checks() {
   if in_group web; then
     REQUIRE=node step 'editor JavaScript syntax' 'components/webui/www/js' bash -c 'for f in components/webui/www/js/*.js; do node --check "$f" || exit 1; done'
     verbose=$test_verbose REQUIRE=node step 'editor unit tests' 'components/webui tests/webui tests/knx/knxConfig.json tests/knx/sensor-layout.json main tools/editor_local CMakeLists.txt docs/widgets' bash -c 'node --test ${CI:+--test-reporter=tap} tests/webui/*.test.mjs'
-    panel86_test_inputs='main/app_main.c main/net/eth_mgr.c main/net/wifi_mgr.c main/net/net_mgr.c main/api/api_ota.c main/api/api_ota.h main/api/ota_transfer.h main/util/ota_chip_rev.c main/util/ota_capabilities.c main/util/ota_capabilities.h tests/host/test_panel86_ota.c tests/host/test_panel86_provisioning.c tests/host/test_panel86_lcd_probe.c tests/host/test_panel86_lcd_transport.c tests/host/test_panel86_jd9365da.c tests/host/test_panel86_lcd_selection.c third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b tests/host/storage_stubs'
-    panel86_test_inputs="$panel86_test_inputs main/ui/ui_boot_splash.c tests/host/test_boot_network_status.c main/drivers/audio_out.c main/drivers/audio_out.h main/util/chime_synth.h main/CMakeLists.txt main/xiaozhi tests/host/test_panel86_audio.c tests/host/test_xiaozhi_connection.c tests/host/test_xiaozhi_dialog_policy.c tests/host/stubs tests/host/duplex_stubs tests/host/xiaozhi_api_stubs $voice_inputs"
-    panel86_test_inputs="$panel86_test_inputs main/settings/device_identity.c main/settings/device_identity.h main/settings/network_settings.h main/net/wifi_mgr.h main/net/mqtt_mgr.c main/net/ipv4_client.c main/net/time_sync.c main/net/net_mgr.h tests/host/test_device_identity_mac.c tests/host/test_ipv4_client.c tests/host/test_time_sync.c tests/host/test_panel86_sdio.c tests/host/test_mdns_conflict.c tests/knx/stubs/network"
-    verbose=$test_verbose step 'tooling tests' "tools scripts .github/workflows/build.yml tests/tools tests/network_dvt tests/webui/knx.test.mjs tests/webui/knx_widget_picker.test.mjs tests/knx/knxConfig.json dependencies.lock components/webui tests/simulator tests/host/test_screenshot_jpeg_join.c tests/host/test_websocket_transport.c managed_components/espressif__esp_websocket_client/esp_websocket_client.c managed_components/espressif__esp_lvgl_adapter/src/adapter/esp_lv_adapter.c managed_components/espressif__esp_lvgl_adapter/src/input/esp_lv_adapter_input_touch.c build/ci-idf tests/host/panel10_touch main/drivers/touch_init_panel10.c third_party/waveshare__esp32_p4_wifi6_touch_lcd_x/esp32_p4_wifi6_touch_lcd_x.c main/api/screenshot_jpeg_join.c main/api/screenshot_jpeg_join.h main/layout main/i18n main/ui/assets/otto main/app_config.h config/sdkconfig.defaults.panels3 config/partitions.csv config/partitions.paneljc.csv config/partitions.panels3.csv config/partitions.tab5.csv $brand_inputs $panel86_test_inputs" python3 -m unittest discover -s tests/tools -p 'test_*.py' -v
-    SKIP_RC=2 SKIP_WHY='fontTools not installed' step 'font subsets' 'tools/generate_widget_fonts.py main/ui/fonts components/webui/www/styles.css' python3 tools/generate_widget_fonts.py --check
+    local panel_inputs='main/app_main.c main/app_config.h main/device_capabilities.h main/CMakeLists.txt main/net main/settings main/api main/util main/layout main/i18n main/xiaozhi main/drivers/audio_out.c main/drivers/audio_out.h main/drivers/touch_init_panel10.c main/ha/ha_alarm_panel_client.c main/ha/ha_alarm_panel_client.h main/ha/ha_request_epoch.h'
+    local ui_inputs='main/ui/ui_boot_splash.c main/ui/ui_widget_factory.c main/ui/theme/theme_palette.c main/ui/assets main/ui/fonts main/ui/font_data.c main/ui/font_data.h docs/img/brand/BETTA-OS.jpg'
+    local native_tests='tests/host/stubs tests/host/storage_stubs tests/host/duplex_stubs tests/host/xiaozhi_api_stubs tests/host/panel10_touch tests/host/c6_image_stubs tests/knx/stubs/network tests/host/test_panel86_ota.c tests/host/test_panel86_provisioning.c tests/host/test_panel86_lcd_probe.c tests/host/test_panel86_lcd_transport.c tests/host/test_panel86_jd9365da.c tests/host/test_panel86_lcd_selection.c tests/host/test_boot_network_status.c tests/host/test_panel86_audio.c tests/host/test_xiaozhi_connection.c tests/host/test_xiaozhi_dialog_policy.c tests/host/test_xiaozhi_tx.c tests/host/test_device_identity_mac.c tests/host/test_ipv4_client.c tests/host/test_time_sync.c tests/host/test_panel86_sdio.c tests/host/test_mdns_conflict.c tests/host/test_network_trial.c tests/host/test_screenshot_jpeg_join.c tests/host/test_websocket_transport.c tests/host/test_cjk_font_data.c'
+    local deps="third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b third_party/waveshare__esp32_p4_wifi6_touch_lcd_x/esp32_p4_wifi6_touch_lcd_x.c managed_components/espressif__esp_websocket_client/esp_websocket_client.c managed_components/espressif__esp_lvgl_adapter/src/adapter/esp_lv_adapter.c managed_components/espressif__esp_lvgl_adapter/src/input/esp_lv_adapter_input_touch.c managed_components/espressif__zlib/zlib build/ci-idf $voice_inputs"
+    verbose=$test_verbose step 'tooling tests' "tools scripts .github/workflows/build.yml tests/tools tests/network_dvt tests/webui/knx.test.mjs tests/webui/knx_widget_picker.test.mjs tests/webui/load_editor.mjs tests/knx/knxConfig.json dependencies.lock components/webui tests/simulator config/sdkconfig.defaults.panels3 config/partitions.csv config/partitions.paneljc.csv config/partitions.panels3.csv config/partitions.tab5.csv $panel_inputs $ui_inputs $native_tests $deps" python3 -m unittest discover -s tests/tools -p 'test_*.py' -v
+    SKIP_RC=2 SKIP_WHY='fontTools not installed' step 'font subsets' 'tools/generate_widget_fonts.py main/i18n main/ui/fonts components/webui/www/styles.css' python3 tools/generate_widget_fonts.py --check
     step 'translation catalog assets' 'tools/generate_i18n.py main/i18n components/webui/i18n components/webui/www/js' python3 tools/generate_i18n.py --check
     step 'time zone catalog' 'tools/generate_timezones.py tools/update_timezone_dates.mjs main/net/tzdb main/settings components/webui/www/js/timezones.js' python3 tools/generate_timezones.py --check
     step 'source file sizes' 'main components/webui tools scripts tests/host tests/webui tests/tools' python3 tools/check_source_sizes.py
@@ -161,7 +162,7 @@ checks() {
       verbose=$test_verbose REQUIRE='cmake ctest python3 node' step 'KNX host CTest' \
         'tests/knx tests/host/stubs tests/webui components/webui main dependencies.lock tools/generate_component_versions.py tools/test_knx_host.py managed_components/esp_knx_ip managed_components/espressif__cjson' python3 tools/test_knx_host.py
       for variant in panel4 paneljc; do
-        verbose=$test_verbose REQUIRE=cc step "host tests $variant" "main tests/host tests/simulator/stubs tools/test_host.sh tools/test_voice_host.sh tools/prepare_custom_wake_model.py tools/pack_i18n.py $voice_inputs managed_components/espressif__esp_codec_dev/include managed_components/espressif__esp_codec_dev/interface managed_components/espressif__esp-sr/src/include" env VARIANT="$variant" tools/test_host.sh
+        verbose=$test_verbose REQUIRE=cc step "host tests $variant" "main components/webui/webui_assets.h components/esp_cam_sensor/sensors/ov5647/private_include tests/host tests/simulator/stubs tools/test_host.sh tools/test_voice_host.sh tools/prepare_custom_wake_model.py tools/pack_i18n.py $voice_inputs managed_components/espressif__zlib/zlib managed_components/espressif__esp_codec_dev/include managed_components/espressif__esp_codec_dev/interface managed_components/espressif__esp-sr/src/include" env VARIANT="$variant" tools/test_host.sh
       done
     fi
   fi
@@ -173,8 +174,7 @@ checks() {
   fi
 }
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-dummy}" SDL_RENDER_DRIVER="${SDL_RENDER_DRIVER:-software}"
-brand_inputs='docs/img/brand/BETTA-OS.jpg main/ui/assets/SMART86OS_Betta.c main/ui/assets/SMART86OS_Betta.png'
-sim_inputs='main tests/simulator scripts/simulator.sh tools/check_widget_layout.py tools/check_readability.py tools/ui_styles.py tools/generate_simulator_gallery.py tools/gallery_content.py tools/widget_cases.py tools/widget_catalog.json tools/test_layout_entities_demo.json tools/apply_component_patches.py tools/patch_websocket_transport.py'
+sim_inputs='main tests/simulator scripts/simulator.sh tools/check_widget_layout.py tools/check_readability.py tools/ui_styles.py tools/generate_simulator_gallery.py tools/gallery_content.py tools/generate_otto_assets.py tools/pack_lvgl_images.py tools/prepare_reply_font.py tools/widget_cases.py tools/widget_catalog.json tools/test_layout_entities_demo.json tools/apply_component_patches.py tools/patch_websocket_transport.py'
 changed_files=()
 # Register inputs first without executing checks; reuse these exact lists for selection.
 checks

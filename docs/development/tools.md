@@ -14,19 +14,20 @@ The daily command is:
 uv run --locked --only-group checks scripts/check.sh --changed
 ```
 
-Use `--list` when the selection needs explanation, `--quick` for the fast stage and `--full --force` for the complete gate.
+Add `--list` to explain the selection or `--quick` for the fast stage. For all local regression groups,
+replace `--changed` with `--full --force`. Run the strict documentation build separately with `--group docs`.
 
 | Level | Coverage |
 | --- | --- |
-| `--quick` | Syntax, Node and Python tooling tests, HTML/translations, sizes and catalog/metadata checks; no SDL or C compilation |
-| Standard | Quick checks, panel4/paneljc host tests, the [KNX host suite](knx-initial-sync.md#host-ci) and simulator regressions/layout at text step 0 on all three sizes |
+| `--quick` | Syntax, Node, Python tooling, translations, sizes and catalogs. Some Python tests compile host C fixtures. The full host suites and SDL are excluded. |
+| Standard | Quick checks, panel4/paneljc host tests, the [KNX host suite](knx-initial-sync.md#host-ci), Guition 480×480 cases and simulator layouts at text step 0 on panel4, paneljc and tab5 |
 | `--full` | Standard plus Larger/Largest layout checks; CI always forces the full coverage of its selected group |
-| Explicit `--build` | All seven ESP32-P4 presets, including both ETH-2RO revisions; for one board use `scripts/build.sh <variant> build` |
+| Explicit `--build` | All seven ESP32-P4 presets, including both ETH-2RO revisions. For a single P4 or S3, use the [platform wrapper](build.md#build-and-flash-a-variant). |
 
 `--changed` selects from each step's stamp inputs, including common runner/lock/tool metadata. There is no second
 path-to-check table. It includes staged, unstaged, deleted, moved and non-ignored untracked paths relative to HEAD.
 An unmapped path forces the selected level without cached passes. `--list` prints the actual selected steps and
-inputs without executing checks. An empty diff selects none; existing uncommitted work still counts.
+inputs without running checks or probing tool versions. An empty diff selects none. Existing uncommitted work still counts.
 Standard `--changed` runs the strict docs build when its inputs match. `--group docs` checks that responsibility
 explicitly. `--quick` deliberately omits that build. Local quick/changed modes are rejected under CI.
 
@@ -37,7 +38,8 @@ prints its log path and rerun command; `--keep-going` collects later results. `-
 
 Each run gets a log directory under `${TMPDIR:-/tmp}/betta-check.*`; `BETTA_CHECK_LOG_DIR` overrides it. Passing steps
 retain stamps in `build/check-stamps/`. Commands, input contents, locked metadata and tool versions decide reuse;
-`tool-versions.log` records tool versions and the effective shared simulator clock. `--force` reruns everything. CI never reuses local stamps.
+`tool-versions.log` records tool versions, the compiler selection and the effective shared simulator clock.
+`--force` reruns selected steps only. CI never reuses local stamps.
 
 ## Offline network demo
 
@@ -162,6 +164,6 @@ executable; newer local Node versions can run the same tests. ESP-IDF owns its o
 from the uv tooling environment. Do not install another SDK environment just to run these checks.
 
 CI removes the Azure entry from the runner's APT mirror list, preferring Ubuntu's archive with the remaining
-fallbacks. Package installs have bounded retries and a six-minute step limit. The host group installs system
-cJSON and pkg-config; simulator groups install SDL2 and pinned CMake from PyPI. The web group needs no APT
-packages. Pillow comes from the locked uv environment. The documentation workflow installs pngquant through APT.
+fallbacks. Package installs have bounded retries and a six-minute step limit. Host and Web install cJSON,
+zlib and pkg-config. Web also installs CJK fonts and runs Chromium with the locked Playwright package.
+Simulator groups use SDL2 and pinned CMake. The documentation workflow installs pngquant through APT.

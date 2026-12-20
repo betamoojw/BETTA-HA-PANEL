@@ -193,7 +193,7 @@ input[type="time"] {
   height: 100%;
   width: 0%;
   border-radius: 4px;
-  background: #3fb950; /* plenty free; JS switches to amber/red as it drops, see settings.js */
+  background: #3fb950; /* memBarColor() switches to amber or red as free memory drops. */
   transition: width 0.4s ease, background-color 0.4s ease;
 }
 

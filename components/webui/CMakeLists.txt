@@ -34,6 +34,13 @@ set(WEBUI_JS_SOURCES
     js/ha-switch.js
     js/network-settings.js
     js/network-apply.js
+    js/settings-workspace.js
+    js/settings-provisioning.js
+    js/settings-display.js
+    js/settings-status.js
+    js/settings-ota.js
+    js/settings-alerts.js
+    js/settings-backup.js
     js/settings.js
     js/brightness-test.js
     js/update-check.js

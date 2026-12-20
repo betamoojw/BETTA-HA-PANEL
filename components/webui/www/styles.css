@@ -326,12 +326,8 @@ h2 {
   align-items: center;
   gap: 8px;
 }
-/* This class's own display: flex is an author-origin rule, which beats the browser's default
- * [hidden] { display: none } (a lower-priority user-agent rule) regardless of selector
- * specificity -- so a plain `row.hidden = true` from JS (e.g. the coredump row in
- * settings.js once a stored crash dump is erased) silently does nothing without this override.
- * Same class of bug already fixed once for .ha-diagnostics-banner and .secret-editing-row/
- * .secret-stored; fixed here for every .row instead of one more one-off patch. */
+/* display: flex overrides the browser's [hidden] rule. Respect row.hidden, for example
+ * when renderCrashBanner() hides the row after the last crash report is erased. */
 .row[hidden] {
   display: none;
 }

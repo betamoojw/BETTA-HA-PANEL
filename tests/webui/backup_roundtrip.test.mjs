@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-FNCL-1.1
 // Copyright (c) 2026 andre68723 -- file added in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
 //
-// Backup and restore (js/settings.js): what the panel reports in GET /api/settings has to come back through
+// Backup and restore (js/settings-backup.js): what the panel reports in GET /api/settings has to come back through
 // settingsForBackup(), and a restored layout has to survive normalizeLayoutWidgets() unchanged. Found by a tester
 // whose solar production counter (energy timeline) and, as it turned out, text size and update options were
 // missing after a restore.

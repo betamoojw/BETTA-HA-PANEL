@@ -5,13 +5,12 @@
 [Use the web editor](editor.md) · [Entity search rules](development/entity-search.md) ·
 [Hardware-aware settings](development/hardware-capabilities.md)
 
-Serve `components/webui/www/` directly. CMake embeds gzip files from `build/<variant>/` including HTML, CSS, JS,
+Serve `components/webui/www/` directly. The map below follows `index.html` order relative to `www/`.
+CMake embeds gzip files from `build/<variant>/` including HTML, CSS, JS,
 the offline Alerts image and, on ETH-2RO, `board/panel86.js`. Browsers reload `index.html` and cache `app.<hash>.js` and
 `styles.<hash>.css` until the next build. Refresh `www/img/doorbell-example.png` when `docs/img/gallery/gallery_doorbell_glow.png` changes.
 
 ## Source map
-
-Key files relative to `www/` follow `index.html` order.
 
 ```text
 styles.css                 Base editor, canvas and shared layout preview
@@ -40,7 +39,15 @@ js/inspector-hints.js      Inspector info icons, help popups and settings summar
 js/translations.js         Loading and applying translations and language files
 js/timezones.js            Searchable location picker and bounded device clock polling
 js/ha-switch.js            HA switch, confirmed state, widget availability and session changes
-js/settings.js             Wi-Fi, OTA, device status, alerts, backup, security and saving
+js/network-{settings,apply}.js  Interface drafts, validation, live trials and rollback
+js/settings-workspace.js   Navigation, collapsible sections and editor theme
+js/settings-provisioning.js First-run Wi-Fi and HA setup, network scans
+js/settings-display.js     Display, sound and top bar controls, live writes and resets
+js/settings-status.js      Device identity, version polling, memory, logs and restart
+js/settings-ota.js         URL updates, uploads and progress
+js/settings-alerts.js      Doorbell rules saved with the layout
+js/settings-backup.js      Backup, restore and factory reset
+js/settings.js             Bootstrap, form rendering, drafts, stored credentials and explicit saves
 js/brightness-test.js      Temporary tests, shared controls, serialized requests and countdown
 js/update-check.js         Daily firmware check, banner, OTA URL and two settings
 js/entity-search-rules.js  Field eligibility and visible picker rules
@@ -63,8 +70,7 @@ js/energy-canvas-preview.js   Energy page schematic preview
 js/page-editor.js          Page order, editing, panel follow, House and Energy settings
 js/widget-list.js          Translated widget names, filtering and list selection
 js/inspector-fields.js     Entity choices, metadata and conditional fields
-js/inspector-render.js     Page and widget selection, model to form
-js/inspector-apply.js      Field validation, live edits and form to model
+js/inspector-{render,apply}.js  Selection to form, validation and live form edits to model
 js/layout-io.js            Save, export and import with device limits
 js/canvas.js               Editor refresh, previews, pointer capture, resizing and overlap marks
 js/inspector-layout.js     Tabs, optional groups, wrapping entity fields and Appearance fit
@@ -77,8 +83,7 @@ js/knx.js                  Optional KNX Routing configuration, status and commis
 js/camera-editor.js        Camera settings, timed preview, motion zones and saved sources
 js/lvgl-preview.js         Local Preview and panel Live view
 js/users.js                Cookie sessions, role-specific workspace and account lifecycle
-js/license-agreement.js    Generated LICENSE text and content revision
-js/license-warning.js      Public-state polling and measured warning removed on valid license
+js/license-{agreement,warning}.js  Generated LICENSE text and revision, public polling and measured warning until valid
 js/license.js              System license/Agreement tabs, signed key import and bounded polling
 js/main.js                 Calls userBootstrap() after all scripts load
 ```
@@ -97,14 +102,9 @@ adds semicolons and shares English key runs across catalogs, leaving unmatched k
 
 ## Local test server
 
-Run `scripts/editor_local.sh` with Python alone (no panel, HA or ESP-IDF). It forwards arguments and signals to `tools/editor_local.py`.
-Press Enter or visit the printed URL (default `http://127.0.0.1:8766/`). Non-interactive starts only print it.
-Without `ui`, `/` uses the startup view. The toolbar identifies the demo. Refresh after edits. Ctrl+C stops the server.
-
-The eleven-page wide demo reuses Gallery and documentation templates and synthetic states for all widgets,
-extra Inspector bindings and house, energy and alarm dashboards. Stocks & ETFs compares List, Charts and cards
-on the same sensors. Search offers ten quotes including unbound ones. **Save** defaults to
-`.local/editor-local/paneljc-all-widgets-state.json`. **Export** downloads JSON. Docs captures are separate.
+Run `scripts/editor_local.sh` (Python only). It forwards arguments and signals to `tools/editor_local.py`.
+Press Enter or visit the printed URL (default `http://127.0.0.1:8766/`). Non-interactive runs only print it.
+Without `ui`, `/` opens the startup view. The toolbar identifies the demo. Refresh after edits. Ctrl+C stops it.
 
 - `--variant panel4|panel86-v1|panel86-v3|panel10|paneljc|paneljc-v2|tab5|panels3|panels3-ws4` selects geometry
   and capabilities. S3 includes Wallbox, printer, forecast and Energy pages on a 480 × 360 canvas.
@@ -116,29 +116,29 @@ on the same sensors. Search offers ten quotes including unbound ones. **Save** d
 - `--ui spike` opens the bundled prototype and enables **View** for comparison with Classic.
   `--spike path/to/adapter` overrides `spike.css`, `widget-icons.js` and `spike.js`.
 
-**Preview** renders the selected page and unsaved edits with style, text size and language controls.
-Local `lvgl_preview` builds the LVGL simulator on first render and never calls panel screenshot endpoints.
-Browser previews approximate LVGL. Neither view verifies hardware.
+The eleven-page wide demo uses Gallery and docs templates, synthetic states for all widgets, extra Inspector
+bindings and house, energy and alarm dashboards. Stocks & ETFs shows List, Charts and cards for the same sensors.
+Search lists ten quotes including unbound ones. **Save** uses `.local/editor-local/paneljc-all-widgets-state.json`
+by default. **Export** downloads JSON. Docs captures are separate.
 
-The local API validates demo inputs, stores layouts and confirmed settings and simulates network trials and
-brightness tests. No device commands, firmware uploads, HA calls or proxy. CSP permits local-origin requests only.
+**Preview** approximates LVGL with unsaved edits, style, text size and language. Local `lvgl_preview` builds
+the simulator on first render. Neither view requests panel screenshots or verifies hardware.
+The API validates demo inputs, stores layouts and confirmed settings and simulates network and brightness trials.
+CSP allows local requests only. There are no device commands, firmware uploads, HA calls or proxy.
 
 ## Parallel development
 
-Only the local server injects the workspace, labelled Save/Export, icons and prototype history from
-`tools/editor_local/spike/`. Keep experiments there, outside firmware asset lists, and local fixtures,
-saves, plans and captures under `.local/`. `components/webui/www/` edits also affect the next firmware.
-
-Both views share sources, API and history. Switching transfers selection and layout including unsaved edits via
-session storage and resets history without saving. View preferences and transfer data stay out of layout JSON.
-Production needs a reversible adapter sharing one model, validation, save path and history.
+Only the local server injects the workspace, labelled Save/Export, icons and history from `tools/editor_local/spike/`.
+Keep experiments there and fixtures, saves, plans and captures under `.local/`. Edits to `components/webui/www/` ship
+in firmware. Both views share sources, API and history. Switching transfers selection and unsaved layout via session
+storage and resets history without saving. Layout JSON excludes view preferences and transfer data. Production
+needs a reversible adapter sharing one model, validation, save path and history.
 
 ## Device-backed preview
 
-For live readings, serve `www/` on localhost and proxy `/api` to a panel. Saves reach that panel, so back up
-its layout or make the proxy read-only. On flashed hardware, check board, canvas and Settings → Device,
-Network, Home Assistant and back without saving. Check console errors and built `styles.<hash>.css`/`js/app.<hash>.js`
-as in [device tests](development/testing.md).
+For live readings, serve `www/` locally and proxy `/api` to a panel. Saves reach it. Back up the layout or use a
+read-only proxy. Check the board and canvas. Visit Settings → Device, Network and Home Assistant, then return without saving.
+Check console errors and built `styles.<hash>.css`/`js/app.<hash>.js` as in [device tests](development/testing.md).
 
 Panel **Live view** replaces **Preview**. `/api/screenshot.jpg` and its HTTP 501-only PNG fallback share an
 abort controller and timeout. Closing prevents late fallback. The view owns the pending URL until decode succeeds.

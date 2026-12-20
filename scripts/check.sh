@@ -93,15 +93,15 @@ step() {
     if [ -n "${CI:-}" ]; then status=1; ((keep)) || exit 1; fi
     return 0
   fi
-  if [ "$rc" -eq 0 ]; then
-    passed=$((passed+1)); warned=$((warned+$(grep -c '^WARN' "$log")))
+  warned=$((warned+$(grep -c '^WARN' "$log")))
+  if [ "$rc" -eq 0 ]; then passed=$((passed+1))
     if [ -n "$fp" ]; then cp "$log" "$stamp.log"; printf '%s' "$fp" >"$stamp"; fi
   else
     rm -f "$stamp"; status=1
     printf 'FAIL %s (exit %s, %ss); log: %s\nRepeat: ' "$name" "$rc" "$((SECONDS-start))" "$log" >&2
     [ "$1" = uv ] || printf 'uv run --locked --only-group checks ' >&2
     printf '%q ' "$@" >&2; echo >&2
-    awk '!seen[$0]++' "$log" | tail -20 >&2
+    ((verbose)) || awk '!seen[$0]++' "$log" | tail -20 >&2
     ((keep)) || exit "$rc"
   fi
 }
@@ -119,14 +119,14 @@ checks() {
     SKIP_RC=2 SKIP_WHY='fontTools not installed' step 'font subsets' 'tools/generate_widget_fonts.py main/i18n main/ui/fonts components/webui/www/styles.css' python3 tools/generate_widget_fonts.py --check
     step 'translation catalog assets' 'tools/generate_i18n.py main/i18n components/webui/i18n components/webui/www/js' python3 tools/generate_i18n.py --check
     step 'time zone catalog' 'tools/generate_timezones.py tools/update_timezone_dates.mjs main/net/tzdb main/settings components/webui/www/js/timezones.js' python3 tools/generate_timezones.py --check
-    step 'source file sizes' 'main components/webui tools scripts tests/host tests/webui tests/tools' python3 tools/check_source_sizes.py
+    verbose=$test_verbose step 'source file sizes' 'main components/webui tools scripts tests/host tests/webui tests/tools' python3 tools/check_source_sizes.py
     step 'simulator layout fields' 'main tests/simulator tools/check_simulator_fields.py' python3 tools/check_simulator_fields.py
     step 'test page cases' 'main/layout tools tests/simulator' python3 tools/test_layouts.py check
-    step 'gallery freshness' "$sim_inputs docs/img/gallery tools/gallery_freshness.py" python3 tools/gallery_freshness.py
+    verbose=$test_verbose step 'gallery freshness' "$sim_inputs docs/img/gallery tools/gallery_freshness.py" python3 tools/gallery_freshness.py
   fi
   if in_group web || in_group docs; then
     step 'HTML and translation tables' 'components/webui main tools scripts docs README.md AGENTS.md CLAUDE.md .github/workflows' python3 tools/check_web.py
-    step 'documentation page sizes' 'docs tools/check_source_sizes.py' python3 tools/check_source_sizes.py --docs
+    verbose=$test_verbose step 'documentation page sizes' 'docs tools/check_source_sizes.py' python3 tools/check_source_sizes.py --docs
   fi
   if ((!quick)); then
     if { [ -z "$group" ] && ((changed)); } || [ "$group" = docs ]; then

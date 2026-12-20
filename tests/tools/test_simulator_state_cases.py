@@ -307,7 +307,9 @@ class CheckRunnerTest(unittest.TestCase):
                 # Stub execution boundaries; the actual runner and its stamps operate in an isolated tree.
                 env["CHECK_TEST_NODE_VERSION"] = node_version
                 for name, body in (("node", 'if [ "$1" = --version ]; then echo "$CHECK_TEST_NODE_VERSION"; exit 0; fi; exit ' + ("71" if fail_node else "0")),
-                                   ("python3", 'if [ "$1" = --version ]; then echo test-python; fi; exit 0')):
+                                   ("python3", 'case "$1" in --version) echo test-python;; '
+                                    'tools/check_source_sizes.py|tools/gallery_freshness.py) '
+                                    'echo "WARN $*"; exit "${CHECK_TEST_WARNING_EXIT:-0}";; esac')):
                     (bindir / name).write_text("#!/bin/sh\n" + body + "\n")
                     (bindir / name).chmod(0o700)
             if no_node and os.name != "nt":
@@ -440,6 +442,22 @@ class CheckRunnerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("unavailable: editor JavaScript syntax requires node", result.stderr)
         self.assertIn("unavailable=1", result.stdout)
+
+    def test_ci_web_reports_counted_warnings_once(self):
+        result = self.run_check(["--group", "web"], ci=True, stub_tools=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("warnings=3 ", result.stdout)
+        self.assertCountEqual([line for line in (result.stdout + result.stderr).splitlines() if line.startswith("WARN ")],
+                              ["WARN tools/check_source_sizes.py", "WARN tools/check_source_sizes.py --docs",
+                               "WARN tools/gallery_freshness.py"])
+
+    def test_ci_counts_warnings_once_when_the_step_fails(self):
+        with patch.dict(os.environ, CHECK_TEST_WARNING_EXIT="71"):
+            result = self.run_check(["--group", "web"], ci=True, stub_tools=True)
+        self.assertEqual(result.returncode, 71)
+        self.assertIn("FAIL source file sizes", result.stderr)
+        self.assertEqual((result.stdout + result.stderr).splitlines().count("WARN tools/check_source_sizes.py"), 1)
+        self.assertIn("warnings=1 ", result.stdout)
 
     def test_stamps_follow_real_inputs_and_tool_identity(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -72,10 +72,46 @@ void ipv4_client_forget_lease(esp_netif_t *netif)
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_tcpip_exec(clear_interface_dns, netif));
 }
 
+/* Only accessed on the TCP/IP thread, like lwIP's global resolver table. */
+static esp_netif_t *dns_owner;
+
+#if CONFIG_APP_PANEL_86_ETH_2RO && CONFIG_LWIP_HOOK_DNS_EXT_RESOLVE_CUSTOM
+/** @brief Keep new lookups on the active uplink while the standby DHCP client starts. */
+int lwip_hook_dns_external_resolve(const char *name, ip_addr_t *addr, dns_found_callback found, void *arg, u8_t type, err_t *err)
+{
+    (void) name;
+    (void) addr;
+    (void) found;
+    (void) arg;
+    (void) type;
+    (void) err;
+    for (unsigned i = 0; i < DNS_MAX_SERVERS; ++i)
+    {
+        if (!ip_addr_isany_val(*dns_getserver(i)))
+        {
+            return 0;
+        }
+    }
+    /* IDF clears global DNS before the STA_CONNECTED handler can restore it.
+     * Never replay a previous lease or change the route from the resolver. */
+    if (dns_owner && dns_owner == esp_netif_get_default_netif() && netif_default && netif_default == esp_netif_get_netif_impl(dns_owner) &&
+        netif_is_up(netif_default) && netif_is_link_up(netif_default) && !ip4_addr_isany_val(*netif_ip4_addr(netif_default)))
+    {
+        for (esp_netif_dns_type_t i = ESP_NETIF_DNS_MAIN; i <= ESP_NETIF_DNS_BACKUP; ++i)
+        {
+            esp_netif_dns_info_t dns = {0};
+            if (esp_netif_get_dns_info(dns_owner, i, &dns) == ESP_OK && !ESP_IP_IS_ANY(dns.ip))
+            {
+                (void) esp_netif_set_dns_info(NULL, i, &dns);
+            }
+        }
+    }
+    return 0; /* lwIP still handles the query, its cache and its callback. */
+}
+#endif
+
 static esp_err_t select_route(void *arg)
 {
-    /* Owned by the TCP/IP thread, like lwIP's global resolver table. */
-    static esp_netif_t *dns_owner;
     static esp_netif_dns_info_t applied_dns[2];
     esp_netif_t *netif = arg;
     if (!netif)

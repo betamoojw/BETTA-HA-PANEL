@@ -272,14 +272,24 @@ class NetworkDVT(unittest.TestCase):
 
     def test_http_loopback_allowlist_auth_and_no_redirects(self):
         requests = []
+        connections = []
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            timeout = 2  # Bound server shutdown if a failed test leaves a keep-alive socket open.
+
             def log_message(self, *args):
                 pass
 
             def do_GET(self):
                 requests.append((self.command, self.path, self.headers["Cookie"]))
+                # The second GET loses its connection before the HTTP status line.
+                if len(requests) == 2:
+                    self.close_connection = True
+                    return
+                self.close_connection = self.server.status != 200
                 self.send_response(self.server.status)
+                self.send_header("Content-Length", str(len(self.server.payload)))
                 if self.server.status == 302:
                     self.send_header("Location", "/other")
                 self.end_headers()
@@ -290,13 +300,22 @@ class NetworkDVT(unittest.TestCase):
             thread.start()
             try:
                 def local_connection(host, timeout):
-                    return HTTPConnection("127.0.0.1", server.server_port, timeout=timeout)
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=timeout)
+                    connections.append(conn)
+                    return conn
 
                 host = config()["wifi"]["dhcp"]["ip"]
                 with patch.object(api, "HTTPConnection", side_effect=local_connection):
                     client = api.ReadOnly([host], {"Cookie": "betta_session=synthetic"})
                     server.status, server.payload = 200, b'{"ok":true}'
                     self.assertTrue(client.get(host, api.NETWORK)["ok"])
+                    self.assertIsNone(connections[0].sock)
+                    # No response Connection: close. Do not carry a pre-reboot socket or replay a failed GET.
+                    with self.assertRaises(api.Unreachable):
+                        client.get(host, api.SETTINGS)
+                    self.assertTrue(all(conn.sock is None for conn in connections))
+                    self.assertTrue(client.get(host, api.SETTINGS)["ok"])
+                    server.payload = b""
                     for status in (302, 401, 403, 429, 500):
                         server.status = status
                         with self.assertRaisesRegex(api.Blocked, str(status)):
@@ -310,10 +329,13 @@ class NetworkDVT(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
-        self.assertEqual(len(requests), 7)
+        self.assertEqual(len(connections), 9)
+        self.assertTrue(all(conn.sock is None for conn in connections))
+        self.assertEqual(len(requests), 9)
         self.assertTrue(all(m == "GET" for m, _, _ in requests))
-        self.assertEqual(requests[0][2], "betta_session=synthetic")
-        self.assertTrue(all(cookie is None for _, _, cookie in requests[1:]))
+        self.assertEqual([path for _, path, _ in requests[:3]], [api.NETWORK, api.SETTINGS, api.SETTINGS])
+        self.assertTrue(all(cookie == "betta_session=synthetic" for _, _, cookie in requests[:3]))
+        self.assertTrue(all(cookie is None for _, _, cookie in requests[3:]))
 
 
 if __name__ == "__main__":

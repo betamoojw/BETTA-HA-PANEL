@@ -22,11 +22,15 @@ typedef struct { ipv4_address_t ip, netmask, gw; } esp_netif_ip_info_t;
 typedef int esp_netif_dns_type_t;
 typedef struct netif
 {
-    bool dhcp_running;
+    bool dhcp_running, up, link;
     esp_netif_ip_info_t info, old_info;
     ip_addr_t dns[DNS_MAX_SERVERS];
 } esp_netif_t;
 static struct netif sta, eth, *netif_default, *idf_default;
+static esp_netif_t *dns_owner;
+typedef uint8_t u8_t;
+typedef int err_t;
+typedef void (*dns_found_callback)(const char *, const ip_addr_t *, void *);
 static ip_addr_t global_dns[DNS_MAX_SERVERS];
 static const ip_addr_t any;
 static bool in_tcpip;
@@ -36,6 +40,13 @@ static esp_err_t stop_failure;
 #define lwip_htonl(n) (n)
 #define esp_netif_get_netif_impl(n) (n)
 #define esp_netif_get_default_netif() idf_default
+#define netif_is_up(n) ((n)->up)
+#define netif_is_link_up(n) ((n)->link)
+#define netif_ip4_addr(n) (&(n)->info.ip)
+#define ip4_addr_isany_val(a) (!(a).addr)
+#define ip_addr_isany_val(a) ip4_addr_isany_val((a).u_addr.ip4)
+#define ESP_IP_IS_ANY(a) ip_addr_isany_val(a)
+#define dns_getserver(i) (&global_dns[i])
 
 static void netif_set_default(struct netif *n) { assert(in_tcpip); netif_default = n; }
 static esp_err_t esp_netif_set_default_netif(esp_netif_t *n)
@@ -67,8 +78,8 @@ static void dns_clear_cache(void)
 static esp_err_t esp_netif_set_dns_info(esp_netif_t *n, int i, const esp_netif_dns_info_t *dns)
 {
     assert(dns->ip.u_addr.ip4.addr);
-    dns_setserver_with_netif(n, i, &dns->ip);
-    if (n == idf_default) dns_setserver(i, &dns->ip);
+    if (n) dns_setserver_with_netif(n, i, &dns->ip);
+    if (!n || n == idf_default) dns_setserver(i, &dns->ip);
     return ESP_OK;
 }
 static esp_err_t esp_netif_get_dns_info(esp_netif_t *n, int i, esp_netif_dns_info_t *dns)
@@ -100,6 +111,15 @@ static esp_err_t esp_netif_dhcpc_start(esp_netif_t *n)
     return ESP_OK;
 }
 #include "firmware.inc"
+
+static void begin_lookup(void)
+{
+    err_t err = 0;
+    in_tcpip = true;
+    assert(lwip_hook_dns_external_resolve("clock.test", NULL, NULL, NULL, 0, &err) == 0);
+    assert(!err);
+    in_tcpip = false;
+}
 
 int main(void)
 {
@@ -135,10 +155,17 @@ int main(void)
      * even while SNTP is resolving its server over Ethernet. */
     eth.dns[0].u_addr.ip4.addr = 0xc0000235;
     eth.dns[1].u_addr.ip4.addr = 0xc0000236;
+    eth.up = eth.link = true;
+    eth.info.ip.addr = 0xc000020b;
     ipv4_client_sync_route(&eth);
     lookup_pending = true;
     assert(ipv4_client_apply(&sta, &dhcp) == ESP_OK);
     assert(!global_dns[0].u_addr.ip4.addr && !global_dns[1].u_addr.ip4.addr);
+    /* The first SNTP lookup can run before the STA_CONNECTED event reaches our handler. */
+    begin_lookup();
+    assert(!memcmp(global_dns, eth.dns, sizeof(global_dns)) && lookup_pending);
+    /* Without an intervening lookup the original route sync must still repair the table. */
+    memset(global_dns, 0, sizeof(global_dns));
     ipv4_client_sync_route(&eth);
     assert(netif_default == &eth && !memcmp(global_dns, eth.dns, sizeof(global_dns)));
     assert(lookup_pending);
@@ -174,4 +201,47 @@ int main(void)
     netif_default = NULL; /* lwIP has already removed the default route. */
     ipv4_client_sync_route(NULL);
     assert(!lookup_pending && !netif_default && !global_dns[0].u_addr.ip4.addr && !global_dns[1].u_addr.ip4.addr);
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr);
+
+    /* A live resolver (even the third slot), a link transition or a lost
+     * lease must never cause the resolver to resurrect old addresses. */
+    ipv4_client_sync_route(&eth);
+    memset(global_dns, 0, sizeof(global_dns));
+    global_dns[2] = sta.dns[0];
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr && global_dns[2].u_addr.ip4.addr);
+    global_dns[2] = any;
+    eth.info.ip.addr = 0;
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr);
+    eth.info.ip.addr = 0xc000020b;
+    eth.up = false;
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr);
+    eth.up = true;
+    eth.link = false;
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr);
+    eth.link = true;
+    netif_default = &sta;
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr);
+    netif_default = &eth;
+    idf_default = &sta;
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr);
+    netif_default = &sta;
+    sta.up = sta.link = true;
+    sta.info.ip.addr = 0xc000020c;
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr);
+    netif_default = &eth;
+    idf_default = &eth;
+    ipv4_client_forget_lease(&eth);
+    begin_lookup();
+    assert(!global_dns[0].u_addr.ip4.addr && !global_dns[1].u_addr.ip4.addr);
+    eth.dns[0].u_addr.ip4.addr = 0xc0000237;
+    begin_lookup();
+    assert(global_dns[0].u_addr.ip4.addr == 0xc0000237 && !global_dns[1].u_addr.ip4.addr);
 }

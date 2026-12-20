@@ -105,6 +105,10 @@ elseif(CONFIG_APP_PANEL_S3_WS4)
     message(FATAL_ERROR "ESP32-S3-Touch-LCD-4 requires the panels3-ws4 preset")
 endif()
 if(_PV_SUFFIX MATCHES "^-86-v[13]$")
+    # A cached "no hook" choice overrides the default selected by the IP101 profile.
+    if(NOT CONFIG_LWIP_HOOK_DNS_EXT_RESOLVE_CUSTOM)
+        message(FATAL_ERROR "ETH-2RO requires the custom lwIP DNS hook. Use a fresh Panel86 build directory.")
+    endif()
     if(NOT CONFIG_APP_PANEL_86_ETH_2RO OR NOT CONFIG_APP_PANEL_VARIANT_4INCH_720 OR
        NOT CONFIG_APP_ETHERNET_IP101 OR NOT CONFIG_SPIRAM_MODE_HEX OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB OR
        (_PV_SUFFIX STREQUAL "-86-v1" AND NOT (CONFIG_ESP_REV_MIN_FULL EQUAL 100 AND

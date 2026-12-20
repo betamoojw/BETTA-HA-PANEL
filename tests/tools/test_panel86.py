@@ -104,9 +104,32 @@ class Panel86Tests(unittest.TestCase):
     def test_ipv4_client_and_dns(self):
         units = [("net/ipv4_client.c", [
             "clear_interface_dns", "ipv4_client_apply", "ipv4_client_forget_lease",
-            "select_route", "ipv4_client_sync_route",
+            "select_route", "ipv4_client_sync_route", "lwip_hook_dns_external_resolve",
         ])]
         self.run_c("test_ipv4_client.c", units)
+
+    def test_panel86_dns_hook_config(self):
+        # A saved NONE choice overrides the new Kconfig default on an incremental build.
+        kconfig = (ROOT / "main/Kconfig.projbuild").read_text(encoding="utf-8")
+        ethernet = kconfig.split("\nconfig APP_ETHERNET_IP101\n")[1].split("\nconfig ", 1)[0]
+        self.assertIn("select LWIP_HOOK_DNS_EXTERNAL_RESOLVE_SELECT_CUSTOM if APP_PANEL_86_ETH_2RO", ethernet)
+        cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+        start = cmake.index('if(_PV_SUFFIX MATCHES "^-86-v[13]$")', cmake.index("project(${_PROJECT_NAME})"))
+        end = cmake.index("\nendif()", start) + len("\nendif()")
+        common = ["APP_PANEL_86_ETH_2RO", "APP_PANEL_VARIANT_4INCH_720", "APP_ETHERNET_IP101",
+                  "SPIRAM_MODE_HEX", "ESPTOOLPY_FLASHSIZE_32MB"]
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp, "panel86.cmake")
+            script.write_text(cmake[start:end], encoding="utf-8")
+            for rev, speed in ((1, 200), (3, 250)):
+                cmd = ["cmake", f"-D_PV_SUFFIX=-86-v{rev}", *(f"-DCONFIG_{key}=ON" for key in common),
+                       f"-DCONFIG_ESP_REV_MIN_FULL={rev}00", f"-DCONFIG_ESP_REV_MAX_FULL={rev}99",
+                       f"-DCONFIG_SPIRAM_SPEED_{speed}M=ON"]
+                subprocess.run([*cmd, "-DCONFIG_LWIP_HOOK_DNS_EXT_RESOLVE_CUSTOM=ON", "-P", script], check=True)
+                stale = subprocess.run([*cmd, "-DCONFIG_LWIP_HOOK_DNS_EXT_RESOLVE_NONE=ON", "-P", script],
+                                       capture_output=True, text=True)
+                self.assertNotEqual(stale.returncode, 0)
+                self.assertIn("ETH-2RO", stale.stderr)
 
     def test_sntp_route_and_boot_wait(self):
         units = [("net/net_mgr.c", ["net_mgr_connection_changed"]),

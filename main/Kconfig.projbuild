@@ -22,6 +22,7 @@ config APP_ETHERNET_IP101
     default y if APP_PANEL_86_ETH_2RO
     default n
     select ETH_USE_ESP32_EMAC
+    select LWIP_HOOK_DNS_EXTERNAL_RESOLVE_SELECT_CUSTOM if APP_PANEL_86_ETH_2RO
     help
         Uses the LCD-X external PHY or the ETH-2RO onboard PHY on the P4 default RMII pins,
         with external 50 MHz clock on GPIO50 and reset on GPIO51.

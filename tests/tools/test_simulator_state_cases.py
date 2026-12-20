@@ -148,6 +148,20 @@ class SharedCatalogueTest(unittest.TestCase):
                 self.assertEqual(changed, inputs)
                 self.assertFalse(added or removed)
 
+    def test_gallery_stamp_tracks_content_across_windows_and_ci(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "widget.c"
+            with patch.object(gallery_freshness, "REPO", root), \
+                    patch.object(gallery_freshness, "SOURCES_JSON", root / "sources.json"), \
+                    patch.object(gallery_freshness, "source_files", return_value=[source.name]):
+                source.write_bytes(b"first\r\nsecond\r\n")
+                gallery_freshness.write_stamp()
+                source.write_bytes(b"first\nsecond\n")
+                self.assertEqual(gallery_freshness.changed_since_stamp(), ([], [], []))
+                source.write_bytes(b"first\nchanged\n")
+                self.assertEqual(gallery_freshness.changed_since_stamp(), ([source.name], [], []))
+
 
 class CheckerFailuresTest(unittest.TestCase):
     def test_firmware_translation_initializer_survives_formatting(self):

@@ -33,7 +33,15 @@ def source_files():
 
 
 def source_hashes():
-    return {f: hashlib.sha256((REPO / f).read_bytes()).hexdigest() for f in source_files()}
+    hashes = {}
+    for name in source_files():
+        path = REPO / name
+        data = path.read_bytes()
+        # Match Git's LF text on both Windows checkouts and Linux CI.
+        if path.suffix in {".c", ".cpp", ".h", ".json", ".py", ".txt"}:
+            data = data.replace(b"\r\n", b"\n")
+        hashes[name] = hashlib.sha256(data).hexdigest()
+    return hashes
 
 
 def write_stamp():

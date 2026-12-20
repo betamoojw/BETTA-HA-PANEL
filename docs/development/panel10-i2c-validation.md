@@ -2,74 +2,59 @@
 
 # Panel10 I2C validation
 
-COM24 hardware validation on 2026-11-24 of the bounded touch-I2C correction,
-using the existing Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 LCD-X Rev3.2 panel
-at `192.168.71.76`. The root cause and host fault-injection coverage are in
-[Editor workspace validation](editor-workspace-validation.md#i2c-stall-follow-up).
-The [December 4 follow-up](#december-4-follow-up) covers a different image
-and separates the archived observations from the offline fixes.
+**2026-11-24 · COM24** · Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 LCD-X Rev3.2 at `192.168.71.76`.
+This trial checked the firmware with bounded touch-I2C waits.
+[Editor workspace validation](editor-workspace-validation.md#i2c-stall-follow-up) covers the stall
+and host fault injection. The [December 4 follow-up](#december-4-follow-up) distinguishes a
+different installed image from subsequent offline fixes.
 
 ## Firmware and baseline
 
-The installed candidate is the previously built `panel10` image, application
-stamp **Nov 24 2026 22:04:08**, source `999c432e-dirty`, v0.9.2, ESP-IDF 6.1.1.
-It includes the Settings Inspector correction. No rebuild was performed for
-this trial; the manifest's production-source and artifact hashes were checked.
+The archived `panel10` image **Nov 24 2026 22:04:08** (`999c432e-dirty`, v0.9.2, ESP-IDF 6.1.1)
+included the Settings Inspector fix. The trial verified production sources and artifacts against
+the manifest without rebuilding.
 
 - Application SHA256: `94654d4cc814b726400317a07855035be11ad4fd43ed45879788e2d043932175`.
 - Matching ELF SHA256: `7c661ccb370b7b566ab1ca0b419041b1e32dfb4db59988085b30dba992283cbc`.
-- Application size: 6,796,320 bytes; unchanged app slot: 6,815,744 bytes.
+- Application size: 6,796,320 bytes in an unchanged app slot of 6,815,744 bytes.
 
-Before opening COM24, authenticated HTTP snapshots archived the layout,
-settings, users, themes, languages, camera/KNX configuration, voice settings,
-version/tasks, reboot history, OTA state and bounded log. Anonymous layout
-access returned HTTP 401. The baseline was boot 256, valid `ota_0`, running
-the **Nov 23 2026 23:24:18** application.
+Before opening COM24, authenticated HTTP reads archived layout, settings, users, themes, languages,
+camera/KNX and voice configuration, version/tasks, reboot history, OTA state and the bounded log.
+Anonymous layout access returned HTTP 401. Boot 256 ran **Nov 23 2026 23:24:18** in valid `ota_0`.
 
-Both retained crash payloads were downloaded by ID and verified by SHA256:
+The two pre-flash crash payloads were downloaded by ID, verified by SHA256 and retained on the device.
 
 - `e8799e408f4523523eb1153881b09dc66a29330db03b7d28be488c11284eaccf`.
 - `6c527973acb732c21b187f8b06a602790d9db520a08a379210beaecbede34eeb`.
 
-Their matching pre-fix ELF is `9a3b977259c376ebbc4ba2b2d4a10bac7ee3bfcafd63be52acf02a394f01419f`.
-Offline GDB again located the LVGL touch read at GT911-compatible status
-register `0x814e`, reaching `s_i2c_send_commands` with `ticks_to_wait=4294967295`.
-These are pre-flash failures, not crashes of the corrected image. The reboot
-history records previous runs of 128 and 1,484 seconds, in addition to the
-original 135-second failure. No retained report was deleted.
+The pre-fix ELF matched `9a3b977259c376ebbc4ba2b2d4a10bac7ee3bfcafd63be52acf02a394f01419f`.
+Offline GDB again traced the LVGL touch read of GT911-compatible status register `0x814e` to
+`s_i2c_send_commands` with `ticks_to_wait=4294967295`. Reboot history added runs of 128 and
+1,484 seconds to the original 135-second failure. All preceded the correction.
 
-The baseline has 9 pages and 41 widgets. Its settings are English,
-`Asia/Shanghai`, 12-hour time, Glow, a flip-clock saver after 180 seconds,
-and night mode disabled with a stored 23:00 start. Local camera output,
-stream permission and advanced motion detection are already enabled;
-the trial does not enable them or change any settings.
+The baseline had 9 pages and 41 widgets. The panel used English, `Asia/Shanghai`, 12-hour time,
+Glow and a flip clock after 180 seconds. Night mode was off with a stored 23:00 start. Local camera
+output, stream permission and advanced motion detection were already on. Settings stayed unchanged.
 
 ## Backup and application write
 
-The identified ESP32-P4 flasher stub verified the installed partition table
-and archived metadata/NVS, the 256 KiB coredump partition, all 19,529,728 bytes
-of LittleFS and the complete previous application slot. Archive hashes were
-checked against flash digests before writing. LittleFS was mounted read-only
-on the host: the layout is 10,392 bytes and settings 1,472 bytes.
+The ESP32-P4 flasher stub verified the installed partition table and archived metadata/NVS,
+the 256 KiB coredump partition, all 19,529,728 bytes of LittleFS and the entire previous app slot.
+Archive hashes matched flash digests before writing. The host mounted LittleFS read-only and found
+a layout of 10,392 bytes and settings of 1,472 bytes. With **no `.grph` history files** or graph widgets,
+the trial could verify full storage preservation but had no individual chart samples to compare.
 
-The backup contains **no `.grph` history files**, and the layout has no graph
-widgets. Full storage preservation can be checked, but there are no chart
-history samples for a per-record comparison.
-
-Only `ota_0` at `0x20000` was written. The complete slot was read back before
-booting: SHA256 `d4bba80a67a69d07c737c77f9ffdd06b41cda94c01adea1dbb149d2475adb38a`.
-The application prefix exactly matches the pinned image. Metadata/NVS,
-coredump, LittleFS, the inactive slot and the unwritten active-slot tail all
-matched their pre-write digests. No partition table, bootloader, OTA selection
-or device setting was written by the test tools.
+Only `ota_0` at `0x20000` was written. Before boot, the full-slot readback had SHA256
+`d4bba80a67a69d07c737c77f9ffdd06b41cda94c01adea1dbb149d2475adb38a`.
+Its prefix matched the pinned application. Metadata/NVS, coredump, LittleFS, inactive slot and
+unwritten active-slot tail matched pre-write digests. The tools left the partition table,
+bootloader, OTA selection and settings untouched.
 
 ## Startup and shared-bus observation
 
-The serial capture lasted **365.017 seconds**, starting immediately before
-the authorized reset. It contains one application load from `0x20000`, the
-matching ELF prefix `7c661ccb3`, and no subsequent reset. HTTP confirmed the
-new application stamp, boot 257, valid OTA state and safe mode disabled.
-There is no rollback evidence.
+Serial capture began just before the authorized reset and lasted **365.017 seconds**. It showed
+one load from `0x20000`, matching ELF prefix `7c661ccb3` and no further reset. HTTP confirmed
+the new stamp, boot 257, valid OTA state and safe mode off. No rollback was evident.
 
 | Event | Capture-relative time |
 | --- | --- |
@@ -80,129 +65,93 @@ There is no rollback evidence.
 | Splash hidden | 21.834 s |
 | OV5647 ready, 800 × 640 | 28.415 s |
 
-These are software/log timings from the host's reset/capture start, not an
-optically measured LCD first frame. The owner confirmed the Wi-Fi prompt and
-normal transition to the dashboard. No video timing was taken.
+Times come from host logs relative to reset/capture start. The owner confirmed the Wi-Fi prompt
+and normal transition to the dashboard. No video or optical first-frame timing was available.
 
-The capture contains **zero** I2C NACK, I2C timeout, SCCB/STREAMON failure,
-LVGL lock-timeout, task-watchdog trigger, UI-watchdog stall or panic/restart
-messages. Eight successful status samples between capture seconds 40 and 300
-reported zero-second LVGL/runtime heartbeat ages, camera ready/not failed and
-valid motion sensing. Samples at 120, 135 and 150 seconds bracket the original
-135-second failure. The earlier 128-second failure is covered too.
+Serial logged **zero** I2C NACKs, I2C timeouts, SCCB/STREAMON failures, LVGL lock timeouts,
+task-watchdog triggers, UI-watchdog stalls or panics/restarts. Eight status samples between
+capture seconds 40 and 300 showed both LVGL/runtime heartbeat ages at zero, camera ready without
+failure and valid motion sensing. Samples at 120, 135 and 150 seconds bracketed the previous
+135-second failure and covered the earlier 128-second event.
 
-**Sampling exception:** the ninth HTTP status request, scheduled at capture
-second 360 with a four-second client timeout, raised `TimeoutError`. The
-serial capture contains no matching bus/watchdog failure. A subsequent full
-snapshot at device uptime 383 seconds succeeded on the same boot with both
-heartbeat ages zero. The cause of that individual HTTP timeout is unresolved;
-the record does not describe all nine polls as successful or infer a Wi-Fi
-disconnect from it.
+**Sampling exception.** The ninth HTTP poll at capture second 360 hit the four-second client
+timeout (`TimeoutError`). No matching bus or watchdog failure appeared on serial. At 383 seconds
+of uptime a full snapshot succeeded on the same boot with both heartbeat ages zero. The cause
+remains unknown. This timeout alone cannot establish a Wi-Fi disconnect.
 
-Advanced motion sensing remained enabled throughout. Five additional status
-reads at uptimes 238–299 seconds reported camera ready/not failed and live UI
-heartbeats. The output sequence was zero while no image client was consuming
-frames; it is not a motion-sampling counter. Later, two ordinary authenticated
-camera snapshot reads at uptimes 1,072 and 1,076 seconds succeeded (57,113 and
-54,157 bytes), with output sequence 1 → 6 and both heartbeat ages still zero.
-Only frame hashes and status were kept, not indoor camera imagery.
+Advanced motion sensing stayed enabled. Five more reads at uptimes 238–299 seconds showed a
+ready camera without failure and live UI heartbeats. The output sequence stayed at zero without
+an image client. It does not count motion samples. Two authenticated camera snapshots
+at uptimes 1,072 and 1,076 seconds returned 57,113 and 54,157 bytes. Output advanced 1 → 6 and
+both heartbeat ages stayed zero. Only frame hashes and status were retained.
 
-The log also contains two hardware JPEG-header decode errors followed by the
-existing software-decoder fallback, and periodic HA energy-preference request
-warnings. These belong to HA cover/preferences handling, not the local camera
-or touch-I2C path. They were recorded without expanding this trial into fixes
-for those separate paths.
+The HA cover path logged two hardware JPEG-header decode errors followed by software fallback.
+Periodic HA energy-preference requests also raised warnings. Both paths were separate from the
+local camera and touch-I2C investigation and were left unchanged.
 
 ## Editor and preservation checks
 
-Chrome loaded the installed editor directly from the panel and logged in as
-the existing administrator. A browser-local saved location restored Settings.
-The test deliberately held the **real** layout response for 1.983 seconds:
-before, during and after that delay, both Layout inspector cards stayed hidden
-and the Settings actions stayed visible. Three Layout/Settings round trips,
-explicit rerender, Device/HA section selection and Reload Settings passed.
-Returning to Layout retained the page, widget ID and selected widget content.
-The loaded layout model was unchanged; there were no browser page errors.
+Chrome logged in to the panel editor with the existing administrator account. Browser-local
+navigation restored Settings. Holding the **real** layout response for 1.983 seconds kept both
+Layout inspector cards hidden and Settings actions visible before, during and after the delay.
+Three Layout/Settings round trips, explicit rerender, Device/HA selection and Reload Settings
+passed. Layout retained the page, widget ID, selected content and model. No page errors occurred.
 
-Desktop (1280-pixel) and narrow (390-pixel) browser captures were saved. This
-is a real-panel browser check with a controlled response delay, not proof of
-a naturally occurring two-second network delay. No response data was mocked.
-The Save action remained visible; no settings save was sent in this trial.
-Earlier save-path and synthetic/local regression coverage remains in the
-[preceding record](editor-workspace-validation.md).
+Desktop (1280-pixel) and narrow (390-pixel) captures used unmodified responses with a controlled
+delay. Natural two-second latency was unverified. Save stayed visible without a settings write.
+The [preceding record](editor-workspace-validation.md) covers saving and synthetic/local regressions.
 
-The first screenshots at uptimes 223 and 226 seconds showed an open Wi-Fi
-information popup, **not the screensaver**. The owner confirmed opening it
-manually, closed it and let the unchanged 180-second idle interval elapse.
-Those initial images are retained as popup evidence and not counted as a
-successful flip-clock capture.
+- At uptimes 223 and 226 seconds the first screenshots showed a **Wi-Fi information popup**.
+  The owner confirmed opening it manually, closed it and waited the unchanged 180-second idle
+  interval. These captures count only as popup evidence.
+- Two 1280 × 800 LVGL snapshots at uptimes 1,332 and 1,335 seconds showed a centered flip clock,
+  Tuesday, `2026/11/24`, PM and seconds advancing from 53 to 55. The owner independently confirmed
+  physical flipping, touch wake and page switching without unintended control activation.
+  Camera sensing remained enabled. Snapshots alone cannot verify display or touch behavior.
 
-After that interval, two 1280 × 800 LVGL snapshots at uptimes 1,332 and
-1,335 seconds show the centered flip clock, Tuesday, `2026/11/24` and PM,
-with seconds advancing from 53 to 55. The owner separately confirmed normal
-physical flipping, wake touch and page switching, without unintended control
-activation. Software snapshots alone do not establish physical display/touch
-behavior. Camera sensing remained enabled during these checks.
+At **1,404 seconds** of uptime the final authenticated read still showed boot 257, the pinned
+firmware, valid `ota_0`, HA authenticated and no new crash IDs. Both retained payloads matched
+their pre-flash copies exactly. The editor warning referred to these old reports.
 
-The final authenticated snapshot at uptime **1,404 seconds** still reported
-boot 257, the pinned firmware, valid `ota_0`, HA authenticated and no additional
-crash IDs. Both downloaded retained crash payloads exactly match their
-pre-flash copies. The editor's warning banner refers to those old reports;
-it is not evidence of a new crash in this trial.
-
-Page/widget content, user/login protection, theme collections, languages,
-camera/KNX configuration, license and voice configuration compared equal.
-The final settings differed only in live `time.local_time`; the intermediate
-post-window comparison also recorded a live `wifi.rssi_dbm` change. The
-English/Shanghai/12-hour/Glow/180-second flip-clock configuration and stored
-night settings above are unchanged. Only the authorized reset advanced the
-boot counter. The final read-only check is additional evidence, not an
-extension of the continuously recorded 365-second serial interval.
+Page/widget content, user/login protection, themes, languages, camera/KNX settings, license and
+voice configuration matched. Only live `time.local_time` differed in final settings. An intermediate
+comparison also saw `wifi.rssi_dbm` change. English/Shanghai/12-hour/Glow, the 180-second flip clock
+and stored night settings were intact. Only the authorized reset advanced the boot counter.
+The final read-only check fell outside the continuous 365-second serial window.
 
 ## Coverage limits
 
-- No NACK, persistent-bus-busy condition or transfer timeout occurred in this
-  hardware window. The finite wait, FSM/mutex release, gesture cancellation,
-  allocation cleanup and post-fault refresh paths remain covered by the
-  earlier host fault-injection tests, not by an induced physical bus fault.
-- The configured 50 ms timeout is an IDF per-wait budget, not a measured
-  end-to-end touch callback bound. No bus analyzer or electrical fault
-  injection was used; the original NACK's physical cause remains unknown.
-- This is one authorized start. It is not repeated-start or long-duration
-  qualification and does not qualify other hardware variants.
-- The isolated four-second HTTP sampling timeout remains unexplained.
-- There were no per-record chart-history samples to compare.
+- Hardware saw no NACK, persistent busy bus or transfer timeout. Earlier host fault injection
+  covered finite waits, FSM/mutex release, gesture cancellation, allocation cleanup and refresh
+  after a fault.
+- The 50 ms IDF budget applies per wait. End-to-end touch callback time was unmeasured.
+  No bus analyzer or electrical fault injection was used. The original NACK's physical cause is unknown.
+- One authorized start leaves repeated starts, long runs and other hardware variants unqualified.
+- The four-second HTTP timeout remains unexplained. No chart history samples were available.
 
-The storage-preservation helper's 8 local regressions passed before the write.
-Existing source/firmware regressions were not rerun because the exact archived
-image was used without production changes. No firmware rebuild, crash-report
-deletion, commit or push was performed.
+The storage-preservation helper passed 8 local regressions before writing. The trial reused the
+unchanged archived image, so existing source/firmware regressions were not repeated. There was
+no rebuild, crash-report deletion, commit or push.
 
 ## Evidence location
 
-Private raw evidence remains in
-`.local/validation/panel10-i2c-com24-2026-11-24/`.
-It includes the pinned image/ELF, HTTP snapshots, retained crash payloads and
-GDB stacks, raw partition backups, flash/readback results and serial logs.
-It is excluded from Git because it contains device data.
+`.local/validation/panel10-i2c-com24-2026-11-24/` holds the pinned image/ELF, HTTP snapshots,
+crash payloads, GDB stacks, partition backups, flash/readback results and serial logs outside Git
+because they contain device data.
 
-`audit.json` checks the pinned image, whole-slot readback, protected-region
-digests, logical comparisons, retained crash payloads and browser results.
-`runtime-samples.json` preserves the failed 360-second poll as well as the eight
-successful samples; `camera-output-check.json` covers the later actual frames.
-`owner-confirmations.json`, `final-saver/` and `browser-workspace.json` separate
-owner observations, LVGL captures and controlled browser checks. The older
-`saver/` captures show the Wi-Fi popup and must not be reused as clock evidence.
+- `audit.json` checks the image, full-slot readback, protected-region digests, logical comparisons,
+  retained crash payloads and browser results.
+- `runtime-samples.json` includes the failed 360-second poll and eight successes.
+  `camera-output-check.json` covers the later frames.
+- `owner-confirmations.json`, `final-saver/` and `browser-workspace.json` separate physical observations,
+  LVGL captures and controlled browser checks. The older `saver/` captures show only the Wi-Fi popup.
 
 ## December 4 follow-up
 
-The following observations come from the **2026-12-04 COM24** archive
-(`.local/validation/com24-b76c0da`). The offline investigation did not connect
-to the device. The installed `b76c0daa` application, built at 11:27:18, is
-6,749,632 B with 66,112 B free per OTA slot. Its descriptor at offset 0xb0
-matches ELF SHA-256
-`d1a31c7160c1b46b5b4d181b9bc135c8b4eca1da07dda128e0c7fcc7756ecb60`
-and the UART hash prefix.
+Offline analysis used the **2026-12-04 COM24** archive (`.local/validation/com24-b76c0da`) without
+device access. The installed `b76c0daa` build at 11:27:18 was 6,749,632 B with 66,112 B free per OTA
+slot. The descriptor at offset 0xb0 matched the UART hash prefix and ELF SHA-256
+`d1a31c7160c1b46b5b4d181b9bc135c8b4eca1da07dda128e0c7fcc7756ecb60`.
 
 ### Shared bus
 
@@ -213,36 +162,29 @@ and the UART hash prefix.
 | 273.046 s | 11:48:05.094 | Yes | Yes | 11:48:18.568 |
 | Outside capture | 11:49:25.396 | Yes | None logged | 11:49:44.672 |
 
-The first three events appear in both the 300.05 s UART capture and the
-retained log. The fourth appears only in the retained log. Each coincides
-with an SCCB register read failure for `V4L2_CID_CAMERA_STATS` (0x9a0929).
-In the matching ELF, line 234 reports the GT9271 status read of register
-0x814e at 0x48223b94 through the GT911-compatible driver. The ELF
-places the SCCB read at 0x4819b7a8, the GT911 read at 0x48223b2e and
-`s_i2c_synchronous_transaction` at 0x48297e9a. These are function entry
-addresses. No sampled call stacks, bus owner or raw interrupt bits were logged.
+The 300.05 s UART capture and retained log share the first three events. Only the retained log
+shows the fourth. All four coincide with an SCCB read failure for `V4L2_CID_CAMERA_STATS` (0x9a0929).
+In the matching ELF, line 234 reports the GT9271 status read of register 0x814e at 0x48223b94
+through the GT911-compatible driver. Function entries were 0x4819b7a8 for the SCCB read,
+0x48223b2e for the GT911 read and 0x48297e9a for `s_i2c_synchronous_transaction`. No sampled
+call stacks, bus owner or raw interrupt bits were logged.
 
-ESP-IDF 6.1.1 serializes transfers. A peripheral timeout or arbitration loss
-produces the same event. A failed transaction can return
-`ESP_ERR_INVALID_RESPONSE` (0x108). Bus semaphore acquisition timeout takes
-a separate path. The ISP and ambient sampler both request statistics, but
-all four events fell between scheduled light samples. The ISP is the more
-likely caller. The records do not establish which transfer triggered the
-interrupt, an electrical cause or a deadlock. The previous firmware log
-also contained master timeouts.
+ESP-IDF 6.1.1 serializes transfers. Peripheral timeouts and arbitration loss produce the same
+event. Failed transactions can return `ESP_ERR_INVALID_RESPONSE` (0x108). Bus semaphore timeouts
+take a separate path. The ISP and ambient sampler both request statistics. All four events fell
+between scheduled light samples, making the ISP the likelier caller. The triggering transfer,
+electrical cause and possible deadlock remain unconfirmed. The previous firmware also logged
+master timeouts.
 
-Touch polls every 10 ms with a 50 ms transaction setting. Camera SCCB uses
-500 ms. IDF can apply these limits to successive waits and allows a separate
-50 ms bus clear. They do not bound an entire scan or LVGL lock hold. Failed
-transfers reset the controller and release the semaphore. A subsequent
-transfer clears the bus if needed. An unknown touch scan holds a gesture
-briefly, then cancels it after repeated failures until a clean release.
-No bus timing or touch policy was changed.
+Touch polls every 10 ms with a 50 ms transaction setting. Camera SCCB uses 500 ms. IDF can apply
+each limit to successive waits and allows a separate 50 ms bus clear. Neither bounds a complete scan
+or LVGL lock hold. Failed transfers reset the controller and release the semaphore. The next transfer
+clears the bus if needed. An unknown touch scan briefly holds the gesture. Repeated failures cancel
+it until a clean release. Bus timing and touch policy stayed unchanged.
 
-No LVGL lock timeout or watchdog restart appeared in the UART window.
-Later page frames and a network-icon tap at 11:49:27 corroborate recovery.
-The operator confirmed touch wake and page switching. No physical latency
-or missed-touch count was measured.
+UART showed no LVGL lock timeout or watchdog restart. Later page frames and a network-icon tap at
+11:49:27 corroborate recovery. The operator confirmed touch wake and page switching. No physical
+latency or missed-touch count was measured.
 
 ### Three image paths
 

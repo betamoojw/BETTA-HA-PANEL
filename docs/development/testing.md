@@ -30,10 +30,11 @@ and `parqet`. Camera lifecycle checks run within controls. The history/energy me
 cycles with their baseline lifecycle; extra retained memory must stay within the tested allowance.
 `test_cover_request_lifetime.c` covers request ownership separately from the synchronous simulator cover adapter.
 
-Host tests need system libcjson development files or fetched cJSON sources; missing cJSON exits2. Missing Node/SDL
-prerequisites are reported as unavailable and fail in CI. Node22 requires test files, not a directory argument.
-The Python alarm mailbox test also compiles real C code and uses fetched cJSON sources or system libcjson via
-`pkg-config`. The CI web group installs these development packages; no firmware build is needed first.
+Host and Python alarm mailbox tests use fetched cJSON or system libcjson via `pkg-config` (host exits 2 if missing).
+CI requires Node and SDL. Pass explicit test files to Node 22. Local voice tests use installed components when available.
+In a disposable checkout, **fast (web)** runs `python tools/voice_ci.py prepare` to verify ESP-SR, codec and cJSON
+against `dependencies.lock.panel10`. Python discovery and `bash tools/test_voice_host.sh` must pass gain, duplex
+teardown, wake, custom wake, pinned model and both dialog policy tests with simulated audio and inference.
 Firmware builds and SDL/host results never establish physical touch, display rotation/colors or optical backlight behavior.
 Device tests remain deliberate, separately authorized actions; they are not triggered by a changed source path.
 

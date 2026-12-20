@@ -122,14 +122,6 @@ cc -std=c11 -Wall -Wextra -Werror -I main -I tests/simulator/stubs \
   -DCONFIG_APP_PANEL_VARIANT_10INCH_1280=1 -DCONFIG_IDF_TARGET_ESP32P4=1 \
   tests/host/test_panel10_audio_owner.c main/drivers/audio_out.c -o "$out/test_panel10_audio_owner"
 "$out/test_panel10_audio_owner"
-# Use the codec's public interface types with injected I2C gain failures.
-codec="managed_components/espressif__esp_codec_dev"
-if [ -f "$codec/interface/audio_codec_if.h" ]; then
-  cc -std=c11 -Wall -Wextra -Werror -I main -I tests/simulator/stubs \
-    -I "$codec/include" -I "$codec/interface" tests/host/test_xiaozhi_audio_gain.c \
-    -o "$out/test_xiaozhi_audio_gain"
-  "$out/test_xiaozhi_audio_gain"
-fi
 cc -std=c11 -Wall -Wextra -Werror -Wno-sign-compare -I tests/host/xiaozhi_api_stubs -I tests/host/stubs \
   -I main "${cjson_flags[@]}" tests/host/test_xiaozhi_api.c main/xiaozhi/xiaozhi_api.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_xiaozhi_api"
@@ -138,26 +130,7 @@ cc -std=c11 -Wall -Wextra -Werror -I tests/host/panel86_stubs -I tests/host/xiao
   -I main "${cjson_flags[@]}" tests/host/test_panel86_io.c main/drivers/panel86_io.c main/api/api_panel86_io.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_panel86_io"
 "$out/test_panel86_io"
-# The wake wrapper uses ESP-SR's public types with mocked inference/audio.
-# Run when the panel10 dependency has been fetched; no firmware or device needed.
-sr="managed_components/espressif__esp-sr"
-if [ -d "$sr/include/esp32p4" ]; then
-  cc -std=c11 -Wall -Wextra -Werror -I main \
-    -I tests/host/duplex_stubs -I tests/simulator/stubs -I "$sr/include/esp32p4" \
-    tests/host/test_xiaozhi_duplex.c -o "$out/test_xiaozhi_duplex"
-  "$out/test_xiaozhi_duplex"
-  cc -std=gnu11 -Wall -Wextra -Werror -g -I main \
-    -I "$sr/include/esp32p4" -I "$sr/src/include" \
-    tests/host/test_xiaozhi_wake.c main/xiaozhi/xiaozhi_wake.c \
-    -o "$out/test_xiaozhi_wake"
-  "$out/test_xiaozhi_wake"
-  python3 tools/prepare_custom_wake_model.py --output "$out/custom-wake-model.bin"
-  cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/simulator/stubs \
-    -I "$sr/include/esp32p4" -I "$sr/src/include" \
-    tests/host/test_xiaozhi_custom_wake.c main/xiaozhi/xiaozhi_custom_wake.c \
-    -o "$out/test_xiaozhi_custom_wake"
-  "$out/test_xiaozhi_custom_wake" "$out/custom-wake-model.bin"
-fi
+bash tools/test_voice_host.sh --if-available
 cc -std=c11 -Wall -Wextra -Werror -I main \
   -I components/esp_cam_sensor/sensors/ov5647/private_include \
   tests/host/test_ov5647_meter.c -o "$out/test_ov5647_meter"

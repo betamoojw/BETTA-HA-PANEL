@@ -60,4 +60,17 @@ jobs:
         run: |
           uv tool install cmake==4.4.4
           echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+      # The web group runs Python discovery, including the production dialog policy.
+      # Share its disposable dependency tree with the native voice fixtures.
+      - name: Fetch locked Panel10 voice test dependencies
+        if: matrix.group == 'web'
+        run: uv run --locked --only-group checks python tools/voice_ci.py prepare
       - run: uv run --locked --only-group checks scripts/check.sh --group "$CHECK_GROUP"
+        env:
+          BETTA_CHECK_LOG_DIR: ${{ runner.temp }}/betta-check
+      - name: Verify voice teardown, wake and dialog policy
+        if: matrix.group == 'web'
+        run: |
+          uv run --locked --only-group checks bash tools/test_voice_host.sh | tee "$RUNNER_TEMP/voice.log"
+          uv run --locked --only-group checks python tools/voice_ci.py verify "$RUNNER_TEMP/voice.log" "$RUNNER_TEMP/betta-check/tooling-tests.log"
+        shell: bash

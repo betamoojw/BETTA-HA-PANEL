@@ -19,6 +19,23 @@ from editor_local_demo import all_widgets_fixture
 import re
 
 
+class EditorMarkupTest(unittest.TestCase):
+    def test_missing_duplicate_and_unused_parts_fail_assembly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            www = Path(directory)
+            (www / 'parts').mkdir()
+            slot = '<template data-part="settings"></template>\n'
+            scripts = ('  <template id="editorScripts">\n  <script src="/js/main.js"></script>\n'
+                       '  </template>\n  <script src="/source.js"></script>\n')
+            for count, present in ((1, False), (2, True), (0, True)):
+                with self.subTest(slots=count, file=present):
+                    if present:
+                        (www / 'parts/settings.html').write_text('<section></section>\n')
+                    (www / 'index.html').write_text('<!DOCTYPE html>\n' + slot * count + scripts)
+                    with self.assertRaisesRegex(ValueError, 'exactly once'):
+                        editor_local.editor_html(www)
+
+
 class LocalCapacityHandlerTest(unittest.TestCase):
     """Exercise real handlers without requiring a listening network socket."""
 
@@ -243,6 +260,11 @@ class LocalEditorTest(unittest.TestCase):
             status, html = self.request(path)
             self.assertEqual(status, 200)
             self.assertIn(b'/__local__/local-editor.js', html)
+            self.assertNotIn(b'/source.js', html)
+            self.assertNotIn(b'data-part=', html)
+            for control in (b'settingsPageAnimations', b'inspectorGroupStyle', b'addTileOverlay'):
+                self.assertEqual(html.count(b'id="' + control + b'"'), 1)
+            self.assertLess(html.index(b'/__local__/local-editor.js'), html.index(b'/js/main.js'))
             self.assertEqual(b'/__local__/spike.js' in html, view == 'spike')
             self.assertEqual(b'/__local__/entity-fields.js' in html, view == 'spike')
             if view == 'spike':

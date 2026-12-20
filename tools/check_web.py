@@ -19,6 +19,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WWW = ROOT / "components" / "webui" / "www"
+sys.path.insert(0, str(WWW.parent))
+from bundle_assets import editor_html
+
 errors = []
 
 
@@ -26,7 +29,7 @@ def fail(msg):
     errors.append(msg)
 
 
-def check_html():
+def check_html(source, name):
     class Balance(html.parser.HTMLParser):
         VOID = {"input", "br", "meta", "link", "img", "hr", "source"}
 
@@ -42,17 +45,18 @@ def check_html():
             if tag in self.VOID:
                 return
             if not self.stack or self.stack[-1][0] != tag:
-                fail(f"index.html line {self.getpos()[0]}: unexpected </{tag}>")
+                fail(f"{name} line {self.getpos()[0]}: unexpected </{tag}>")
                 return
             self.stack.pop()
 
     parser = Balance()
-    parser.feed((WWW / "index.html").read_text(encoding="utf-8"))
+    parser.feed(source)
+    parser.close()
     for tag, line in parser.stack:
-        fail(f"index.html line {line}: <{tag}> is never closed")
+        fail(f"{name} line {line}: <{tag}> is never closed")
 
 
-def check_editor_files():
+def check_editor_files(html):
     """Compare ordered editor sources/HTML and exercise bundling in a temporary directory."""
     cmake = (ROOT / "components" / "webui" / "CMakeLists.txt").read_text(encoding="utf-8")
     sources = re.search(r"set\(WEBUI_JS_SOURCES(.*?)\)", cmake, re.S)
@@ -78,7 +82,6 @@ def check_editor_files():
     for name in listed_js:
         if not (WWW / name).exists():
             fail(f"WEBUI_JS_SOURCES lists {name}, but www/{name} does not exist")
-    html = (WWW / "index.html").read_text(encoding="utf-8")
     tags = re.findall(r'<script src="/(js/[^"]+)"', html)
     if tags != listed_js:
         fail(f"index.html <script> order {tags} differs from WEBUI_JS_SOURCES {listed_js}")
@@ -115,6 +118,8 @@ def check_editor_files():
             fail(f"webui bundle generation failed: {generated.stderr.strip()}")
             return
         built_html = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+        if "/source.js" in built_html or "data-part=" in built_html or 'id="editorScripts"' in built_html:
+            fail("firmware HTML still needs the static development loader")
         built_tags = re.findall(r'<script src="/(js/[^"]+)"', built_html)
         if built_tags != [js_name]:
             fail(f"generated index.html has unexpected scripts: {built_tags}")
@@ -132,9 +137,10 @@ def check_editor_files():
         if -1 in positions or positions != sorted(positions):
             fail("generated bundle is missing scripts or has the wrong order")
         if shutil.which("node"):
-            syntax = subprocess.run(["node", "--check", str(bundle)], capture_output=True, text=True)
-            if syntax.returncode != 0:
-                fail(f"generated bundle {js_name} has a syntax error: {syntax.stderr.strip()}")
+            for path in (WWW / "source.js", bundle):
+                syntax = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
+                if syntax.returncode != 0:
+                    fail(f"{path.name} has a syntax error: {syntax.stderr.strip()}")
         for name in ("index.html", css_name, js_name):
             source = Path(tmp) / name
             compressed = Path(tmp) / f"{name}.gz"
@@ -385,7 +391,7 @@ def check_widget_type_tables():
             fail(f"widget {kind}: missing " + ", ".join(missing))
 
 
-def check_style_registry():
+def check_style_registry(index):
     """Compare firmware, editor, settings and gallery style registries and defaults."""
     import gallery_content
     import ui_styles
@@ -422,7 +428,6 @@ def check_style_registry():
             return None
         return json.loads(match.group(1))
 
-    index = (WWW / "index.html").read_text(encoding="utf-8")
     select = re.search(r'<select id="settingsUiStyle">(.*?)</select>', index, re.S)
     html_ids = re.findall(r'<option value="([a-z_]+)"', select.group(1)) if select else []
 
@@ -480,14 +485,18 @@ def check_toolchains():
 if __name__ == "__main__":
     check_toolchains()
     check_markdown_links()
-    check_editor_files()
-    check_html()
+    index = editor_html(WWW)
+    check_editor_files(index)
+    check_html((WWW / "index.html").read_text(encoding="utf-8"), "index.html")
+    for part in sorted((WWW / "parts").glob("*.html")):
+        check_html(part.read_text(encoding="utf-8"), part.name)
+    check_html(index, "assembled index.html")
     check_web_i18n()
     check_widget_help_summaries()
     check_firmware_i18n()
     check_firmware_translation_keys()
     check_widget_type_tables()
-    check_style_registry()
+    check_style_registry(index)
     for e in errors:
         print("FAIL", e)
     print("web checks:", "FAILED" if errors else "ok")

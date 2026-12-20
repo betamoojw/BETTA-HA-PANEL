@@ -2,8 +2,7 @@
 // Copyright (c) 2026 andre68723
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { loadEditor } from "./load_editor.mjs";
+import { editorHtml as html, loadEditor } from "./load_editor.mjs";
 import { boundEditor } from "./bound_editor.mjs";
 
 function setupBindings() {
@@ -17,7 +16,6 @@ function setupBindings() {
 
 test("setup URL suggestion inserts an editable value which reaches saved settings", async () => {
   const run = setupBindings();
-  const html = fs.readFileSync(new URL("../../components/webui/www/index.html", import.meta.url), "utf8");
   const suggestion = html.match(/id="provHaUrl"[^>]*placeholder="([^"]+)"/)[1];
   run(`el.provHaUrl.placeholder = ${JSON.stringify(suggestion)}; el.provHaUseUrlBtn.onclick()`);
   assert.equal(run("el.provHaUrl.value"), suggestion);

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { loadEditor } from "./load_editor.mjs";
+import { editorHtml as html, loadEditor } from "./load_editor.mjs";
 
 test("populated page Inspector uses the page type instead of the creation-menu caption", () => {
   const { run } = loadEditor();
@@ -978,7 +978,6 @@ test("bambu bindings do not stay on a widget that changes type", () => {
 
 test("every Inspector input has a registered editing event", () => {
   const run = setupInspector();
-  const html = fs.readFileSync(new URL('../../components/webui/www/index.html', import.meta.url), 'utf8');
   const fields = [...html.matchAll(/<(?:input|select|textarea)\b[^>]*\bid="(f\w+)"/g)].map(match => match[1]);
   for (const field of fields) {
     assert.equal(run(`typeof el.${field}.onchange === 'function' || ['change', 'input', 'blur'].some(event => el.${field}.events.has(event))`), true, field);
@@ -1278,7 +1277,6 @@ test("Search filters mixed domains and room candidates before showing results", 
 });
 
 test("Every Inspector entity input has a Search button", () => {
-  const html = fs.readFileSync("components/webui/www/index.html", "utf8");
   const entityInputs = [...html.matchAll(/<input\b[^>]*id="(f[^" ]+)"[^>]*list="[^"]*Options"[^>]*>/g)].map(match=>match[1]);
   entityInputs.push("fRoomEntities", "fRoomExtraEntity");
   assert.equal(entityInputs.length, 53);

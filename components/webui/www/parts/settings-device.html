@@ -1,0 +1,145 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+        <section>
+          <h2 id="settingsDeviceHeading">Device</h2>
+          <div class="form">
+            <label class="field-md"><span id="settingsDeviceRoomLabel">Room (names this device)</span>
+              <input id="settingsDeviceRoom" type="text" placeholder="Arbeitszimmer" maxlength="31" />
+            </label>
+            <label class="field-md"><span id="settingsMqttDeviceNameLabel">Name override in Home Assistant (optional)</span>
+              <input id="settingsMqttDeviceName" type="text" placeholder="BETTA HA Panel" maxlength="47" />
+            </label>
+            <div class="meta" id="settingsDeviceRoomHint"></div>
+            <dl class="kv-list">
+              <dt id="settingsDeviceIdLabel">Device ID</dt>
+              <dd id="settingsDeviceIdValue">-</dd>
+              <dt id="settingsDeviceNameLabel">Name in Home Assistant</dt>
+              <dd id="settingsDeviceNameValue">-</dd>
+            </dl>
+            <details id="panel86Io" hidden>
+              <summary>ETH-2RO · I/O</summary>
+              <div class="form"></div>
+            </details>
+          </div>
+
+          <h2 id="settingsStatusHeading">Device status</h2>
+          <div class="form">
+            <dl class="kv-list device-status-list">
+              <dt id="settingsStatusCpuLabel">CPU load</dt>
+              <dd id="settingsStatusCpu">-</dd>
+              <dt id="settingsStatusRamLabel">Internal RAM</dt>
+              <dd>
+                <span id="settingsStatusRam">-</span>
+                <div class="mem-bar" id="settingsStatusRamBar" role="img">
+                  <div class="mem-bar-fill" id="settingsStatusRamBarFill"></div>
+                  <div class="mem-bar-min-marker" id="settingsStatusRamBarMin"></div>
+                </div>
+              </dd>
+              <dt id="settingsStatusPsramLabel">PSRAM (external RAM)</dt>
+              <dd>
+                <span id="settingsStatusPsram">-</span>
+                <div class="mem-bar" id="settingsStatusPsramBar" role="img">
+                  <div class="mem-bar-fill" id="settingsStatusPsramBarFill"></div>
+                </div>
+              </dd>
+              <dt id="settingsStatusC6Label" hidden>Wi-Fi processor (ESP32-C6)</dt>
+              <dd id="settingsStatusC6Row" hidden class="c6-memory-status">
+                <span id="settingsStatusC6">--</span>
+                <details class="restart-history">
+                  <summary id="settingsStatusC6DetailsLabel">Memory details</summary>
+                  <p id="settingsStatusC6Dma" class="meta">--</p>
+                  <p id="settingsStatusC6Error" class="meta" hidden></p>
+                  <p id="settingsStatusC6Incident" class="meta">--</p>
+                  <p id="settingsStatusC6Hint" class="meta"></p>
+                </details>
+              </dd>
+              <dt id="settingsStatusUptimeLabel">Uptime</dt>
+              <dd id="settingsStatusUptime">-</dd>
+              <dt id="settingsStatusResetLabel">Last restart</dt>
+              <dd><span id="settingsStatusReset">-</span>
+                <details id="settingsRebootDetails" class="restart-history">
+                  <summary id="settingsRebootSummary">Restart history</summary>
+                  <div id="settingsRebootList" class="meta"></div>
+                </details>
+              </dd>
+              <dt id="settingsStatusChipLabel">Chip</dt>
+              <dd id="settingsStatusChip">-</dd>
+              <dt id="settingsStatusBootloaderLabel">Bootloader</dt>
+              <dd id="settingsStatusBootloader">-</dd>
+            </dl>
+            <div id="coredumpRow" class="form" hidden>
+              <strong id="coredumpHeading">Crash reports</strong>
+              <div id="coredumpList"></div>
+              <div id="coredumpError" class="meta" role="status"></div>
+            </div>
+            <div id="coredumpUnsupportedHint" class="meta" hidden></div>
+            <div class="row">
+              <button id="settingsRestartBtn" class="btn" type="button">Restart device</button>
+              <span id="settingsRestartMsg" class="meta"></span>
+            </div>
+            <details id="settingsLogDetails">
+              <summary id="settingsLogSummary">Device log</summary>
+              <div class="row">
+                <button id="settingsLogRefresh" type="button">Refresh</button>
+                <button id="settingsLogDownload" type="button">Download</button>
+              </div>
+              <pre id="settingsLogText" class="log-view"></pre>
+            </details>
+          </div>
+
+        </section>
+
+        <section>
+          <h2 id="settingsLanguageHeading">Language</h2>
+          <div class="form">
+            <div class="row settings-language-row">
+              <label class="field-md"><span id="settingsLanguageLabel">Language</span>
+                <select id="settingsLanguage" aria-describedby="settingsUiInfo"></select>
+              </label>
+              <button id="reloadLanguagesBtn" class="btn" type="button">Reload Languages</button>
+              <button id="downloadLanguageBtn" class="btn" type="button">Download JSON</button>
+            </div>
+            <div id="settingsUiInfo" class="meta" data-i18n-key="settings.ui.info"></div>
+            <details class="translation-manager">
+              <summary id="settingsTranslationManageSummary">Upload a custom translation</summary>
+              <div class="form">
+            <div class="row settings-upload-row">
+            <label class="field-xs"><span id="uploadLanguageCodeLabel">Upload language code</span>
+              <input id="uploadLanguageCode" type="text" maxlength="15" placeholder="nl" />
+            </label>
+              <label><span id="uploadLanguageFileLabel">Translation JSON File</span>
+                <input id="uploadLanguageFile" type="file" accept="application/json,.json" />
+              </label>
+              <button id="uploadLanguageBtn" class="btn" type="button">Upload / Add Language</button>
+            </div>
+            <div id="settingsTranslationInfo" class="meta"></div>
+              </div>
+            </details>
+          </div>
+
+          <h2 id="settingsTimeHeading">Time</h2>
+          <div class="form">
+            <div class="timezone-field">
+              <label id="settingsTimezoneLabel" for="settingsTimezoneSearch">Timezone</label>
+              <input id="settingsTimezone" type="hidden" />
+              <div id="settingsTimezonePicker" class="timezone-picker">
+                <div class="timezone-control">
+                  <input id="settingsTimezoneSearch" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="settingsTimezoneOptions" aria-describedby="settingsTimezoneHint" autocomplete="off" spellcheck="false" placeholder="Search timezone…" />
+                  <button id="settingsTimezoneToggle" class="btn" type="button" aria-label="Show timezones" aria-controls="settingsTimezoneOptions" aria-expanded="false">▾</button>
+                </div>
+                <div id="settingsTimezoneOptions" class="timezone-options" role="listbox" aria-labelledby="settingsTimezoneLabel" hidden></div>
+              </div>
+              <div id="settingsTimezoneHint" class="meta"></div>
+            </div>
+            <div class="timezone-clock">
+              <span id="settingsLocalTimeLabel">Current local time</span>
+              <output id="settingsLocalTime">—</output>
+              <span id="settingsActiveTimezone" class="meta"></span>
+            </div>
+            <label class="field-md"><span id="settingsNtpServerLabel">NTP Server</span>
+              <input id="settingsNtpServer" type="text" placeholder="pool.ntp.org" maxlength="127" />
+            </label>
+            <div id="settingsTimeInfo" class="meta" data-i18n-key="settings.time.info"></div>
+          </div>
+
+        </section>

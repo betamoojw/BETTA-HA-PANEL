@@ -1,0 +1,205 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+        <section>
+
+
+          <h2 id="settingsOtaHeading">Firmware Update</h2>
+          <div class="form">
+            <div class="row">
+              <button id="checkUpdateNowBtn" class="btn small" type="button">Check for updates</button>
+            </div>
+            <div id="settingsOtaUpdateCheck" class="meta" hidden></div>
+            <label class="row">
+              <input id="settingsOtaUpdateCheckEnabled" type="checkbox" checked />
+              <span id="settingsOtaUpdateCheckEnabledLabel">Check daily for new firmware</span>
+            </label>
+            <label class="row">
+              <input id="settingsOtaIncludePrereleases" type="checkbox" />
+              <span id="settingsOtaIncludePrereleasesLabel">Include pre-releases (release candidates)</span>
+            </label>
+            <label class="row">
+              <input id="settingsOtaAutoInstall" type="checkbox" />
+              <span id="settingsOtaAutoInstallLabel">Install updates automatically at night (03:00-04:00)</span>
+            </label>
+            <div id="settingsOtaAutoInstallHint" class="meta"></div>
+            <div id="settingsOtaAutoInstallStatus" class="meta" hidden></div>
+            <div class="ota-progress hidden" aria-hidden="true">
+              <div id="settingsOtaProgressBar" class="ota-progress-bar"></div>
+            </div>
+            <div id="settingsOtaInfo" class="meta"></div>
+            <details id="settingsOtaManual" class="ota-manual">
+              <summary id="settingsOtaManualSummary">Install manually</summary>
+              <label class="row">
+                <input id="settingsOtaAllowCapabilityChange" type="checkbox" autocomplete="off" />
+                <span id="settingsOtaAllowCapabilityChangeLabel">Allow a different or unknown firmware profile for the next manual install</span>
+              </label>
+              <div class="form">
+                <label><span id="settingsOtaUrlLabel">OTA URL</span>
+                  <input id="settingsOtaUrl" type="url" placeholder="https://github.com/betamoojw/BETTA-HA-PANEL/releases/latest/download/..." maxlength="511" />
+                </label>
+                <button id="startOtaUrlBtn" class="btn small field-narrow" type="button">Flash from URL</button>
+                <label class="field-narrow"><span id="settingsOtaFileLabel">OTA .bin File</span>
+                  <input id="settingsOtaFile" type="file" accept=".bin,application/octet-stream" />
+                </label>
+                <button id="uploadOtaBtn" class="btn field-narrow" type="button">Upload + Flash</button>
+              </div>
+            </details>
+          </div>
+
+          <div id="settingsFirmwareInfoBox" class="info-box">
+            <h2 id="settingsFirmwareInfoHeading">Firmware Info</h2>
+            <div id="settingsFirmwareInfoMeta" class="meta"></div>
+            <details id="settingsFirmwareInfoDetails" class="firmware-info-details">
+            <summary id="settingsFirmwareInfoSummary">Components</summary>
+            <table id="settingsFirmwareInfoTable" class="firmware-info-table">
+              <thead>
+                <tr>
+                  <th id="settingsFirmwareInfoColComponent">Component</th>
+                  <th id="settingsFirmwareInfoColVersion">Version</th>
+                  <th id="settingsFirmwareInfoColDescription">Description</th>
+                </tr>
+              </thead>
+              <tbody id="settingsFirmwareInfoBody"></tbody>
+            </table>
+            </details>
+          </div>
+        </section>
+
+        <section data-requires-capability="sound" hidden>
+          <h2 id="settingsSoundHeading">Sound</h2>
+          <div class="form" id="settingsSoundControls">
+            <label class="row"><input id="settingsSoundEnabled" type="checkbox" /><span id="settingsSoundEnabledLabel">Play alert and notification sounds</span></label>
+            <label class="field-slider"><span id="settingsSoundVolumeLabel">Volume</span><span class="range-field">
+              <input id="settingsSoundVolume" type="range" min="0" max="100" value="40" />
+              <output id="settingsSoundVolumeValue" for="settingsSoundVolume">40%</output>
+            </span></label>
+            <label class="row"><input id="settingsSoundNightMute" type="checkbox" checked /><span id="settingsSoundNightMuteLabel">Mute during night mode</span></label>
+            <button id="settingsSoundTestBtn" class="btn small" type="button">Test chime</button>
+            <div class="meta" id="settingsSoundHint">The test uses this volume, even if sounds are disabled or muted at night.</div>
+            <div class="meta" id="settingsSoundStatus"></div>
+          </div>
+        </section>
+        <section>
+          <h2 id="settingsAlertsHeading">Alerts</h2>
+          <div class="form">
+            <div class="alerts-intro">
+              <div class="meta" id="settingsAlertsInfo"></div>
+              <figure class="alerts-example">
+                <a href="img/doorbell-example.png" target="_blank" rel="noopener"><img src="img/doorbell-example.png" width="720" height="720" loading="lazy" alt="Doorbell alert with camera image and Open door button" /></a>
+                <figcaption id="settingsAlertsExample" class="meta">Gallery example (LVGL simulator)</figcaption>
+              </figure>
+            </div>
+            <div id="settingsAlertsList"></div>
+            <div class="row">
+              <button id="settingsAlertsAdd" type="button" class="btn small">Add alert</button>
+              <button id="settingsAlertsSave" type="button" class="btn small primary">Save alerts</button>
+            </div>
+            <div class="meta" id="settingsAlertsSaveNote"></div>
+            <div class="meta" id="settingsAlertsMsg"></div>
+          </div>
+        </section>
+
+        <section id="settingsLicenseSection" class="display-settings license-settings">
+          <h2 id="settingsLicenseHeading" data-user-i18n="license.title">License</h2>
+          <div class="license-tabs" role="tablist" aria-labelledby="settingsLicenseHeading">
+            <button id="licenseTab" type="button" role="tab" aria-selected="true" aria-controls="licensePanel" data-user-i18n="license.title">License</button>
+            <button id="agreementTab" type="button" role="tab" aria-selected="false" aria-controls="agreementPanel" tabindex="-1" data-user-i18n="license.agreement">Agreement</button>
+          </div>
+          <div id="licensePanel" role="tabpanel" aria-labelledby="licenseTab">
+            <div class="license-status-heading"><h3 data-user-i18n="license.status">License status</h3><span id="licenseBadge" class="license-badge"></span></div>
+            <div id="licenseBanner" class="license-banner"><p id="licenseStatus" role="status"></p><p id="licenseTrial"></p></div>
+            <p class="no-shorten" data-user-i18n="license.hint">License status is informational. All panel features remain available, including after the trial ends.</p>
+            <label for="licenseDevice" data-user-i18n="license.device">Device ID</label>
+            <div class="license-device-row">
+              <input id="licenseDevice" readonly autocomplete="off" />
+              <button id="licenseCopy" class="btn" type="button" data-user-i18n="license.copy">Copy device ID</button>
+            </div>
+            <div id="licenseActions" hidden>
+              <div id="licenseActivation">
+                <p data-user-i18n="license.request">Send this device ID to your supplier to request a signed DEVICE_KEY file.</p>
+                <label for="licenseKey" data-user-i18n="license.key">License key</label>
+                <textarea id="licenseKey" rows="4" maxlength="202" autocomplete="off" spellcheck="false" aria-describedby="licenseInputHint"></textarea>
+                <p id="licenseInputHint" data-user-i18n="license.input_hint">Paste the signed key, or choose a DEVICE_KEY file. Selecting a file clears the pasted key.</p>
+                <label id="licenseFileLabel" for="licenseChooseFile" data-user-i18n="license.file">Signed license file</label>
+                <div class="license-file-row">
+                  <button id="licenseChooseFile" class="btn" type="button" aria-labelledby="licenseFileLabel licenseChooseFile" data-user-i18n="license.choose_file">Choose file</button>
+                  <span id="licenseFileName" role="status" aria-live="polite"></span>
+                  <input id="licenseFile" type="file" aria-labelledby="licenseFileLabel" hidden />
+                </div>
+                <p id="licenseIssuerHint" class="no-shorten" data-user-i18n="license.issuer_required" hidden>You can choose a file or paste a key. Activation requires firmware with your supplier's public key; contact your supplier.</p>
+                <button id="licenseImport" class="btn primary" type="button" aria-describedby="licenseIssuerHint" data-user-i18n="license.import">Activate license</button>
+              </div>
+              <button id="licenseRemove" class="btn" type="button" data-user-i18n="license.remove">Remove license</button>
+            </div>
+            <p id="licenseAdminHint" data-user-i18n="license.admin">An administrator can import or remove a license.</p>
+            <p id="licenseMessage" class="user-message" role="status" aria-live="polite"></p>
+            <button id="licenseRefresh" class="btn" type="button" data-user-i18n="license.refresh">Refresh</button>
+          </div>
+          <div id="agreementPanel" role="tabpanel" aria-labelledby="agreementTab" hidden>
+            <h3 data-user-i18n="license.agreement_title">Software license agreement</h3>
+            <p class="no-shorten" data-user-i18n="license.agreement_hint">The repository LICENSE and third-party notices below apply independently of device activation. A device key does not grant additional software rights.</p>
+            <pre id="licenseAgreementText" class="license-agreement-text" tabindex="0" aria-labelledby="licenseAgreementLabel"></pre>
+            <p id="licenseAgreementLabel">LICENSE · FNCL 1.1</p>
+            <label class="license-ack"><input id="licenseAgreementRead" type="checkbox" /><span data-user-i18n="license.read">I have read this license and its third-party notices.</span></label>
+            <p data-user-i18n="license.read_scope">This optional record is saved only in this browser for this device, account and license revision. Clearing browser data removes it. It does not restrict panel use or activate a license.</p>
+            <p id="licenseAgreementMessage" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+        <section id="settingsUsersSection">
+          <h2 id="settingsUsersHeading" data-user-i18n="users.title">Users</h2>
+          <p class="meta no-shorten" data-user-i18n="users.hint">Up to 16 accounts. Account changes sign out all browsers. Keep one enabled administrator.</p>
+          <div class="row"><button id="usersAdd" type="button" class="btn primary" data-user-i18n="users.add">Add user</button><button id="usersRefresh" type="button" class="btn" data-user-i18n="users.refresh">Refresh</button></div>
+          <p id="usersEmpty" data-user-i18n="users.empty">Access is open. Create an administrator to require sign-in.</p>
+          <div class="users-table-wrap"><table class="users-table">
+            <thead><tr><th data-user-i18n="users.name">Username</th><th data-user-i18n="users.role">Role</th><th data-user-i18n="users.status">Status</th><th data-user-i18n="users.actions">Actions</th></tr></thead>
+            <tbody id="usersTableBody"></tbody>
+          </table></div>
+          <form id="usersForm" class="users-form" hidden>
+            <h3 id="usersFormTitle"></h3>
+            <label><span data-user-i18n="users.name">Username</span><input id="usersName" autocomplete="off" maxlength="32" required /></label>
+            <label><span data-user-i18n="users.password_hint">Password (blank keeps current)</span><input id="usersPassword" type="password" autocomplete="new-password" maxlength="64" /></label>
+            <label><span data-user-i18n="users.repeat">Repeat password</span><input id="usersRepeat" type="password" autocomplete="new-password" maxlength="64" /></label>
+            <label><span data-user-i18n="users.role">Role</span><select id="usersRole">
+              <option value="viewer" data-user-i18n="users.role.viewer">Viewer</option><option value="operator" data-user-i18n="users.role.operator">Operator</option><option value="installer" data-user-i18n="users.role.installer">Installer</option><option value="administrator" data-user-i18n="users.role.administrator">Administrator</option>
+            </select></label>
+            <p class="meta no-shorten" data-user-i18n="users.permissions">Viewers read the screen. Operators also navigate. Installers edit dashboards. Administrators manage the device and users.</p>
+            <label class="user-checkbox"><input id="usersEnabled" type="checkbox" checked /><span data-user-i18n="users.enabled">Enabled</span></label>
+            <div class="row"><button class="btn primary" data-user-i18n="users.save">Save</button><button id="usersCancel" type="button" class="btn" data-user-i18n="users.cancel">Cancel</button></div>
+          </form>
+          <p id="usersMessage" class="user-message" role="status" aria-live="polite"></p>
+        </section>
+
+        <section>
+          <h2 id="settingsBackupHeading">Backup</h2>
+          <div class="form">
+            <div class="warning-box" id="settingsBackupInfo"></div>
+            <div class="row">
+              <button id="settingsBackupDownload" type="button" class="btn small primary">Download backup</button>
+            </div>
+            <label class="field-lg"><span id="settingsBackupFileLabel">Restore from a backup file</span>
+              <input id="settingsBackupFile" type="file" accept="application/json,.json" />
+            </label>
+            <div class="row">
+              <button id="settingsBackupRestore" type="button" class="btn small">Restore backup</button>
+            </div>
+            <div class="meta" id="settingsBackupMsg"></div>
+          </div>
+
+          <h2 id="settingsFactoryHeading">Factory reset</h2>
+          <div class="form">
+            <div class="warning-box" id="settingsFactoryWarning"></div>
+            <div class="row">
+              <button id="settingsFactoryBtn" type="button" class="btn small danger">Erase all settings and restart</button>
+            </div>
+            <div class="meta" id="settingsFactoryMsg"></div>
+          </div>
+        </section>
+
+        <section>
+          <h2 id="settingsActionsHeading">Settings Actions</h2>
+          <div class="row">
+            <button id="reloadSettingsBtn" class="btn">Reload Settings</button>
+            <button id="saveSettingsBtn" class="btn primary">Save</button>
+          </div>
+          <div id="settingsActionsHint" class="meta no-shorten" data-i18n-key="settings.actions.hint">Some changes apply immediately. Saving may restart the panel.</div>
+        </section>

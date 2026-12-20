@@ -5,11 +5,9 @@
 // and the role sizes the panel reports (/api/version "text") that the editor's readability hints use.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { loadEditor } from "./load_editor.mjs";
+import { editorHtml as html, loadEditor } from "./load_editor.mjs";
 
 test("the only text size control and hint live in the layout header", () => {
-  const html = fs.readFileSync(new URL("../../components/webui/www/index.html", import.meta.url), "utf8");
   assert.equal((html.match(/id="settingsUiTextStep"/g) || []).length, 1);
   const header = html.slice(html.indexOf('<div class="workspace-top">'), html.indexOf('<div id="restoreNoticeBanner"'));
   assert.ok(header.indexOf('id="settingsUiTextStep"') < header.indexOf('id="saveBtn"'));

@@ -1,0 +1,152 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+  <div id="lightEntityPickerOverlay" class="modal-overlay hidden">
+    <div class="modal-card light-picker-dialog">
+      <div class="section-head">
+        <h2 id="lightEntityPickerTitle">Choose Light</h2>
+        <div class="row">
+        <button id="stockPickerApply" class="btn small" type="button" hidden>Apply selection</button>
+          <button id="lightEntityPickerRefreshBtn" class="btn small" type="button">Refresh</button>
+          <button id="lightEntityPickerCloseBtn" class="btn small" type="button">X</button>
+        </div>
+      </div>
+      <div id="lightEntityPickerCurrent" class="entity-picker-current hidden"></div>
+      <div id="stockPickerSelection" class="stock-picker-selection" hidden></div>
+      <input id="lightEntityPickerSearch" class="light-picker-search" type="search" placeholder="Search entities" maxlength="63" />
+      <div id="lightEntityPickerFilter" class="meta no-shorten"></div>
+      <div id="lightEntityPickerStatus" class="meta no-shorten"></div>
+      <div id="lightEntityPickerProgress" class="entity-picker-progress hidden" aria-hidden="true">
+        <div class="entity-picker-progress-track">
+          <div id="lightEntityPickerProgressBar" class="entity-picker-progress-bar"></div>
+        </div>
+        <span id="lightEntityPickerProgressText" class="meta"></span>
+      </div>
+      <div id="lightEntityPickerRooms" class="light-picker-rooms"></div>
+      <div class="row">
+        <button id="lightEntityPickerBlankBtn" class="btn small" type="button">Blank Light Tile</button>
+        <button id="lightEntityPickerRemoveBtn" class="btn small hidden" type="button">Remove</button>
+        <button id="lightEntityPickerUseIdBtn" class="btn small hidden" type="button">Use ID</button>
+      </div>
+    </div>
+  </div>
+  <div id="roomImportOverlay" class="modal-overlay hidden">
+    <div id="roomImportCard" class="modal-card">
+      <div class="section-head">
+        <h2 id="roomImportTitle">Import a room</h2>
+        <div class="row">
+          <button id="roomImportCloseBtn" class="btn small" type="button">X</button>
+        </div>
+      </div>
+      <p id="roomImportHint" class="meta">Pick a Home Assistant area. The next step shows its entities by role and a preview of the new page.</p>
+      <div id="roomImportStatus" class="meta"></div>
+      <div id="roomImportStepRoom">
+        <select id="roomImportSelect"></select>
+      </div>
+      <div id="roomImportStepAssign" class="room-import-assign hidden">
+        <div id="roomImportRoles" class="room-import-roles"></div>
+        <div class="room-import-preview-wrap">
+          <div id="roomImportPreview" class="room-import-preview"></div>
+          <div id="roomImportFit" class="meta"></div>
+        </div>
+      </div>
+      <div class="row">
+        <button id="roomImportBackBtn" class="btn hidden" type="button">Back</button>
+        <button id="roomImportConfirmBtn" class="btn primary" type="button" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+  <div id="addTileOverlay" class="modal-overlay hidden">
+    <div class="modal-card add-tile-dialog">
+      <div class="section-head">
+        <h2 id="addTileTitle">Add a tile</h2>
+        <button id="addTileCloseBtn" class="btn small" type="button">X</button>
+      </div>
+      <label><span id="knxSourceLabel">Data source</span>
+        <select id="addTileSource"><option id="addTileHaOption" value="ha">Home Assistant</option><option id="addTileKnxOption" value="knx" disabled>KNX</option><option id="addTileLocalOption" value="local" hidden data-i18n-key="layout.widgets.add_empty_tile">+ Placeholder</option></select>
+      </label>
+      <div id="addTileKnxNotice" class="meta no-shorten" hidden data-i18n-key="knx.source_disabled">KNX is off. Enable it in Settings → KNXnet/IP.</div>
+      <div id="addTileKnxPane" class="knx-widget-fields hidden">
+        <label><span id="knxTileTypeLabel">Widget</span><select id="knxTileType"></select></label>
+        <div id="knxTileRoles" class="knx-widget-fields"></div>
+        <label id="knxTileValueWrap" class="hidden"><span id="knxTileValueLabel">Value to send</span>
+          <input id="knxTileValue" type="text" maxlength="255" aria-describedby="knxTileFormat" />
+          <span id="knxTileFormat" class="meta"></span>
+        </label>
+        <div id="knxTileStatus" class="meta no-shorten" role="status"></div>
+        <div class="row"><button id="knxTileApply" class="btn" type="button">Use bindings</button>
+          <button id="knxTileReload" class="btn small" type="button">Refresh</button></div>
+      </div>
+      <div id="addTileHaPane" class="add-tile-ha-pane">
+      <div id="addTileFilter" class="meta no-shorten"></div>
+      <input id="addTileSearch" class="light-picker-search" type="search" placeholder="Search a tile type or a Home Assistant entity" maxlength="63" />
+      <div id="addTileHaStatus" class="meta no-shorten add-tile-ha-heading" role="status"></div>
+      <div id="addTileHaActions" class="row hidden">
+        <button id="addTileHaRetry" class="btn small" type="button">Retry</button>
+        <button id="addTileHaSettings" class="btn small" type="button">Home Assistant &amp; MQTT</button>
+      </div>
+      <div id="addTileTypes" class="add-tile-types">
+        <div class="add-tile-group">
+          <div class="add-tile-group-label">Control</div>
+          <button class="btn small add-tile-type" type="button" data-add-target="addButtonBtn">Button</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addSliderBtn">Slider</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addLightTileBtn">Light Tile</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addHeatingTileBtn">Heating Tile</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addMediaPlayerBtn">Media Player</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addSonosFavoritesBtn">Sonos Favorites</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addVacuumTileBtn">Vacuum</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addCoverTileBtn">Cover</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addClimateTileBtn">Climate</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addEvccWallboxBtn">Wallbox</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addRoomAirBtn">Air quality</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addRoomTileBtn">Room</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addSceneTileBtn">Scene</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addSelectTileBtn">Select (options)</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addEnergyTimelineBtn">Energy timeline (24 h)</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addDatetimeTileBtn">Date/Time</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addLockTileBtn">Lock</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addAlarmPanelBtn" data-i18n="layout.widgets.add_alarm_panel">Alarm panel</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addAlarmTileBtn">Alarm</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addScriptTileBtn">Script</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addDoorbellTileBtn">Event (doorbell, button)</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addBinaryTileBtn">Binary sensor</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addContactTileBtn">Door/Window</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addCameraTileBtn">Camera</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addFanTileBtn">Fan</button>
+        </div>
+        <div class="add-tile-group">
+          <div class="add-tile-group-label">Data</div>
+          <button class="btn small add-tile-type" type="button" data-add-target="addSensorBtn">Sensor</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addGaugeBtn">Gauge</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addGraphBtn">Graph</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addCarWidgetBtn">Car</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addBambuPrinterBtn">Bambu printer</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addTodoListBtn">Todo List</button>
+        </div>
+        <div class="add-tile-group">
+          <div class="add-tile-group-label">Info</div>
+          <button class="btn small add-tile-type" type="button" data-add-target="addWeatherTileBtn">Weather</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addSolarForecastBtn">Solar Forecast</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addPriceForecastBtn">Energy Price Forecast</button>
+          <button class="btn small add-tile-type" type="button" data-add-target="addEmptyTileBtn">Empty Tile</button>
+        </div>
+      </div>
+      <div id="addTileSearchStatus" class="meta no-shorten add-tile-ha-heading"></div>
+      <button id="addTileSearchRetry" class="btn small hidden" type="button">Retry</button>
+      <div id="addTileResults" class="add-tile-results"></div>
+      </div>
+    </div>
+  </div>
+  <div id="undoToast" class="undo-toast hidden" role="status">
+    <span id="undoToastText"></span>
+    <button id="undoToastBtn" class="btn small" type="button">Undo</button>
+  </div>
+  <div id="widgetActionsMenu" class="hidden" role="menu" aria-label="Widget actions"></div>
+  <div id="widgetTransferDialog" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="widgetTransferTitle" aria-describedby="widgetTransferName">
+    <div class="modal-card widget-transfer-card">
+      <h2 id="widgetTransferTitle">Copy to page</h2>
+      <p id="widgetTransferName"></p>
+      <label><span id="widgetTransferPageLabel">Destination page</span><select id="widgetTransferPage"></select></label>
+      <p id="widgetTransferError" role="alert"></p>
+      <div class="row"><button id="widgetTransferCancel" type="button" class="btn small">Cancel</button><button id="widgetTransferConfirm" type="button" class="btn small primary">Copy</button></div>
+    </div>
+  </div>

@@ -1,0 +1,516 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+              <!-- Data group -->
+              <details class="inspector-group" open>
+                <summary><span id="inspectorGroupDataLabel">Data</span></summary>
+                <div class="inspector-group-body">
+                  <label><span id="fTitleLabel">Name</span> <input id="fTitle" type="text" /></label>
+                    <label class="row">
+                      <input id="fShowName" type="checkbox" checked />
+                      <span id="fShowNameLabel">Show name</span>
+                    </label>
+                    <label class="row hidden" id="fShowIconRow">
+                      <input id="fShowIcon" type="checkbox" />
+                      <span id="fShowIconLabel">Icon before the name</span>
+                    </label>
+                  <select id="fType" hidden>
+                    <option value="sensor">sensor</option>
+                    <option value="button">button</option>
+                    <option value="slider">slider</option>
+                    <option value="gauge">gauge</option>
+                    <option value="graph">graph</option>
+                    <option value="empty_tile">empty_tile</option>
+                    <option value="light_tile">light_tile</option>
+                    <option value="heating_tile">heating_tile</option>
+                    <option value="weather_tile">weather_tile</option>
+                    <option value="solar_forecast">solar_forecast</option>
+                    <option value="energy_price_forecast">energy_price_forecast</option>
+                    <option value="car_widget">car_widget</option>
+                    <option value="wallbox_evcc">wallbox_evcc</option>
+<option value="bambu_printer">bambu_printer</option>
+                    <option value="todo_list">todo_list</option>
+                    <option value="media_player">media_player</option>
+                    <option value="sonos_favorites">sonos_favorites</option>
+                    <option value="vacuum_tile">vacuum_tile</option>
+                    <option value="cover_tile">cover_tile</option>
+                    <option value="climate_tile">climate_tile</option>
+                    <option value="room_tile">room_tile</option>
+                    <option value="scene_tile">scene_tile</option>
+                    <option value="binary_tile">binary_tile</option>
+                    <option value="contact_tile">contact_tile</option>
+                    <option value="camera_tile">camera_tile</option>
+                    <option value="fan_tile">fan_tile</option>
+                  </select>
+                  <div id="entitySourceHint" class="meta hidden"></div>
+                  <div id="entitySourceWarning" class="meta warn no-shorten hidden"></div>
+                  <div id="knxInspectorBinding" class="row hidden">
+                    <button id="knxInspectorChoose" class="btn small" type="button">Edit KNX bindings</button>
+                    <button id="knxInspectorHa" class="btn small hidden" type="button">Home Assistant</button>
+                    <span id="knxInspectorCurrent" class="meta"></span>
+                    <span id="knxInspectorNotice" class="meta no-shorten" hidden data-i18n-key="knx.source_disabled">KNX is off. Enable it in Settings → KNXnet/IP.</span>
+                  </div>
+                  <label id="fEntityWrap"><span id="fEntityLabel">Entity</span>
+                    <div class="entity-input-row">
+                      <input id="fEntity" type="text" list="entityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="primary">Search</button>
+                    </div>
+                    <datalist id="entityOptions"></datalist>
+                  </label>
+                  <div id="fEntityClass" class="entity-class-chips hidden"></div>
+                  <label id="fSecondaryEntityWrap" class="hidden"><span id="fSecondaryEntityLabel">Actual entity (sensor)</span>
+                    <div class="entity-input-row">
+                      <input id="fSecondaryEntity" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="secondary">Search</button>
+                    </div>
+                    <datalist id="sensorEntityOptions"></datalist>
+                    <datalist id="tertiaryEntityOptions"></datalist>
+                    <!-- Own list for the Haus page's room list (js/page-editor.js renderHouseOptions): sensorEntityOptions
+                         above is repopulated from the currently selected widget's secondary-entity config, which is
+                         empty while no widget is selected (the normal state while editing that room list), so it
+                         cannot be reused here without going empty. -->
+                    <datalist id="houseSensorOptions"></datalist>
+                    <div id="weatherReportHint" class="field-hint hidden"></div>
+                    <div id="sonosFavoritesHint" class="field-hint hidden">The main entity is the Sonos media player. This field is usually sensor.sonos_favorites.</div>
+                  </label>
+                  <label id="fTertiaryEntityWrap" class="hidden"><span id="fTertiaryEntityLabel">Range entity (sensor)</span>
+                    <div class="entity-input-row">
+                      <input id="fTertiaryEntity" type="text" list="tertiaryEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="tertiary">Search</button>
+                    </div>
+                  </label>
+                  <div id="optionalEntityControls" class="optional-entity-controls" hidden>
+                    <span id="optionalEntityCaption" class="optional-entity-caption">Add another function</span>
+                    <select id="optionalEntityRole" aria-label="Optional function"></select>
+                    <button id="optionalEntityAdd" class="btn small" type="button">Add assignment</button>
+                  </div>
+                  <div id="parqetEntities" class="hidden">
+                  <label><span id="fParqetDividendsLabel">Dividends sensor (optional)</span>
+                    <div class="entity-input-row">
+                      <input id="fParqetDividends" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="parqet_dividends">Search</button>
+                    </div>
+                  </label>
+                  <label><span id="fParqetReturnLabel">Unrealised return sensor (%, optional)</span>
+                    <div class="entity-input-row">
+                      <input id="fParqetReturn" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="parqet_return">Search</button>
+                    </div>
+                  </label>
+                  </div>
+                  <div id="sensorListEntities" hidden>
+                    <label><span id="fSensorList1Label">Entry 2</span><div class="entity-input-row"><input id="fSensorList1" type="text" /><button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="sensor_list_2">Search</button></div></label>
+                    <label><span id="fSensorList2Label">Entry 3</span><div class="entity-input-row"><input id="fSensorList2" type="text" /><button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="sensor_list_3">Search</button></div></label>
+                    <label><span id="fSensorList3Label">Entry 4</span><div class="entity-input-row"><input id="fSensorList3" type="text" /><button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="sensor_list_4">Search</button></div></label>
+                    <label><span id="fSensorList4Label">Entry 5</span><div class="entity-input-row"><input id="fSensorList4" type="text" /><button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="sensor_list_5">Search</button></div></label>
+                    <label><span id="fSensorList5Label">Entry 6</span><div class="entity-input-row"><input id="fSensorList5" type="text" /><button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="sensor_list_6">Search</button></div></label>
+                    <label><span id="fSensorList6Label">Entry 7</span><div class="entity-input-row"><input id="fSensorList6" type="text" /><button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="sensor_list_7">Search</button></div></label>
+                    <label><span id="fSensorList7Label">Entry 8</span><div class="entity-input-row"><input id="fSensorList7" type="text" /><button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="sensor_list_8">Search</button></div></label>
+                    <button id="sensorListAdd" class="btn small" type="button">Add sensors</button>
+                  </div>
+                  <div id="stockEntities" class="hidden">
+                  <label><span id="fStock1Label">Quote 2</span>
+                    <div class="entity-input-row">
+                      <input id="fStock1" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="stock_2">Search</button>
+                    </div>
+                  </label>
+                  <label><span id="fStock2Label">Quote 3</span>
+                    <div class="entity-input-row">
+                      <input id="fStock2" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="stock_3">Search</button>
+                    </div>
+                  </label>
+                  <label><span id="fStock3Label">Quote 4</span>
+                    <div class="entity-input-row">
+                      <input id="fStock3" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="stock_4">Search</button>
+                    </div>
+                  </label>
+                  <label><span id="fStock4Label">Quote 5</span>
+                    <div class="entity-input-row">
+                      <input id="fStock4" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="stock_5">Search</button>
+                    </div>
+                  </label>
+                  <label><span id="fStock5Label">Quote 6</span>
+                    <div class="entity-input-row">
+                      <input id="fStock5" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="stock_6">Search</button>
+                    </div>
+                  </label>
+                  <label><span id="fStock6Label">Quote 7</span>
+                    <div class="entity-input-row">
+                      <input id="fStock6" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="stock_7">Search</button>
+                    </div>
+                  </label>
+                  <label><span id="fStock7Label">Quote 8</span>
+                    <div class="entity-input-row">
+                      <input id="fStock7" type="text" list="sensorEntityOptions" />
+                      <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="stock_8">Search</button>
+                    </div>
+                  </label>
+                  <button id="stockAddQuote" class="btn small" type="button">Add quote</button>
+                  <div class="field-hint" id="fStockHint">Easy Stock sensors, in this order.</div>
+                  </div>
+                  <div id="vacuumOptions" class="hidden">
+                    <label><span id="fVacuumDefaultModeLabel">Default cleaning program</span>
+                      <select id="fVacuumDefaultMode"></select>
+                    </label>
+                    <div class="meta" id="fVacuumDefaultModeHint"></div>
+                    <label><span id="fVacuumBatteryLabel">Battery sensor (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fVacuumBattery" type="text" list="bambuSensorOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="vacuum_battery">Search</button>
+                      </div>
+                    </label>
+                  </div>
+                  <div id="binaryOptions" class="hidden">
+                    <label><span id="fBinaryDisplayModeLabel">Display</span>
+                      <select id="fBinaryDisplayMode">
+                        <option value="">State and time since</option>
+                        <option value="since">Time since the change only</option>
+                        <option value="icon">Icon only</option>
+                        <option value="door">Door / window pictogram</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="roomEntitiesFields" class="hidden">
+                    <label><span id="fRoomEntitiesLabel">Room entities</span>
+                      <div class="entity-input-row">
+                        <textarea id="fRoomEntities" rows="6" spellcheck="false" placeholder="sensor.living_humidity&#10;binary_sensor.living_window&#10;light.living"></textarea>
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="room_entities">Search</button>
+                      </div>
+                    </label>
+                    <div id="roomEntityList" hidden></div>
+                    <button id="roomEntityAdd" class="btn small" type="button" hidden>Add entity</button>
+                    <div class="meta" id="fRoomEntitiesHint"></div>
+                    <label><span id="fRoomExtraModeLabel">Extra field</span>
+                      <select id="fRoomExtraMode">
+                        <option id="fRoomExtraModeDefault" value="default">Default</option>
+                        <option id="fRoomExtraModeHumidity" value="humidity">Humidity</option>
+                        <option id="fRoomExtraModeCover" value="cover">Cover</option>
+                        <option id="fRoomExtraModeMedia" value="media_player">Media player</option>
+                      </select>
+                    </label>
+                    <label id="fRoomExtraEntityWrap" class="hidden"><span id="fRoomExtraEntityLabel">Entity</span>
+                      <div class="entity-input-row">
+                        <select id="fRoomExtraEntity"></select>
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="room_extra">Search</button>
+                      </div>
+                    </label>
+                    <div class="meta" id="fRoomExtraHint"></div>
+                    <div class="meta warn no-shorten" id="fRoomExtraWarning" role="status" hidden></div>
+                    <label class="row">
+                      <input id="fRoomControls" type="checkbox" />
+                      <span id="fRoomControlsLabel">Controls on the card</span>
+                    </label>
+                    <div class="field-hint" id="fRoomControlsHint"></div>
+                  </div>
+                  <div id="carExtraFields" class="hidden">
+                    <label><span id="fCarPrecondLabel">Pre-conditioning (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fCarPrecond" type="text" list="carPrecondOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="car_precond">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fCarLockLabel">Lock / door status (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fCarLock" type="text" list="carLockOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="car_lock">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fCarTempLabel">Interior temperature (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fCarTemp" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="car_temp">Search</button>
+                      </div>
+                    </label>
+                    <div class="meta" id="carExtraHint"></div>
+                    <datalist id="carPrecondOptions"></datalist>
+                    <datalist id="carLockOptions"></datalist>
+                  </div>
+                  <div id="evccHeaderOptions" class="hidden">
+                    <label><span id="fEvccHeaderLabel">Header</span>
+                      <select id="fEvccHeader">
+                        <option value="">Off</option>
+                        <option value="power">Charging power</option>
+                        <option value="flow">Energy flow</option>
+                      </select>
+                    </label>
+                    <div class="meta warn no-shorten" id="evccHeaderHint" role="status"></div>
+                    <label id="fEvccPowerMaxWrap"><span id="fEvccPowerMaxLabel">Maximum charging power (kW)</span>
+                      <input id="fEvccPowerMax" type="number" min="1" max="50" step="0.1" placeholder="11" />
+                    </label>
+                  </div>
+                  <div id="evccFields" class="hidden">
+                    <label><span id="fEvccLoadpointLabel">Loadpoint</span><select id="fEvccLoadpoint"></select></label>
+                    <button id="fEvccDetectBtn" type="button" class="btn small">Find loadpoints</button>
+                    <div class="meta" id="evccStatus"></div>
+                    <div id="evccSiteFields" class="hidden">
+                      <label><span id="fEvccPvPowerLabel">PV power (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccPvPower" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_pvpower">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccBatteryPowerLabel">Battery power (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccBatteryPower" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_batterypower">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccGridPowerLabel">Grid power (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccGridPower" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_gridpower">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccHomePowerLabel">Home power (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccHomePower" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_homepower">Search</button>
+                        </div>
+                      </label>
+                    </div>
+                    <details><summary id="evccDetailsSummary">Advanced entities</summary>
+                      <label><span id="fEvccModeLabel">Mode (select)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccMode" type="text" readonly list="evccselectOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_mode">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccVehicleLabel">Vehicle (select)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccVehicle" type="text" readonly list="evccselectOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_vehicle">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccTargetLabel">Target (number,select)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccTarget" type="text" readonly list="evccnumberOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_target">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccPowerLabel">Power (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccPower" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_power">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccSocLabel">Soc (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccSoc" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_soc">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccConnectedLabel">Connected (binary_sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccConnected" type="text" readonly list="evccbinary_sensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_connected">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccChargingLabel">Charging (binary_sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccCharging" type="text" readonly list="evccbinary_sensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_charging">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccDisabledLabel">Disabled (binary_sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccDisabled" type="text" readonly list="evccbinary_sensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_disabled">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccEffectiveLabel">Effective (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccEffective" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_effective">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccEnergyLabel">Charged energy (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccEnergy" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_energy">Search</button>
+                        </div>
+                      </label>
+                      <label><span id="fEvccRemainingLabel">Remaining duration (sensor)</span>
+                        <div class="entity-input-row">
+                          <input id="fEvccRemaining" type="text" readonly list="evccsensorOptions" />
+                          <button class="btn small entity-picker-btn" type="button" disabled data-inspector-entity-target="evcc_remaining">Search</button>
+                        </div>
+                      </label>
+                    </details>
+                    <div id="evccHint" class="field-hint"></div>
+                  </div>
+                    <datalist id="evccselectOptions"></datalist>
+                    <datalist id="evccnumberOptions"></datalist>
+                    <datalist id="evccsensorOptions"></datalist>
+                    <datalist id="evccbinary_sensorOptions"></datalist>
+<div id="airSources" class="hidden"><label><span data-i18n="air.temperature">temperature</span><div class="entity-input-row"><input id="fAirTemperature" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_temperature">…</button></div></label>
+<label><span data-i18n="air.co2">co2</span><div class="entity-input-row"><input id="fAirCo2" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_co2">…</button></div></label>
+<label><span data-i18n="air.pm25">pm25</span><div class="entity-input-row"><input id="fAirPm25" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_pm25">…</button></div></label>
+<label><span data-i18n="air.voc">voc</span><div class="entity-input-row"><input id="fAirVoc" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_voc">…</button></div></label>
+ <label><input id="airOutdoorEnabled" type="checkbox" checked /><span data-i18n="air.outdoor_enabled">Use outdoor comparison</span></label>
+ <div id="airOutdoorFields">
+<label><span data-i18n="air.out_temperature">out_temperature</span><div class="entity-input-row"><input id="fAirOutTemperature" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_out_temperature">…</button></div></label>
+<label><span data-i18n="air.out_humidity">out_humidity</span><div class="entity-input-row"><input id="fAirOutHumidity" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_out_humidity">…</button></div></label>
+</div>
+<label><span data-i18n="air.window">window</span><div class="entity-input-row"><input id="fAirWindow" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_window">…</button></div></label>
+<label><span data-i18n="air.rating">rating</span><div class="entity-input-row"><input id="fAirRating" type="text" /><button type="button" class="btn small" data-inspector-entity-target="air_rating">…</button></div></label>
+<p id="airSourcesHint" class="meta" data-i18n="air.sources_hint">Sources</p></div>
+                  <div id="bambuFields" class="hidden">
+                    <label><span id="fBambuPrinterLabel">Printer</span>
+                      <select id="fBambuPrinter"></select>
+                    </label>
+                    <button id="fBambuDetectBtn" type="button" class="btn small">Find printers</button>
+                    <div class="meta" id="bambuDetectStatus"></div>
+                    <details id="bambuDetails">
+                      <summary id="bambuDetailsSummary">Entities</summary>
+                    <label><span id="fBambuNozzleLabel">Nozzle temperature</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuNozzle" type="text" list="bambuSensorOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_nozzle">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuBedLabel">Bed temperature</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuBed" type="text" list="bambuSensorOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_bed">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuProgressLabel">Progress</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuProgress" type="text" list="bambuSensorOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_progress">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuRemainingLabel">Remaining time</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuRemaining" type="text" list="bambuSensorOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_remaining">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuStageLabel">Current step (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuStage" type="text" list="bambuSensorOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_stage">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuJobLabel">Job name (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuJob" type="text" list="bambuSensorOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_job">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuPauseLabel">Pause button (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuPause" type="text" list="bambuButtonOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_pause">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuResumeLabel">Resume button (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuResume" type="text" list="bambuButtonOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_resume">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuStopLabel">Stop button (optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuStop" type="text" list="bambuButtonOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_stop">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fBambuCameraLabel">Live camera (optional, MJPEG)</span>
+                      <div class="entity-input-row">
+                        <input id="fBambuCamera" type="text" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="bambu_camera">Search</button>
+                      </div>
+                    </label>
+                    </details>
+                    <div class="meta" id="bambuHint"></div>
+                    <datalist id="bambuSensorOptions"></datalist>
+                    <datalist id="bambuButtonOptions"></datalist>
+                  </div>
+                  <div id="energyTimelineFields" class="hidden">
+                    <label><span id="fEtlStyleLabel">Look</span>
+                      <select id="fEtlStyle">
+                        <option id="fEtlStyleRows" value="">Rings in a row, timeline below</option>
+                        <option id="fEtlStyleNested" value="nested">Nested rings with values (style 4)</option>
+                      </select>
+                    </label>
+                    <label><span id="fEtlChargeLabel">Battery charge energy counter (kWh, optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fEtlCharge" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="etl_charge">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fEtlDischargeLabel">Battery discharge energy counter (kWh, optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fEtlDischarge" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="etl_discharge">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fEtlSocLabel">Battery level (%, optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fEtlSoc" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="etl_soc">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fEtlForecastLabel">Solar forecast (Solcast sensor, optional)</span>
+                      <div class="entity-input-row">
+                        <input id="fEtlForecast" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="etl_forecast">Search</button>
+                      </div>
+                    </label>
+                    <div class="meta" id="energyTimelineHint"></div>
+                  </div>
+                  <div id="solarForecastFields" class="hidden">
+                    <label><span id="fSolarForecastTodayLabel">Today forecast</span>
+                      <div class="entity-input-row">
+                        <input id="fSolarForecastToday" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="solar_today">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fSolarForecastTomorrowLabel">Tomorrow forecast</span>
+                      <div class="entity-input-row">
+                        <input id="fSolarForecastTomorrow" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="solar_tomorrow">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fSolarForecastDay3Label">Day 3 forecast</span>
+                      <div class="entity-input-row">
+                        <input id="fSolarForecastDay3" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="solar_day_3">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fSolarForecastDay4Label">Day 4 forecast</span>
+                      <div class="entity-input-row">
+                        <input id="fSolarForecastDay4" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="solar_day_4">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fSolarForecastDay5Label">Day 5 forecast</span>
+                      <div class="entity-input-row">
+                        <input id="fSolarForecastDay5" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="solar_day_5">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fSolarForecastDay6Label">Day 6 forecast</span>
+                      <div class="entity-input-row">
+                        <input id="fSolarForecastDay6" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="solar_day_6">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fSolarForecastDay7Label">Day 7 forecast</span>
+                      <div class="entity-input-row">
+                        <input id="fSolarForecastDay7" type="text" list="sensorEntityOptions" />
+                        <button class="btn small entity-picker-btn" type="button" data-inspector-entity-target="solar_day_7">Search</button>
+                      </div>
+                    </label>
+                    <label><span id="fSolarForecastBarMaxLabel">Bar max (kWh)</span>
+                      <input id="fSolarForecastBarMax" type="number" min="0" step="0.1" placeholder="auto" />
+                    </label>
+                  </div>
+                </div>
+              </details>

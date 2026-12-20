@@ -30,9 +30,20 @@ def main():
                 page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
+                url = f'http://127.0.0.1:{server.server_port}/'
+
+                # Documentation previews serve www/ directly. Check the static loader against
+                # the same mock API before exercising the preassembled local workspace.
+                page.route(url, lambda route: route.fulfill(path=editor_local.WWW / 'index.html'), times=1)
+                page.goto(url, wait_until='networkidle')
+                page.locator('#canvas .widget-box').first.wait_for()
+                assert page.evaluate('el.settingsPageAnimations === document.getElementById("settingsPageAnimations")'
+                                     ' && !!el.settingsPageAnimations')
+                assert page.locator('template[data-part]').count() == 0
+                assert page.locator('script[src="/js/main.js"]').count() == 1
 
                 def open_design():
-                    page.goto(f'http://127.0.0.1:{server.server_port}/', wait_until='networkidle')
+                    page.goto(url, wait_until='networkidle')
                     page.wait_for_function('window.localEditorStartupComplete === true')
                     page.evaluate('setActivePane("settings");setActiveSettingsSection(document.getElementById("settingsAppearanceHeading").closest("section").id)')
                     page.locator('#settingsPageAnimations').wait_for()

@@ -1,0 +1,286 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+        <section class="display-settings">
+          <h2 id="settingsHardwareHeading">Display</h2>
+          <div class="display-settings-grid">
+            <div class="display-settings-group form">
+              <h3 id="settingsBrightnessHeading" class="settings-subheading">While in use</h3>
+              <div class="row display-fields">
+                <label class="field-slider"><span id="settingsHardwareActiveBrightnessLabel">Normal brightness</span>
+                  <span class="range-field">
+                    <input id="settingsHardwareActiveBrightness" aria-labelledby="settingsHardwareActiveBrightnessLabel" type="range" min="1" max="100" step="1" />
+                    <output id="settingsHardwareActiveBrightnessValue" for="settingsHardwareActiveBrightness">100%</output>
+                    <button id="settingsActiveBrightnessTestBtn" class="btn small brightness-test-btn" type="button">Test</button>
+                  </span>
+                </label>
+                <span id="settingsActiveBrightnessTestStatus" class="meta brightness-test-status" role="status" hidden></span>
+              </div>
+              <div class="meta" id="settingsBrightnessRuleHint"></div>
+              <div class="meta" id="settingsBrightnessNow"></div>
+            </div>
+            <div class="display-settings-group form">
+              <h3 id="settingsNightHeading" class="settings-subheading">Night mode</h3>
+              <label class="row">
+                <input id="settingsHardwareNightEnabled" type="checkbox" checked />
+                <span id="settingsHardwareNightEnabledLabel">Enable night mode</span>
+              </label>
+              <div id="settingsNightFields" class="form display-dependent-fields">
+                <div class="row time-range">
+                  <label><span id="settingsNightStartLabel">From</span>
+                    <input id="settingsHardwareNightStart" type="time" value="22:00" />
+                  </label>
+                  <label><span id="settingsNightEndLabel">Until</span>
+                    <input id="settingsHardwareNightEnd" type="time" value="06:00" />
+                  </label>
+                </div>
+                <label class="field-slider"><span id="settingsHardwareNightBrightnessLabel">Night brightness (0% = off)</span>
+                  <span class="range-field">
+                    <input id="settingsHardwareNightBrightness" aria-labelledby="settingsHardwareNightBrightnessLabel" type="range" min="0" max="100" step="1" />
+                    <output id="settingsHardwareNightBrightnessValue" for="settingsHardwareNightBrightness">1%</output>
+                    <button id="settingsNightBrightnessTestBtn" class="btn small brightness-test-btn" type="button">Test</button>
+                  </span>
+                </label>
+                <span id="settingsNightBrightnessTestStatus" class="meta brightness-test-status" role="status" hidden></span>
+              </div>
+            </div>
+            <div class="display-settings-group form">
+              <h3 id="settingsSaverHeading" class="settings-subheading">Display protection</h3>
+              <div class="row display-fields">
+                <label class="field-slider"><span id="settingsHardwareDimBrightnessLabel">Reduced brightness</span>
+                  <span class="range-field">
+                    <input id="settingsHardwareDimBrightness" aria-labelledby="settingsHardwareDimBrightnessLabel" type="range" min="1" max="100" step="1" />
+                    <output id="settingsHardwareDimBrightnessValue" for="settingsHardwareDimBrightness">50%</output>
+                    <button id="settingsDimBrightnessTestBtn" class="btn small brightness-test-btn" type="button">Test</button>
+                  </span>
+                </label>
+                <span id="settingsDimBrightnessTestStatus" class="meta brightness-test-status" role="status" hidden></span>
+                <label class="field-sm display-short-field"><span id="settingsHardwareDimTimeoutLabel">Reduce after</span>
+                  <input id="settingsHardwareDimTimeout" type="number" min="5" max="3600" step="1" />
+                </label>
+                <label class="field-md"><span id="settingsSaverModeLabel">After inactivity</span>
+                  <select id="settingsSaverMode">
+                    <option value="clock">Clock</option>
+                    <option value="disabled">Brightness settings only</option>
+                    <option value="off">Turn display off</option>
+                    <option value="weather">Moving weather, then off</option>
+                    <option value="pages">Cycle pages, then off</option>
+                  </select>
+                </label>
+                <div id="settingsSaverTiming" class="display-short-field">
+                  <label class="field-sm"><span id="settingsSaverTimeoutLabel">Start after (minutes)</span>
+                    <input id="settingsSaverTimeout" type="number" min="1" max="120" step="1" value="10" />
+                  </label>
+                </div>
+              </div>
+              <div id="settingsClockFields" class="row display-fields" hidden>
+                <label id="settingsClockStyleRow" class="field-sm"><span id="settingsClockStyleLabel">Clock style</span><select id="settingsClockStyle"><option value="digital">Digital clock</option><option value="analog">Analog clock</option><option value="flip">Flip clock</option></select></label>
+                <label id="settingsClockStartRow" class="field-sm"><span id="settingsClockStartLabel">Start clock after (seconds)</span><input id="settingsClockStart" type="number" value="60" min="15" max="7200" step="1" /></label>
+                <label id="settingsClockBrightnessRow" class="field-sm"><span id="settingsClockBrightnessLabel">Clock brightness</span><input id="settingsClockBrightness" type="number" value="5" min="1" max="100" step="1" /></label>
+                <label id="settingsClockOffRow" class="clock-toggle"><input id="settingsClockOff" type="checkbox" checked /><span id="settingsClockOffLabel">Turn off after clock</span></label>
+                <label id="settingsClockOffSecondsRow" class="field-sm"><span id="settingsClockOffSecondsLabel">Show clock for (seconds)</span><input id="settingsClockOffSeconds" type="number" value="300" min="30" max="7200" step="1" /></label>
+                <label id="settingsClockSecondsRow" class="clock-toggle"><input id="settingsClockSeconds" type="checkbox" checked /><span id="settingsClockSecondsLabel">Show seconds</span></label>
+                <label id="settingsClockDateRow" class="clock-toggle"><input id="settingsClockDate" type="checkbox" checked /><span id="settingsClockDateLabel">Show date</span></label>
+              </div>
+              <div class="row display-fields">
+                <label id="settingsClock24hRow" class="clock-toggle"><input id="settingsClock24h" type="checkbox" checked /><span id="settingsClock24hLabel">24-hour clock</span></label>
+              </div>
+              <div id="settingsSaverWeatherFields" class="row display-fields">
+                <label><span id="settingsSaverWeatherEntityLabel">Weather entity</span>
+                  <span class="entity-input-row">
+                    <input id="settingsSaverWeatherEntity" type="text" list="settingsWeatherEntityOptions" placeholder="weather.home" maxlength="95" />
+                    <button id="settingsSaverWeatherSearchBtn" class="btn small entity-picker-btn" type="button">Search</button>
+                  </span>
+                </label>
+                <label class="field-sm"><span id="settingsSaverWeatherMinutesLabel">Show weather for (minutes)</span>
+                  <input id="settingsSaverWeatherMinutes" type="number" min="1" max="120" step="1" value="30" />
+                </label>
+                <label class="field-slider"><span id="settingsSaverWeatherBrightnessLabel">Weather brightness</span>
+                  <span class="range-field">
+                    <input id="settingsSaverWeatherBrightness" type="range" min="1" max="30" step="1" value="5" />
+                    <output id="settingsSaverWeatherBrightnessValue" for="settingsSaverWeatherBrightness">5%</output>
+                  </span>
+                </label>
+              </div>
+              <div id="settingsSaverPagesFields" class="row display-fields">
+                <label class="field-sm"><span id="settingsSaverPageIntervalLabel">Switch page every (minutes)</span>
+                  <input id="settingsSaverPageInterval" type="number" min="1" max="30" step="1" value="5" />
+                </label>
+                <label class="field-sm"><span id="settingsSaverPagesMinutesLabel">Cycle pages for (minutes)</span>
+                  <input id="settingsSaverPagesMinutes" type="number" min="1" max="120" step="1" value="30" />
+                </label>
+                <label class="field-md"><span id="settingsSaverPageWakeLabel">When woken</span>
+                  <select id="settingsSaverPageWake">
+                    <option value="home">Show the first page</option>
+                    <option value="stay">Stay on the displayed page</option>
+                  </select>
+                </label>
+              </div>
+              <div class="meta" id="settingsSaverHint"></div>
+              <details id="settingsSaverAdvanced" class="display-refinements" hidden>
+                <summary id="settingsSaverAdvancedSummary">More options</summary>
+                <div class="form">
+                  <label class="row" id="settingsSaverPixelRefreshRow">
+                    <input id="settingsSaverPixelRefresh" type="checkbox" checked />
+                    <span id="settingsSaverPixelRefreshLabel">Move LCD pixels while the display is off</span>
+                  </label>
+                </div>
+              </details>
+            </div>
+            <div class="display-settings-group form" data-requires-capability="auto_brightness presence_detection" hidden>
+              <h3 id="settingsAmbientHeading" class="settings-subheading">Camera automation</h3>
+              <label class="row" data-requires-capability="auto_brightness" hidden>
+                <input id="settingsHardwareAutoBrightness" type="checkbox" />
+                <span id="settingsHardwareAutoBrightnessLabel">Automatic brightness (built-in camera)</span>
+              </label>
+              <div class="meta" id="settingsCameraBrightnessStatus" data-requires-capability="auto_brightness" hidden></div>
+              <label class="row" data-requires-capability="presence_detection" hidden>
+                <input id="settingsHardwarePresenceWake" type="checkbox" />
+                <span id="settingsHardwarePresenceWakeLabel">Wake the display when someone approaches (built-in camera)</span>
+              </label>
+              <div id="settingsPresenceFields" class="form display-dependent-fields" hidden>
+                <label class="row" id="settingsNightPresenceRow">
+                  <input id="settingsHardwareNightPresenceWake" type="checkbox" />
+                  <span id="settingsHardwareNightPresenceWakeLabel">Also wake at night</span>
+                </label>
+                <details class="display-refinements">
+                  <summary id="settingsCameraAdvancedSummary">Sensitivity &amp; test</summary>
+                  <div class="form">
+                    <label class="field-slider"><span id="settingsHardwarePresenceSensitivityLabel">Presence sensitivity</span>
+                      <span class="range-field">
+                        <input id="settingsHardwarePresenceSensitivity" type="range" min="1" max="10" step="1" />
+                        <output id="settingsHardwarePresenceSensitivityValue" for="settingsHardwarePresenceSensitivity">5</output>
+                      </span>
+                    </label>
+                    <button id="settingsCameraTestBtn" class="btn small" type="button">Test now (30s)</button>
+                    <div class="meta" id="settingsCameraTestStatus"></div>
+                  </div>
+                </details>
+              </div>
+              <div class="meta" id="settingsHardwareCameraHint"></div>
+            </div>
+            <div id="settingsRotationGroup" data-requires-capability="rotation auto_rotation" class="display-settings-group form" hidden>
+              <h3 id="settingsRotationHeading" class="settings-subheading">Orientation</h3>
+              <label id="settingsManualRotationRow"><span id="settingsHardwareRotationLabel">Display rotation</span>
+                <select id="settingsHardwareRotation" aria-labelledby="settingsHardwareRotationLabel"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+              </label>
+              <p id="settingsRotationHint" class="hint">0° keeps the board default. After rotating, reload the layout to edit its new orientation.</p>
+              <label class="row" id="settingsRotationRow" data-requires-capability="auto_rotation" hidden>
+                <input id="settingsHardwareAutoRotation" type="checkbox" />
+                <span id="settingsHardwareAutoRotationLabel">Rotate automatically (Tab5)</span>
+              </label>
+            </div>
+          </div>
+          <div class="display-settings-actions">
+            <button id="settingsHardwareResetBtn" class="btn small" type="button">Reset display settings</button>
+            <span id="settingsDisplayLiveHint" class="meta">Changes are saved automatically.</span>
+          </div>
+        </section>
+
+        <section>
+          <h2 id="settingsAppearanceHeading">Appearance</h2>
+          <div class="form">
+            <div id="settingsAppearanceHint" class="meta">How buttons, bars and tiles are drawn. Independent of the theme colors below. Saving reboots the panel.</div>
+            <div id="settingsUiStyleCards" class="style-cards" role="radiogroup"></div>
+            <label class="visually-hidden"><span id="settingsUiStyleLabel">Appearance</span>
+              <select id="settingsUiStyle">
+                <option value="flat">Flat</option>
+                <option value="glow">Glow</option>
+                <option value="glass">Glass</option>
+                <option value="matte">Matte</option>
+              </select>
+            </label>
+            <div id="settingsUiStyleInfo" class="meta"></div>
+            <label class="row"><input id="settingsPageAnimations" type="checkbox" checked><span id="settingsPageAnimationsLabel">Page animations</span></label>
+            <div id="settingsPageAnimationsHint" class="meta">Slide between pages; fade popups in and out. Turn off for instant changes.</div>
+            <button id="settingsAppearanceResetBtn" class="btn small" type="button">Reset to defaults</button>
+          </div>
+
+          <h2 id="settingsThemeSubheading">Colour theme</h2>
+          <div class="form">
+            <label class="field-md"><span id="settingsThemeSelectLabel">Active theme</span>
+              <select id="settingsThemeSelect"></select>
+            </label>
+            <div class="row">
+              <button id="settingsThemeApplyBtn" class="btn small" type="button">Apply</button>
+              <button id="settingsThemeExportBtn" class="btn small" type="button">Export JSON</button>
+              <button id="settingsThemeDeleteBtn" class="btn small danger" type="button">Delete custom</button>
+            </div>
+            <div class="theme-preview-wrap">
+              <div id="settingsThemePreviewLabel" class="meta">Preview</div>
+              <canvas id="settingsThemePreviewCanvas" width="360" height="220"></canvas>
+            </div>
+            <div id="settingsThemeInfo" class="meta"></div>
+            <details id="settingsThemeEditor" class="info-details theme-editor">
+              <summary id="settingsThemeEditorSummary">Edit colors, create or import a theme</summary>
+              <label><span id="settingsThemeImportLabel">Import theme JSON</span>
+                <input id="settingsThemeImportFile" type="file" accept="application/json,.json" />
+              </label>
+              <button id="settingsThemeImportBtn" class="btn small" type="button">Import</button>
+              <hr />
+              <label class="field-md"><span id="settingsThemeNewIdLabel">Custom theme ID</span>
+                <input id="settingsThemeNewId" type="text" maxlength="31" placeholder="my_theme" />
+              </label>
+              <label class="field-md"><span id="settingsThemeNewNameLabel">Custom theme name</span>
+                <input id="settingsThemeNewName" type="text" maxlength="63" placeholder="My theme" />
+              </label>
+              <div id="settingsThemeBase" class="meta">Base palette: loaded from active theme. Edit colors below, then "Save as custom".</div>
+              <div id="settingsThemeColors" class="theme-color-grid"></div>
+              <div class="row">
+                <button id="settingsThemeSaveCustomBtn" class="btn" type="button">Save as custom</button>
+                <button id="settingsThemeResetBtn" class="btn small" type="button">Reset to active</button>
+              </div>
+            </details>
+          </div>
+
+        </section>
+
+        <section>
+          <h2 id="settingsTopbarHeading">Top bar</h2>
+          <div class="form">
+            <div class="row topbar-fields">
+            <label><span id="settingsTopbarSlot1Label">Left item 1</span>
+              <select id="settingsTopbarSlot1">
+                <option value="date">Date</option>
+                <option value="weather">Weather</option>
+                <option value="stock">Stock</option>
+                <option value="">None</option>
+              </select>
+            </label>
+            <label><span id="settingsTopbarSlot2Label">Left item 2</span>
+              <select id="settingsTopbarSlot2">
+                <option value="">None</option>
+                <option value="date">Date</option>
+                <option value="weather">Weather</option>
+                <option value="stock">Stock</option>
+              </select>
+            </label>
+            <label id="settingsTopbarSlot3Wrap" hidden><span id="settingsTopbarSlot3Label">Left item 3</span>
+              <select id="settingsTopbarSlot3">
+                <option value="">None</option>
+                <option value="date">Date</option>
+                <option value="weather">Weather</option>
+                <option value="stock">Stock</option>
+              </select>
+            </label>
+            </div>
+            <div class="row topbar-fields topbar-entities">
+            <label><span id="settingsTopbarWeatherEntityLabel">Weather entity</span>
+              <span class="entity-input-row">
+                <input id="settingsTopbarWeatherEntity" type="text" list="settingsWeatherEntityOptions" placeholder="weather.home" maxlength="95" />
+                <button id="settingsTopbarWeatherSearchBtn" class="btn small entity-picker-btn" type="button">Search</button>
+              </span>
+              <datalist id="settingsWeatherEntityOptions"></datalist>
+            </label>
+            <label><span id="settingsTopbarStockEntityLabel">Stock sensor</span>
+              <span class="entity-input-row">
+                <input id="settingsTopbarStockEntity" type="text" list="settingsStockEntityOptions" placeholder="sensor.vwce_de" maxlength="95" />
+                <button id="settingsTopbarStockSearchBtn" class="btn small entity-picker-btn" type="button">Search</button>
+              </span>
+            </label>
+            </div>
+            <datalist id="settingsStockEntityOptions"></datalist>
+            <div id="settingsTopbarInfo" class="meta" data-i18n-key="settings.topbar.info"></div>
+            <button id="settingsTopbarResetBtn" class="btn small" type="button">Reset to defaults</button>
+          </div>
+
+        </section>

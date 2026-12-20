@@ -1,0 +1,155 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+        <section class="network-settings">
+          <h2 id="settingsWifiHeading" class="visually-hidden" data-i18n-key="settings.nav.network">Network</h2>
+          <div class="form">
+            <div class="network-heading">
+              <div id="settingsNetworkOverview" class="meta no-shorten"></div>
+              <button id="settingsNetworkReset" class="btn small" type="button" hidden data-i18n-key="network.reset">Reset IPv4 and access point options</button>
+            </div>
+            <div id="settingsMdnsGroup" hidden>
+              <label for="settingsMdnsHostname" data-i18n-key="network.mdns">mDNS address (leave blank to disable)</label>
+              <div class="network-mdns field-md" dir="ltr">
+                <span>http://</span>
+                <input id="settingsMdnsHostname" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="settingsMdnsError" />
+                <span>.local</span>
+              </div>
+              <p id="settingsMdnsError" class="meta error no-shorten" role="alert" hidden></p>
+            </div>
+            <div id="settingsNetworkDraftInfo" class="meta no-shorten" role="status" hidden></div>
+          </div>
+          <div id="settingsNetworkWifiGroup" class="form">
+            <div class="network-heading">
+              <h3 data-i18n-key="network.wifi_station">Wi-Fi station</h3>
+              <div id="settingsWifiInfo" class="meta no-shorten"></div>
+            </div>
+            <details class="network-details">
+              <summary data-i18n-key="network.details">Connection details</summary>
+              <dl id="settingsWifiDetails" class="kv-list"></dl>
+            </details>
+            <div id="settingsNetworkWifi" class="form" data-requires-capability="wifi_ipv4" hidden></div>
+            <div id="settingsWifiCredentials" class="form">
+              <div class="field-row">
+                <label class="grow field-md"><span id="settingsWifiSsidLabel">SSID</span>
+                  <input id="settingsWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" aria-describedby="settingsWifiCredentialError" />
+                </label>
+                <label class="field-xs"><span id="settingsWifiCountryCodeLabel">Country Code</span>
+                  <input id="settingsWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" aria-describedby="settingsWifiCredentialError" />
+                </label>
+              </div>
+              <label class="field-md"><span id="settingsWifiBssidLabel">BSSID Lock (optional)</span>
+                <input id="settingsWifiBssid" type="text" placeholder="AA:BB:CC:DD:EE:FF" maxlength="17" aria-describedby="settingsWifiCredentialError" />
+              </label>
+              <div class="row">
+                <button id="scanWifiBtn" class="btn small" type="button">Scan Wi-Fi</button>
+                <select id="settingsWifiScanResults" aria-labelledby="scanWifiBtn" hidden></select>
+              </div>
+              <div id="settingsWifiScanInfo" class="meta no-shorten" role="status" hidden></div>
+              <label class="field-md"><span id="settingsWifiPasswordLabel">Password</span>
+                <input id="settingsWifiPassword" type="password" maxlength="64" data-secret-flag="wifi.password_set" aria-describedby="settingsWifiCredentialError" />
+              </label>
+            </div>
+            <p id="settingsWifiCredentialError" class="meta error no-shorten" role="alert" hidden></p>
+          </div>
+          <div id="settingsNetworkEthernetGroup" class="form" hidden>
+            <div class="network-heading">
+              <h3 data-i18n-key="network.ethernet">Ethernet</h3>
+              <div id="settingsEthernetInfo" class="meta no-shorten"></div>
+            </div>
+            <details class="network-details">
+              <summary data-i18n-key="network.details">Connection details</summary>
+              <dl id="settingsEthernetDetails" class="kv-list"></dl>
+            </details>
+            <div id="settingsNetworkEthernet" class="form" data-requires-capability="ethernet_ipv4" hidden></div>
+          </div>
+          <div id="settingsNetworkApGroup" class="form" hidden>
+            <div class="network-heading">
+              <h3 data-i18n-key="network.ap">Access point</h3>
+              <div id="settingsNetworkApInfo" class="meta no-shorten"></div>
+            </div>
+            <div class="form" data-requires-capability="wifi_ap" hidden>
+              <label><span data-i18n-key="network.ap_policy">Access point policy</span>
+                <select id="settingsNetworkApPolicy" aria-describedby="settingsNetworkApError">
+                  <option value="auto" data-i18n-key="network.ap_auto">Automatic (setup and recovery)</option>
+                  <option value="always" data-i18n-key="network.ap_always">Always on (management)</option>
+                </select>
+              </label>
+              <p id="settingsNetworkApPasswordInfo" class="meta no-shorten"></p>
+              <label><span data-i18n-key="network.ap_new_password">New access point passphrase (optional)</span>
+                <input id="settingsNetworkApPassword" type="password" autocomplete="new-password" maxlength="63" aria-describedby="settingsNetworkApPasswordInfo settingsNetworkApError" />
+              </label>
+              <label id="settingsNetworkApClearRow" class="row" hidden><input id="settingsNetworkApClearPassword" type="checkbox" aria-describedby="settingsNetworkApError" />
+                <span data-i18n-key="network.ap_clear_password">Use a generated passphrase instead</span>
+              </label>
+              <p id="settingsNetworkApError" class="meta error no-shorten" role="alert" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2 id="settingsHaHeading">Home Assistant</h2>
+          <div class="service-line">
+            <label class="row"><input type="checkbox" id="settingsHaEnabled" disabled /> <span id="settingsHaEnableLabel" data-i18n-key="settings.ha.enable">Enable Home Assistant</span></label>
+            <span id="settingsHaInfo" class="meta no-shorten" role="status"></span>
+          </div>
+          <details id="settingsHaConnection">
+            <summary data-i18n-key="settings.connection.options">Connection settings</summary>
+            <div class="form">
+              <label><span id="settingsHaUrlLabel">WebSocket URL (ws:// or wss://)</span>
+                <input id="settingsHaUrl" type="text" placeholder="wss://homeassistant.local:8123/api/websocket" maxlength="255" />
+              </label>
+              <label><span id="settingsHaTokenLabel">Long-lived Access Token</span>
+                <textarea id="settingsHaToken" maxlength="511" data-secret-flag="ha.access_token_set"></textarea>
+              </label>
+              <label class="row">
+                <input id="settingsHaRestEnabled" type="checkbox" />
+                <span id="settingsHaRestEnabledLabel">Use REST if WebSocket fails</span>
+              </label>
+            </div>
+          </details>
+
+          <h2 id="settingsMqttHeading">MQTT / Notifications</h2>
+          <div class="service-line">
+            <label class="row"><input id="settingsMqttEnabled" type="checkbox" /> <span id="settingsMqttEnabledLabel">Enable MQTT</span></label>
+            <span id="settingsMqttInfo" class="meta no-shorten" role="status"></span>
+          </div>
+          <details id="settingsMqttConnection">
+            <summary data-i18n-key="settings.connection.options">Connection settings</summary>
+            <div class="form">
+              <div class="field-row">
+                <label class="grow field-md"><span id="settingsMqttHostLabel">Broker host</span>
+                  <input id="settingsMqttHost" type="text" placeholder="mqtt.local" maxlength="127" />
+                </label>
+                <label class="field-xs"><span id="settingsMqttPortLabel">Broker port</span>
+                  <input id="settingsMqttPort" type="number" min="1" max="65535" step="1" placeholder="1883" />
+                </label>
+              </div>
+              <label class="row row-inline">
+                <input id="settingsMqttTls" type="checkbox" />
+                <span id="settingsMqttTlsLabel">Use TLS</span>
+              </label>
+              <div class="field-row">
+                <label class="grow"><span id="settingsMqttUsernameLabel">Username</span>
+                  <input id="settingsMqttUsername" type="text" placeholder="Optional" maxlength="63" />
+                </label>
+                <label class="grow"><span id="settingsMqttPasswordLabel">Password</span>
+                  <input id="settingsMqttPassword" type="password" maxlength="127" data-secret-flag="mqtt.password_set" />
+                </label>
+              </div>
+              <label class="field-md"><span id="settingsMqttTopicPrefixLabel">Topic prefix</span>
+                <input id="settingsMqttTopicPrefix" type="text" placeholder="betta_ha_panel" maxlength="31" />
+              </label>
+            </div>
+          </details>
+          <details id="settingsMqttExampleBox"><summary id="settingsMqttExamplesSummary">Examples</summary>
+            <p class="meta no-shorten" data-i18n-key="settings.mqtt.about">MQTT requires a broker. For automatic discovery, enable the MQTT integration in Home Assistant.</p>
+            <p class="meta no-shorten" data-i18n-key="settings.mqtt.device_hint">Panels can share a prefix. Use a different room name for each panel.</p>
+            <pre class="code-block"><code id="settingsMqttExampleCode"></code></pre>
+            <div id="settingsMqttExampleNote" class="meta no-shorten"></div>
+            <h2 id="settingsMqttAdvancedHeading">Title, timeout, or message_id</h2>
+            <div id="settingsMqttAdvancedHint" class="meta no-shorten" data-i18n-key="settings.mqtt.advanced_hint"></div>
+            <pre class="code-block"><code id="settingsMqttAdvancedCode"></code></pre>
+            <div id="settingsMqttAdvancedNote" class="meta no-shorten"></div>
+            <p class="meta no-shorten" data-i18n-key="settings.mqtt.emoji_note">MQTT and HTTP support colour and monochrome emoji. Unsupported emoji appear as [Emoji].</p>
+          </details>
+        </section>

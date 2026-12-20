@@ -2,8 +2,8 @@
 // Copyright (c) 2026 andre68723
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { loadEditor } from "./load_editor.mjs";
+import { existsSync } from "node:fs";
+import { editorHtml as html, loadEditor } from "./load_editor.mjs";
 
 function setup() {
   const { run } = loadEditor();
@@ -46,7 +46,6 @@ function setup() {
 }
 
 test("camera headings, action labels and expanded or collapsed hints follow live language changes", async () => {
-  const html = readFileSync(new URL("../../components/webui/www/index.html", import.meta.url), "utf8");
   const camera = html.split('<h2 id="settingsCameraHeading"')[1].split('</section>')[0];
   const keys = [...camera.matchAll(/data-i18n-key="(cam\.[^"]+)"/g)].map(match => match[1]);
   assert.ok(keys.includes('cam.title') && keys.includes('cam.sources_hint') && keys.includes('cam.privacy'));

@@ -1,0 +1,141 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+        <section class="display-settings">
+          <h2 id="settingsCameraHeading" data-i18n-key="cam.title">Cameras</h2>
+          <p id="camPrivacy" class="meta" data-i18n-key="cam.privacy" hidden>Image output is off by default. Enable it to allow snapshots and preview; streaming has a separate switch. Images stay in RAM and are not recorded. Display automation works independently.</p>
+          <div id="camForm"></div>
+          <div class="row">
+            <button id="camSave" class="btn primary" type="button" data-i18n-key="cam.save" disabled>Save camera settings</button>
+            <button id="camReload" class="btn small" type="button" data-i18n-key="cam.reload">Reload</button>
+            <button id="camReset" class="btn small" type="button" data-i18n-key="cam.reset" disabled>Reset this page to defaults</button>
+          </div>
+          <p id="camMessage" role="status" aria-live="polite"></p>
+          <h3 id="camPreviewHeading" data-i18n-key="cam.preview_heading" hidden>Preview and motion test</h3>
+          <div class="row">
+            <button id="camPreview" class="btn small" type="button" data-i18n-key="cam.preview" hidden disabled>Preview (30s)</button>
+            <button id="camPreviewStop" class="btn small" type="button" data-i18n-key="cam.stop" hidden disabled>Stop preview</button>
+            <button id="camMotionTest" class="btn small" type="button" data-i18n-key="cam.test" hidden disabled>Test motion (30s)</button>
+            <button id="camLocalTile" class="btn small" type="button" data-i18n-key="cam.add_local_tile" hidden disabled>Add built-in camera tile</button>
+          </div>
+          <p id="camStatus" role="status"></p><p id="camZoneStatus" class="meta"></p>
+          <div id="camPreviewFrame" class="cam-image-frame" hidden><img id="camPreviewImage" alt="Camera preview" hidden /><div id="camZoneOverlay"></div></div>
+          <p id="camStreamAddress" class="meta" hidden></p>
+          <h3 data-i18n-key="cam.sources">IP / Home Assistant cameras</h3>
+          <p class="meta" data-i18n-key="cam.sources_hint">Up to four saved JPEG sources. Credentials go only to the configured server; redirects are rejected. HTTP Basic authentication is unencrypted over HTTP. Backups omit passwords.</p>
+          <div id="camSources"></div>
+        </section>
+        <section class="display-settings">
+          <h2 id="settingsKnxHeading" data-i18n-key="knx.title">KNXnet/IP</h2>
+          <div class="service-line">
+            <label class="row"><input id="knxEnabled" type="checkbox" disabled /><span data-i18n-key="knx.enable">Enable KNXnet/IP</span></label>
+            <span id="knxStatus" class="meta no-shorten" role="status"></span>
+          </div>
+          <details>
+            <summary data-i18n-key="knx.setup">Requirements and permissions</summary>
+            <p class="meta no-shorten" data-i18n-key="knx.about">Requires a KNX/IP router with multicast support. Tunneling and KNX Secure are not supported.</p>
+            <p class="meta no-shorten" data-i18n-key="knx.permissions">AI Assistant respects each configured object’s read/write permissions. A sent command does not confirm actuator state.</p>
+            <p class="meta no-shorten" data-i18n-key="knx.edit_hint">Turning off KNX keeps the configuration. Limit of 512 objects and 262,144 UTF-8 bytes.</p>
+          </details>
+          <label><span data-i18n-key="knx.configuration">Configuration (knxConfig.json)</span>
+            <textarea id="knxConfig" rows="10" spellcheck="false" autocomplete="off"></textarea>
+          </label>
+          <div class="row">
+            <button class="btn small" id="knxImport" type="button" data-i18n-key="knx.import">Import JSON</button>
+            <button class="btn small" id="knxExport" type="button" data-i18n-key="knx.export">Export draft</button>
+            <button class="btn small" id="knxFormat" type="button" data-i18n-key="knx.format">Format JSON</button>
+            <button class="btn small" id="knxReload" type="button" data-i18n-key="knx.reload">Reload saved</button>
+            <button class="btn primary" id="knxSave" type="button" data-i18n-key="knx.save">Save configuration</button>
+          </div>
+          <input id="knxFile" type="file" accept=".json,application/json" hidden />
+          <p id="knxMessage" role="status" aria-live="polite"></p>
+          <div id="knxOperations" hidden>
+            <h3 data-i18n-key="knx.objects">Communication objects</h3>
+            <label><span data-i18n-key="knx.object">Object</span><select id="knxObject"></select></label>
+            <p id="knxObjectInfo" class="meta"></p>
+            <label id="knxWriteField"><span data-i18n-key="knx.value">Value (DPT format)</span><input id="knxValue" type="text" maxlength="255" /></label>
+            <div class="row">
+              <button class="btn small" id="knxRead" type="button" data-i18n-key="knx.read">Request read</button>
+              <button class="btn small" id="knxWrite" type="button" data-i18n-key="knx.write">Send value</button>
+              <button class="btn small" id="knxRefresh" type="button" data-i18n-key="knx.refresh">Refresh cached values</button>
+            </div>
+            <pre id="knxCache"></pre>
+          </div>
+        </section>
+        <section class="display-settings" data-requires-capability="voice_assistant" hidden>
+          <h2 id="settingsXiaozhiHeading" data-i18n-key="xiaozhi.title">AI Assistant</h2>
+          <div class="service-line">
+            <label class="row"><input type="checkbox" id="xiaozhiEnabled" /> <span id="xiaozhiEnableLabel" data-i18n-key="xiaozhi.enable">Enable AI Assistant</span></label>
+            <span id="xiaozhiStatus" class="meta no-shorten" role="status"></span>
+          </div>
+          <p class="meta no-shorten" id="xiaozhiPrivacy" data-i18n-key="xiaozhi.privacy">Wake detection runs locally. Pairing shares the device ID. After wake-up or Hold to talk, audio goes to the paired voice service.</p>
+          <div id="xiaozhiFields" class="form" hidden>
+            <div class="row">
+              <button class="btn small" id="xiaozhiPair" type="button" data-i18n-key="xiaozhi.pair">Pair / check pairing</button>
+              <a href="https://xiaozhi.me" target="_blank" rel="noopener noreferrer">xiaozhi.me</a>
+              <output id="xiaozhiCode" aria-live="polite"></output>
+            </div>
+            <label class="field-narrow"><span id="xiaozhiVolumeLabel" data-i18n-key="xiaozhi.volume">Speaker volume</span><input id="xiaozhiVolume" type="number" min="0" max="80" value="50" /></label>
+            <label class="row"><input type="checkbox" id="xiaozhiWake" /><span id="xiaozhiWakeLabel" data-i18n-key="xiaozhi.wake">Voice wake-up</span></label>
+            <div id="xiaozhiWakeSettings">
+              <label for="xiaozhiWakeWord" id="xiaozhiWakeWordLabel" data-i18n-key="xiaozhi.wake_word">Wake phrase</label>
+              <select id="xiaozhiWakeWord">
+                <option value="0">你好小智 (Ni hao Xiao Zhi)</option><option value="1">Hi ESP</option><option value="2">Jarvis</option>
+                <option value="3" id="xiaozhiCustomOption" data-i18n-key="xiaozhi.custom">Custom Chinese phrase</option>
+              </select>
+              <div id="xiaozhiCustomFields">
+                <label for="xiaozhiWakePhrase" id="xiaozhiPhraseLabel" data-i18n-key="xiaozhi.phrase">Pinyin phrase</label>
+                <input id="xiaozhiWakePhrase" type="text" maxlength="95" autocomplete="off" spellcheck="false" aria-describedby="xiaozhiPhraseHelp" />
+                <p class="meta" id="xiaozhiPhraseHelp" data-i18n-key="xiaozhi.phrase_help">Use 3–12 lowercase pinyin syllables without tones, separated by spaces. Example: ni hao guan jia.</p>
+                <div id="xiaozhiModelInstall">
+                  <label for="xiaozhiModelFile" id="xiaozhiModelLabel" data-i18n-key="xiaozhi.model_install">Install the matching wake model once (.bin)</label>
+                  <input id="xiaozhiModelFile" type="file" accept=".bin" />
+                </div>
+              </div>
+              <button class="btn small" id="xiaozhiWakeSave" type="button" data-i18n-key="xiaozhi.wake_save">Save wake phrase</button>
+              <p class="meta" id="xiaozhiWakeResult" role="status" aria-live="polite"></p>
+            </div>
+            <label class="row"><input type="checkbox" id="xiaozhiDuplex" aria-describedby="xiaozhiDuplexHint" /><span id="xiaozhiDuplexLabel" data-i18n-key="xiaozhi.duplex">Allow voice interruptions</span></label>
+            <details>
+              <summary data-i18n-key="xiaozhi.conversation_options">How conversations work</summary>
+              <p id="xiaozhiDuplexHint" class="meta no-shorten" data-i18n-key="xiaozhi.duplex_hint">In hands-free mode, the panel listens during replies and cancels echo locally. Hold to talk stays manual.</p>
+              <p class="meta no-shorten" id="xiaozhiTimeoutLabel" data-i18n-key="xiaozhi.timeout">Say goodbye to end the conversation. It also ends after 30 seconds without speech or playback.</p>
+            </details>
+            <label class="field-narrow"><span id="xiaozhiEmojiLabel" data-i18n-key="xiaozhi.emoji_style">AI emotion style</span><select id="xiaozhiEmoji"><option value="0" id="xiaozhiEmojiOtto" data-i18n-key="xiaozhi.emoji_otto">Otto Robot</option><option value="1" id="xiaozhiEmojiClassic" data-i18n-key="xiaozhi.emoji_classic">Classic Emoji</option></select></label>
+            <div class="row">
+              <button class="btn small" id="xiaozhiTalk" type="button" data-i18n-key="xiaozhi.talk">Hold to talk</button>
+              <button class="btn small" id="xiaozhiStop" type="button" data-i18n-key="xiaozhi.stop">Disconnect</button>
+            </div>
+          </div>
+          <div id="xiaozhiConversation" class="xiaozhi-conversation" hidden>
+            <div class="xiaozhi-conversation-header">
+              <div id="xiaozhiEmotion" class="xiaozhi-emotion" aria-hidden="true"></div>
+              <img id="xiaozhiOtto" class="xiaozhi-otto" alt="" width="48" height="48" hidden />
+              <div><strong id="xiaozhiAssistantLabel" data-i18n-key="xiaozhi.assistant">AI Assistant</strong><p id="xiaozhiConversationState" role="status"></p></div>
+            </div>
+            <div class="xiaozhi-messages" aria-live="polite" aria-atomic="false">
+              <div id="xiaozhiUserBubble" class="xiaozhi-bubble xiaozhi-user" hidden><span id="xiaozhiRecognizedLabel" class="xiaozhi-role" data-i18n-key="xiaozhi.you">You</span><p id="xiaozhiRecognized"></p></div>
+              <div id="xiaozhiReplyBubble" class="xiaozhi-bubble xiaozhi-reply" hidden><span id="xiaozhiReplyLabel" class="xiaozhi-role" data-i18n-key="xiaozhi.assistant">AI Assistant</span><p id="xiaozhiText"></p></div>
+            </div>
+            <div id="xiaozhiSpectrum" class="xiaozhi-spectrum" aria-hidden="true"></div>
+            <p id="xiaozhiConversationHint" class="xiaozhi-conversation-hint"></p>
+          </div>
+          <details id="xiaozhiFont" hidden>
+            <summary>
+              <span id="xiaozhiFontLimited" data-i18n-key="xiaozhi.font_limited">Chinese font · Some characters may appear as boxes</span>
+              <span id="xiaozhiFontReady" data-i18n-key="xiaozhi.font_ready" hidden>Chinese font · Ready for questions and replies</span>
+            </summary>
+            <p class="meta" id="xiaozhiFontPrivacy" data-i18n-key="xiaozhi.font_privacy">The font stays on this panel.</p>
+            <p class="meta" id="xiaozhiFontSpace"></p>
+            <p id="xiaozhiFontNote" hidden></p>
+            <div id="xiaozhiFontInstall" hidden>
+              <a href="https://github.com/betamoojw/BETTA-HA-PANEL/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+              <label for="xiaozhiFontFile" id="xiaozhiFontLabel" data-i18n-key="xiaozhi.font_file">On GitHub Releases, download chinese-font.zip for your panel’s firmware version. Unzip it, select noto_cjk_reply.ttf.gz as is and click “Install on this panel”.</label>
+              <input id="xiaozhiFontFile" type="file" accept=".gz,.ttf" />
+              <button class="btn small" id="xiaozhiFontUpload" type="button" data-i18n-key="xiaozhi.font_install" disabled>Install on this panel</button>
+            </div>
+            <button class="btn small" id="xiaozhiFontRefresh" type="button" data-i18n-key="xiaozhi.font_refresh">Refresh</button>
+            <button class="btn small danger" id="xiaozhiFontRemove" type="button" data-i18n-key="xiaozhi.font_remove" hidden disabled>Remove font files</button>
+            <output id="xiaozhiFontProgress" aria-live="polite"></output>
+          </details>
+          <button class="btn small" id="xiaozhiReset" type="button" data-i18n-key="xiaozhi.reset">Reset to defaults</button>
+        </section>

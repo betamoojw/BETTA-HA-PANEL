@@ -1,0 +1,340 @@
+<!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
+<!-- Modified 2026 by BetaMoojw -->
+              <!-- Style group -->
+              <details id="inspectorGroupStyle" class="inspector-group" open>
+                <summary><span id="inspectorGroupStyleLabel">Style</span></summary>
+                <div class="inspector-group-body">
+                  <div id="buttonOptions" class="slider-options hidden">
+                    <label><span id="fButtonModeLabel">Button mode</span>
+                      <select id="fButtonMode">
+                        <option value="auto">auto (default switch)</option>
+                        <option value="play_pause">play/pause (media_player)</option>
+                        <option value="stop">stop (media_player)</option>
+                        <option value="next">next (media_player)</option>
+                        <option value="previous">previous (media_player)</option>
+                      </select>
+                    </label>
+                    <label><span id="fButtonAccentColorLabel">Button accent color</span>
+                      <input id="fButtonAccentColor" type="color" value="#6fe8ff" />
+                    </label>
+                  </div>
+                  <div id="sliderOptions" class="slider-options hidden">
+                    <label><span id="fSliderEntityDomainLabel">Slider entity type</span>
+                      <select id="fSliderEntityDomain">
+                        <option value="auto">auto (light, media_player, cover)</option>
+                        <option value="light">light</option>
+                        <option value="media_player">media_player</option>
+                        <option value="cover">cover</option>
+                      </select>
+                    </label>
+                    <label><span id="fSliderDirectionLabel">Slider direction</span>
+                      <select id="fSliderDirection">
+                        <option value="auto">auto (width/height based)</option>
+                        <option value="left_to_right">left_to_right (0% -> 100%)</option>
+                        <option value="right_to_left">right_to_left (100% -> 0%)</option>
+                        <option value="bottom_to_top">bottom_to_top (0% -> 100%)</option>
+                        <option value="top_to_bottom">top_to_bottom (100% -> 0%)</option>
+                      </select>
+                    </label>
+                    <label><span id="fSliderAccentColorLabel">Slider accent color</span>
+                      <input id="fSliderAccentColor" type="color" value="#6fe8ff" />
+                    </label>
+                  </div>
+                  <div id="graphOptions" class="slider-options hidden">
+                    <label><span id="fGraphDisplayModeLabel">Display mode</span>
+                      <select id="fGraphDisplayMode">
+                        <option value="line">Line with points</option>
+                        <option value="line_smooth_points">Smooth line with points</option>
+                        <option value="line_smooth">Smooth line</option>
+                        <option value="bars">Bars</option>
+                      </select>
+                    </label>
+                    <label id="fGraphBarBucketMinWrap" class="hidden"><span id="fGraphBarBucketMinLabel">Bar interval (min)</span>
+                      <select id="fGraphBarBucketMin">
+                        <option value="5">5</option>
+                        <option value="10">10</option>
+                        <option value="15" selected>15</option>
+                        <option value="30">30</option>
+                      </select>
+                    </label>
+                    <label><span id="fGraphLineColorLabel">Graph line color</span>
+                      <input id="fGraphLineColor" type="color" value="#6fe8ff" />
+                    </label>
+                    <label><span id="fGraphTimeWindowMinLabel">Time window (minutes)</span>
+                      <input id="fGraphTimeWindowMin" type="number" min="1" max="1440" step="1" value="120" />
+                    </label>
+                    <label class="row"><input id="fGraphHaHistory" type="checkbox" /><span id="fGraphHaHistoryLabel">History from Home Assistant</span></label>
+                    <div class="meta" id="fGraphHaHistoryHint">The last 24 hours come from Home Assistant, also right after a restart, and are refreshed every 15 minutes while the page is shown. Nothing is stored on the panel.</div>
+                    <label id="fGraphPointCountWrap"><span id="fGraphPointCountLabel">Render points (empty = auto)</span>
+                      <input id="fGraphPointCount" type="number" min="16" max="64" step="1" placeholder="auto" />
+                    </label>
+                  </div>
+                  <div id="solarForecastStyleOptions" class="slider-options hidden">
+                    <label><span id="fSolarForecastBarOrientationLabel">Bar orientation</span>
+                      <select id="fSolarForecastBarOrientation">
+                        <option value="horizontal">Horizontal</option>
+                        <option value="vertical">Vertical</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="gaugeOptions" class="slider-options hidden">
+                    <label><span id="fGaugeStyleLabel">Gauge style</span>
+                      <select id="fGaugeStyle">
+                        <option value="linear">Linear (bar)</option>
+                        <option value="horizontal">Horizontal (bar)</option>
+                        <option value="radial">Radial (arc)</option>
+                      </select>
+                    </label>
+                    <label id="fGaugeBarStyleWrap"><span id="fGaugeBarStyleLabel">Bar look</span>
+                      <select id="fGaugeBarStyle">
+                        <option value="smooth">Smooth fill</option>
+                        <option value="segmented">Segmented (LED blocks)</option>
+                      </select>
+                    </label>
+                    <label id="fGaugeSegmentCountWrap"><span id="fGaugeSegmentCountLabel">LED blocks (4-30, empty = 10)</span>
+                      <input id="fGaugeSegmentCount" type="number" min="4" max="30" step="1" placeholder="10" />
+                    </label>
+                    <div class="grid-2">
+                      <label><span id="fGaugeMinLabel">Range minimum</span>
+                        <input id="fGaugeMin" type="number" step="any" value="0" />
+                      </label>
+                      <label><span id="fGaugeMaxLabel">Range maximum</span>
+                        <input id="fGaugeMax" type="number" step="any" value="100" />
+                      </label>
+                    </div>
+                    <div class="meta" id="fGaugeHint">The bar/arc fills between these two values; the number shown is always the entity's real state.</div>
+                    <label><span id="fGaugeColorModeLabel">Color by value</span>
+                      <select id="fGaugeColorMode">
+                        <option value="">Fill level (gold to green)</option>
+                        <option value="gradient">Gradient between two colors</option>
+                        <option value="range">Target range (three colors)</option>
+                      </select>
+                    </label>
+                    <div id="fGaugeTargetRangeWrap" class="grid-2 hidden">
+                      <label><span id="fGaugeTargetLowLabel">Target range start</span>
+                        <input id="fGaugeTargetLow" type="number" step="any" />
+                      </label>
+                      <label><span id="fGaugeTargetHighLabel">Target range end</span>
+                        <input id="fGaugeTargetHigh" type="number" step="any" />
+                      </label>
+                    </div>
+                    <div id="fGaugeColorLowHighWrap" class="grid-2 hidden">
+                      <label><span id="fGaugeColorLowLabel">Color at minimum</span>
+                        <input id="fGaugeColorLow" type="color" value="#3b82f6" />
+                      </label>
+                      <label><span id="fGaugeColorHighLabel">Color at maximum</span>
+                        <input id="fGaugeColorHigh" type="color" value="#ef4444" />
+                      </label>
+                    </div>
+                    <label id="fGaugeTargetColorWrap" class="hidden"><span id="fGaugeTargetColorLabel">Color within the target range</span>
+                      <input id="fGaugeTargetColor" type="color" value="#4fcb7e" />
+                    </label>
+                  </div>
+                  <div id="sensorOptions" class="slider-options hidden">
+                    <label><span id="fSensorViewLabel">View</span><select id="fSensorView"><option id="fSensorViewSingle" value="single">Single value</option><option id="fSensorViewList" value="list">List</option></select></label>
+                    <label class="row">
+                      <input id="fSensorShowAge" type="checkbox" checked />
+                      <span id="fSensorShowAgeLabel">Show last-updated time</span>
+                    </label>
+                    <label id="fSensorFormatWrap" class="hidden"><span id="fSensorFormatLabel">Format</span>
+                      <select id="fSensorFormat"></select>
+                    </label>
+                    <label id="fSensorUnitWrap" class="hidden"><span id="fSensorUnitLabel">Unit</span>
+                      <select id="fSensorUnit"></select>
+                    </label>
+                  </div>
+                  <div id="cameraOptions" class="slider-options hidden">
+                    <label><span data-i18n-key="cam.tile_source">Camera source</span><input id="fCameraSource" type="text" maxlength="23" placeholder="local" /></label>
+                    <p class="meta" data-i18n-key="cam.tile_hint">Leave empty for the Home Assistant entity above, or enter local / an ID saved in Settings → Cameras.</p>
+                    <label class="row"><input id="fCameraLive" type="checkbox" />
+                      <span id="fCameraLiveLabel">Live picture (MJPEG)</span>
+                    </label>
+                    <div id="cameraLiveHint" class="meta">Streams while visible. Tap to enlarge. MJPEG cameras only.</div>
+                  </div>
+                  <div id="lockOptions" class="slider-options hidden">
+                    <label class="row">
+                      <input id="fLockConfirm" type="checkbox" />
+                      <span id="fLockConfirmLabel">Ask before unlocking or opening</span>
+                    </label>
+                  </div>
+                  <div id="priceOptions" class="slider-options hidden">
+                    <label class="row">
+                      <input id="fPriceSelector" type="checkbox" />
+                      <span id="fPriceSelectorLabel">Show selector buttons on the tile</span>
+                    </label>
+                    <label class="row">
+                      <input id="fPriceCheapTimes" type="checkbox" />
+                      <span id="fPriceCheapTimesLabel">Cheap times (shade and name the cheapest hours)</span>
+                    </label>
+                    <label class="row">
+                      <input id="fPriceLine" type="checkbox" />
+                      <span id="fPriceLineLabel">Line instead of filled bars</span>
+                    </label>
+                    <label><span id="fPriceAverageLabel">Average (fixed, EUR/kWh)</span>
+                      <input id="fPriceAverage" type="number" min="0" max="5" step="0.001" placeholder="calculated" />
+                    </label>
+                  </div>
+                  <div id="stockOptions" class="slider-options hidden">
+                    <label><span id="fStockViewLabel">View</span>
+                      <select id="fStockView">
+                        <option value="list" id="fStockViewList">List</option>
+                        <option value="chart" id="fStockViewChart">Charts</option>
+                      </select>
+                    </label>
+                    <label><span id="fStockPeriodLabel">Period</span>
+                      <select id="fStockPeriod">
+                        <option value="1d" id="fStockPeriod1d">1 day</option>
+                        <option value="1w" id="fStockPeriod1w">1 week</option>
+                        <option value="30d" id="fStockPeriod30d">1 month</option>
+                        <option value="ytd" id="fStockPeriodYtd">Year to date</option>
+                        <option value="1y" id="fStockPeriod1y">1 year</option>
+                      </select>
+                    </label>
+                    <label><span id="fStockDeltaLabel">Change</span>
+                      <select id="fStockDelta">
+                        <option value="percent" id="fStockDeltaPercent">Percent</option>
+                        <option value="absolute" id="fStockDeltaAbsolute">Amount</option>
+                        <option value="both" id="fStockDeltaBoth">Amount and percent</option>
+                      </select>
+                    </label>
+                    <label class="row">
+                      <input id="fStockTicker" type="checkbox" />
+                      <span id="fStockTickerLabel">Show the symbol</span>
+                    </label>
+                    <label class="row" id="fStockCardsRow">
+                      <input id="fStockCards" type="checkbox" />
+                      <span id="fStockCardsLabel">Show as cards</span>
+                    </label>
+                    <label class="row" id="fStockPreviousRow">
+                      <input id="fStockPrevious" type="checkbox" />
+                      <span id="fStockPreviousLabel">Show the start price</span>
+                    </label>
+                    <label class="row" id="fStockSelectorRow">
+                      <input id="fStockSelector" type="checkbox" />
+                      <span id="fStockSelectorLabel">Show selector buttons on the tile</span>
+                    </label>
+                  </div>
+                  <div id="parqetOptions" class="slider-options hidden">
+                    <div class="field-hint" id="fParqetHint">The tile reads the sensors above for MAX. The other intervals (1D, 1W, 1M, YTD) are requested from the Parqet integration; the start view and interval apply when the tile is built, the tabs and buttons change them on the panel. Hide amounts shows percentages only.</div>
+                    <label class="row">
+                      <input id="fParqetHideAmounts" type="checkbox" />
+                      <span id="fParqetHideAmountsLabel">Hide amounts (percentages only)</span>
+                    </label>
+                    <label class="row">
+                      <input id="fParqetSelector" type="checkbox" />
+                      <span id="fParqetSelectorLabel">Show selector buttons on the tile</span>
+                    </label>
+                    <label><span id="fParqetViewLabel">View</span>
+                      <select id="fParqetView">
+                        <option value="performance">Performance</option>
+                        <option value="holdings">Holdings</option>
+                      </select>
+                    </label>
+                    <label><span id="fParqetIntervalLabel">Interval</span>
+                      <select id="fParqetInterval">
+                        <option value="">Max (sensor values)</option>
+                        <option value="1d">1D</option>
+                        <option value="1w">1W</option>
+                        <option value="1m">1M</option>
+                        <option value="ytd">YTD</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="alarmPanelOptions" hidden></div>
+                  <div id="alarmOptions" class="slider-options hidden">
+                    <span id="alarmActionsLabel" class="meta">Actions offered on tap</span>
+                    <label class="row">
+                      <input id="fAlarmDisarm" type="checkbox" checked />
+                      <span id="fAlarmDisarmLabel">disarm</span>
+                    </label>
+                    <label class="row">
+                      <input id="fAlarmArmHome" type="checkbox" checked />
+                      <span id="fAlarmArmHomeLabel">arm_home</span>
+                    </label>
+                    <label class="row">
+                      <input id="fAlarmArmAway" type="checkbox" checked />
+                      <span id="fAlarmArmAwayLabel">arm_away</span>
+                    </label>
+                    <label class="row">
+                      <input id="fAlarmArmNight" type="checkbox" checked />
+                      <span id="fAlarmArmNightLabel">arm_night</span>
+                    </label>
+                    <label class="row">
+                      <input id="fAlarmArmVacation" type="checkbox" checked />
+                      <span id="fAlarmArmVacationLabel">arm_vacation</span>
+                    </label>
+                    <label class="row">
+                      <input id="fAlarmArmCustom" type="checkbox" checked />
+                      <span id="fAlarmArmCustomLabel">arm_custom_bypass</span>
+                    </label>
+                  </div>
+                  <div id="historyOptions" class="slider-options hidden">
+                    <label class="row">
+                      <input id="fHistoryPopup" type="checkbox" />
+                      <span id="fHistoryPopupLabel">Show history on tap</span>
+                    </label>
+                  </div>
+                  <div id="forecastReadabilityOptions" class="slider-options hidden">
+                    <label><span id="fForecastDaysLabel">Visible days</span>
+                      <select id="fForecastDays">
+                        <option value="">Default</option>
+                        <option value="0">Auto (readable columns)</option>
+                        <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                        <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option>
+                      </select>
+                    </label>
+                    <label class="row"><input id="fAlignForecast" type="checkbox" /><span id="fAlignForecastLabel">Line up days with the weather tile</span></label>
+                    <div class="meta" id="fReadabilityHint"></div>
+                  </div>
+                  <div id="weatherNowOptions" class="slider-options hidden">
+                    <label><span id="fWeatherViewLabel">View</span>
+                      <select id="fWeatherView">
+                        <option value="now">Today</option>
+                        <option value="days">Forecast days</option>
+                      </select>
+                    </label>
+                    <div id="fWeatherViewHint" class="meta"></div>
+                    <label class="row" id="fWeatherHourlyRow"><input id="fWeatherHourly" type="checkbox" /><span id="fWeatherHourlyLabel">Show hourly forecast</span></label>
+                    <div id="fWeatherHourlyHint" class="meta"></div>
+                    <label id="fWeatherDaysRow"><span id="fWeatherDaysLabel">Visible days</span>
+                      <select id="fWeatherDays">
+                        <option value="">Default</option>
+                        <option value="0">Auto (readable columns)</option>
+                        <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                        <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option>
+                      </select>
+                    </label>
+                    <label class="row" id="fWeatherTilePrecipRow"><input id="fWeatherTilePrecip" type="checkbox" checked /><span id="fWeatherTilePrecipLabel">Show rain chance and amount</span></label>
+                    <label class="row" id="fWeatherSelectorRow"><input id="fWeatherSelector" type="checkbox" /><span id="fWeatherSelectorLabel">Show selector buttons on the tile</span></label>
+                  </div>
+                  <div id="heatingOptions" class="slider-options hidden">
+                    <label><span id="fHeatingStyleVariantLabel">Heating style</span>
+                      <select id="fHeatingStyleVariant">
+                        <option value="default">Default (full arc)</option>
+                        <option value="arc_semi">Semi arc + buttons</option>
+                      </select>
+                    </label>
+                    <label id="fHeatingArcOpeningWrap" class="hidden"><span id="fHeatingArcOpeningLabel">Arc opening</span>
+                      <select id="fHeatingArcOpening">
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                        <option value="top">Top</option>
+                        <option value="bottom">Bottom</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="energyTimelineColorOptions" class="slider-options hidden">
+                    <details class="energy-colors">
+                      <summary>Colors</summary>
+                      <div class="energy-color-row"><span>Grid import</span><button type="button" class="energy-color-swatch" data-energy-color="grid" aria-haspopup="dialog"></button></div>
+                      <div class="energy-color-row"><span>Solar</span><button type="button" class="energy-color-swatch" data-energy-color="solar" aria-haspopup="dialog"></button></div>
+                      <div class="energy-color-row"><span>Feed-in</span><button type="button" class="energy-color-swatch" data-energy-color="export" aria-haspopup="dialog"></button></div>
+                      <div class="energy-color-row"><span>Battery discharge</span><button type="button" class="energy-color-swatch" data-energy-color="battery_out" aria-haspopup="dialog"></button></div>
+                      <div class="energy-color-row"><span>Battery charge</span><button type="button" class="energy-color-swatch" data-energy-color="battery_in" aria-haspopup="dialog"></button></div>
+                      <div class="energy-color-row"><span>Forecast</span><button type="button" class="energy-color-swatch" data-energy-color="forecast" aria-haspopup="dialog"></button></div>
+                      <button type="button" class="btn small energy-colors-reset">Reset to defaults</button>
+                    </details>
+                  </div>
+                  <div id="inspectorStyleEmpty" class="meta hidden" data-i18n-key="inspector.style.empty">No style options for this widget.</div>
+                </div>
+              </details>

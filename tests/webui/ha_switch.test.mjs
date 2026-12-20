@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import {editorHtml as html} from "./load_editor.mjs";
 import {boundEditor} from "./bound_editor.mjs";
 
 const json = o => JSON.parse(JSON.stringify(o));
@@ -96,7 +96,6 @@ test("MQTT toggles keep connection drafts until Save without sending a request",
 });
 
 test("the localized checkbox precedes credentials, saves just the choice and survives reload", async () => {
-  const html = fs.readFileSync(new URL("../../components/webui/www/index.html", import.meta.url), "utf8");
   assert.match(html, /id="settingsHaHeading"[^]*?<label class="row"><input type="checkbox" id="settingsHaEnabled"[^]*?id="settingsHaUrl"/);
   const {run, server, requests} = await browser();
   for (const language of ["en","de","es","fr","pl","zh-cn","zh-tw"]) {

@@ -13,6 +13,31 @@ import sys
 from pathlib import Path
 
 
+def editor_html(www: Path) -> str:
+    """Expand the static editor's slots before local injection or firmware bundling."""
+    page = (www / "index.html").read_text(encoding="utf-8")
+    slots = re.compile(r'^ *<template data-part="([a-z0-9-]+)"></template>\n', re.M)
+    names = slots.findall(page)
+    if sorted(names) != sorted(path.stem for path in (www / "parts").glob("*.html")):
+        raise ValueError("index.html must include each parts/*.html exactly once")
+
+    # Keep the shared copyright header once in the assembled page.
+    header = page.partition("<!DOCTYPE html>")[0]
+
+    def expand(match):
+        part = (www / "parts" / (match[1] + ".html")).read_text(encoding="utf-8")
+        return part.removeprefix(header)
+
+    opening = '  <template id="editorScripts">\n'
+    closing = '  </template>\n  <script src="/source.js"></script>\n'
+    if page.count(opening) != 1 or page.count(closing) != 1:
+        raise ValueError("index.html must wrap the editor scripts for static serving")
+    page = slots.sub(expand, page.replace(opening, "").replace(closing, ""))
+    if "data-part=" in page:
+        raise ValueError("invalid or nested editor fragment")
+    return page
+
+
 def string_table(literal: bytes, *, handwritten=False):
     """Accept only plain, ordered string properties in the expected JSON format."""
     try:
@@ -141,7 +166,7 @@ def build(www: Path, output: Path, js_name: str, css_name: str, sources: list[st
     ):
         raise ValueError("stylesheets must be unique *.css or css/*.css paths")
 
-    html = (www / "index.html").read_text(encoding="utf-8")
+    html = editor_html(www)
     found = re.findall(r'<script src="/(js/[^"?]+\.js)"></script>', html)
     if found != scripts:
         raise ValueError("index.html script tags differ from the ordered build list")

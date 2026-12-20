@@ -4,13 +4,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {setup} from './xiaozhi_fixture.mjs';
-import {loadEditor} from './load_editor.mjs';
+import {editorHtml as html, loadEditor} from './load_editor.mjs';
 import {createHash, webcrypto} from 'node:crypto';
 import {gunzipSync, gzipSync} from 'node:zlib';
 
 test('all seven languages guide installation from GitHub Releases and explain the raw font fallback', () => {
   const catalogs = loadEditor().run('WEB_I18N_BUILTIN');
-  const html = fs.readFileSync(new URL('../../components/webui/www/index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('data-i18n-key="xiaozhi.font_file">' + catalogs.en['xiaozhi.font_file'] + '</label>'));
   for (const key of ['xiaozhi.font_limited', 'xiaozhi.font_ready']) {
     assert.ok(html.includes('>' + catalogs.en[key] + '</span>'), key);

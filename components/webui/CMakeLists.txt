@@ -210,13 +210,14 @@ idf_component_register(
 # editor load from 16 HTTP assets to three (HTML, CSS and JS). Register custom commands only after
 # idf_component_register: ESP-IDF's early requirement scan includes this file in script mode.
 idf_build_get_property(python PYTHON)
+file(GLOB WEBUI_HTML_PARTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/www/parts/*.html")
 add_custom_command(
     OUTPUT "${WEBUI_GEN_INDEX}" "${WEBUI_GEN_JS}" "${WEBUI_GEN_CSS}"
     COMMAND "${python}" "${CMAKE_CURRENT_LIST_DIR}/bundle_assets.py"
         "${CMAKE_CURRENT_LIST_DIR}/www" "${WEBUI_GEN_DIR}" "${WEBUI_JS_NAME}" "${WEBUI_CSS_NAME}"
         ${WEBUI_CSS_SOURCES} ${WEBUI_JS_SOURCES}
     DEPENDS "${CMAKE_CURRENT_LIST_DIR}/bundle_assets.py"
-        "${CMAKE_CURRENT_LIST_DIR}/www/index.html"
+        "${CMAKE_CURRENT_LIST_DIR}/www/index.html" ${WEBUI_HTML_PARTS}
         ${WEBUI_CSS_DEPENDS} ${WEBUI_JS_DEPENDS}
     VERBATIM)
 

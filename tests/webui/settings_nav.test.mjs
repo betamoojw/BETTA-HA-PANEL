@@ -5,17 +5,11 @@
 // the design and the top bar are separate pages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { loadEditor } from "./load_editor.mjs";
-
-const WWW = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../components/webui/www");
+import { editorHtml as html, loadEditor } from "./load_editor.mjs";
 
 test("each settings page has a heading in index.html and a label in en and de", () => {
   const { run } = loadEditor();
   const items = JSON.parse(JSON.stringify(run("SETTINGS_NAV_ITEMS")));
-  const html = fs.readFileSync(path.join(WWW, "index.html"), "utf8");
   const ids = items.map((item) => item.sectionId);
   assert.ok(ids.includes("settingsThemeSection") && ids.includes("settingsTopbarSection"), "design and top bar are separate");
   assert.equal(new Set(ids).size, ids.length, "section ids are unique");
@@ -28,7 +22,6 @@ test("each settings page has a heading in index.html and a label in en and de", 
 });
 
 test("the top bar heading starts its own section", () => {
-  const html = fs.readFileSync(path.join(WWW, "index.html"), "utf8");
   const before = html.slice(0, html.indexOf('id="settingsTopbarHeading"'));
   assert.match(before.slice(before.lastIndexOf("<section")), /^<section>\s*<h2 $/, "a new <section> opens right before the heading");
 });

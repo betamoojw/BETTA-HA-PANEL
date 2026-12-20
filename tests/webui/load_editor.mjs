@@ -12,9 +12,13 @@ import { fileURLToPath } from "node:url";
 
 const JS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../components/webui/www/js");
 
+// Markup assertions need the same controls as the browser before state.js captures the DOM.
+export const editorHtml = fs.readFileSync(path.join(JS_DIR, "../index.html"), "utf8")
+  .replace(/<template data-part="([a-z0-9-]+)"><\/template>/g,
+    (_, part) => fs.readFileSync(path.join(JS_DIR, "../parts", part + ".html"), "utf8"));
+
 // Production order, excluding the async browser bootstrap; check_web ties HTML to CMake.
-const HTML = fs.readFileSync(path.join(JS_DIR, "../index.html"), "utf8");
-const SCRIPTS = [...HTML.matchAll(/<script src="\/js\/([^"]+)"/g)].map(([, file]) => file).filter(file => file !== "main.js");
+const SCRIPTS = [...editorHtml.matchAll(/<script src="\/js\/([^"]+)"/g)].map(([, file]) => file).filter(file => file !== "main.js");
 
 export function loadEditor({ width = 1280, height = 680, now, setupDocument } = {}) {
   const document = {

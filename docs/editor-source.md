@@ -5,10 +5,11 @@
 [Use the web editor](editor.md) · [Entity search rules](development/entity-search.md) ·
 [Hardware-aware settings](development/hardware-capabilities.md)
 
-Serve `components/webui/www/` directly. The map below follows `index.html` order relative to `www/`.
-CMake embeds gzip files from `build/<variant>/` including HTML, CSS, JS,
-the offline Alerts image and, on ETH-2RO, `board/panel86.js`. Browsers reload `index.html` and cache `app.<hash>.js` and
-`styles.<hash>.css` until the next build. Refresh `www/img/doorbell-example.png` when `docs/img/gallery/gallery_doorbell_glow.png` changes.
+Serve `components/webui/www/` directly. On static servers `source.js` loads `parts/*.html` before the scripts below run.
+The local editor and firmware build use `bundle_assets.py` to assemble `index.html` up front. Panels request no fragments.
+CMake embeds gzip files from `build/<variant>/` for HTML, CSS, JS, the Alerts image and, on ETH-2RO, `board/panel86.js`.
+Browsers reload HTML and cache `app.<hash>.js` and `styles.<hash>.css` until the next build.
+Refresh `www/img/doorbell-example.png` when `docs/img/gallery/gallery_doorbell_glow.png` changes.
 
 ## Source map
 
@@ -90,15 +91,14 @@ js/main.js                 Calls userBootstrap() after all scripts load
 
 ## Adding a file
 
-Classic scripts share global scope. Top-level code can use only earlier definitions. `bundle_assets.py` preserves order,
-adds semicolons and shares English key runs across catalogs, leaving unmatched keys and unknown formats intact.
-
-1. Create the file with the existing licence header under `www/js/` or `www/css/`.
-2. Match `WEBUI_JS_SOURCES` in `components/webui/CMakeLists.txt` to `<script>` order in `www/index.html`.
-   Match `WEBUI_CSS_SOURCES` to `<link>` cascade order, with style files after `styles.css` and `css/editor-refinements.css`.
-3. Run `scripts/check.sh`. Its `tools/check_web.py` checks lists, tags, files, order, syntax, fingerprints and gzip round-trips.
-   Handwritten sources warn above 800 lines and fail above 2,999. `node --test tests/webui/*.test.mjs` uses `load_editor.mjs`
-   to run scripts in HTML order in a Node `vm` with a DOM stub, skipping only the `main.js` browser bootstrap.
+Keep the licence header. Include each complete `www/parts/name.html` once with `<template data-part="name"></template>`
+in `www/index.html`. Keep settings, Inspector groups and dialogs in their own fragments. Avoid nested includes.
+Match `www/js/` and `www/css/` order in HTML to `WEBUI_JS_SOURCES` and `WEBUI_CSS_SOURCES` in `components/webui/CMakeLists.txt`.
+Style files follow `styles.css` and `css/editor-refinements.css`. Classic scripts share globals and depend on earlier definitions.
+Bundling preserves order, inserts semicolons and shares English key runs, retaining unmatched keys and unknown formats.
+`scripts/check.sh` runs `tools/check_web.py` for lists, tags, order, syntax, fingerprints and gzip round-trips.
+Handwritten sources warn above 800 lines and fail above 2,999. `node --test tests/webui/*.test.mjs` uses
+`load_editor.mjs` to run app scripts in HTML order in a Node `vm` with a DOM stub, skipping browser bootstrap in `main.js`.
 
 ## Local test server
 
@@ -129,8 +129,8 @@ CSP allows local requests only. There are no device commands, firmware uploads, 
 ## Parallel development
 
 Only the local server injects the workspace, labelled Save/Export, icons and history from `tools/editor_local/spike/`.
-Keep experiments there and fixtures, saves, plans and captures under `.local/`. Edits to `components/webui/www/` ship
-in firmware. Both views share sources, API and history. Switching transfers selection and unsaved layout via session
+Keep experiments there and fixtures, saves, plans and captures under `.local/`. Firmware ships the assembled page
+and its assets. Both views share sources, API and history. Switching transfers selection and unsaved layout via session
 storage and resets history without saving. Layout JSON excludes view preferences and transfer data. Production
 needs a reversible adapter sharing one model, validation, save path and history.
 

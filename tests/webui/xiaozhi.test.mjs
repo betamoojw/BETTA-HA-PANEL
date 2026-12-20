@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {setup} from './xiaozhi_fixture.mjs';
-import {loadEditor} from './load_editor.mjs';
+import {editorHtml as html, loadEditor} from './load_editor.mjs';
 
 test('enable, volume, disable and reload preserve the saved volume and pairing',async()=>{
   const s=setup({paired:true}); await s.poll();
@@ -148,7 +148,6 @@ test('ten virtual minutes keep polling bounded and unchanged bars avoid style wr
 });
 
 test('all AI Assistant HTML labels are wired into the existing translation refresh',()=>{
-  const html=fs.readFileSync(new URL('../../components/webui/www/index.html',import.meta.url),'utf8');
   const labels = [...html.matchAll(/data-i18n-key="(xiaozhi\.[^"]+)"/g)]
     .map(([, i18nKey]) => ({dataset:{i18nKey}}));
   const {run} = loadEditor({setupDocument(doc) {
@@ -209,7 +208,6 @@ test('fixed silence policy has no editable timeout and preserves wake settings a
   const s=setup({enabled:true,paired:true,dialog_timeout:45});await s.poll();
   s.node('xiaozhiWake').checked=true;await s.fire('xiaozhiWake','change');
   assert.equal(s.node('xiaozhiTimeout').listeners.change,undefined);
-  const html=fs.readFileSync(new URL('../../components/webui/www/index.html',import.meta.url),'utf8');
   assert.doesNotMatch(html,/<input[^>]*id="xiaozhiTimeout"/);
   assert.match(html,/id="xiaozhiTimeoutLabel"[^>]*data-i18n-key="xiaozhi.timeout"/);
   s.node('xiaozhiEnabled').checked=false;await s.fire('xiaozhiEnabled','change');

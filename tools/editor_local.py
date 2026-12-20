@@ -30,6 +30,9 @@ from generate_timezones import DB, load_date_patterns
 from generate_simulator_gallery import DATA, FIXED_NOW, GEOMETRY, build_simulator, demo_page, prepare_fixture
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(WWW.parent))
+from bundle_assets import editor_html
+
 SIMULATOR_LOCK = threading.Lock()  # one build/render at a time: the simulator build directory is shared
 ZONE_RULES = json.loads((DB / 'zones.json').read_text(encoding='utf8'))
 DATE_PATTERNS = load_date_patterns()
@@ -371,7 +374,7 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
         def index(self, ui):
             if ui not in ('classic', 'spike') or (ui == 'spike' and extra is None):
                 return self.reply({'error': 'Requested editor view is unavailable'}, 404)
-            text = (WWW / 'index.html').read_text(encoding='utf-8')
+            text = editor_html(WWW)
             clock_mode = 'manual' if manual_clock else 'real'
             text = text.replace('<body>', f'<body data-local-ui="{ui}" data-local-language="{language or ""}" '
                                 f'data-local-clock="{clock_mode}">')

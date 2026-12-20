@@ -644,7 +644,7 @@ function previewGaugeInfo(entityId) {
   return previewEntityValue(entityId, "");
 }
 
-// A cleaning mode as the panel names it (w_rr_mode_label() in w_vacuum.c): the panel's "vacmode" translation, otherwise the
+// A cleaning mode as the panel names it (w_rr_mode_label() in vacuum_layout.c): the panel's "vacmode" translation, otherwise the
 // raw option with spaces and a capital.
 function previewVacuumMode(raw) {
   if (!raw) return "";
@@ -818,7 +818,7 @@ function tilePreviewMarkup(widget) {
       const wide = w >= h * 1.8;
       const robot = h >= 260 || wide;
       // The robot (or the map picture of the second entity), name and state, the suction level as a select field and three
-      // square buttons (w_vacuum.c); a cleaning robot lights the card.
+      // square buttons (vacuum_layout.c); a cleaning robot lights the card.
       const art = widget.secondary_entity_id ? '<div class="tp-vac-map"><i></i><i></i><i></i><i></i></div>' : '<div class="tp-robot"><i></i></div>';
       // Without the picture (or beside it) name and state are left-aligned next to the charge chip; the cleaning mode of the
       // select entity and the suction level share the chip row.

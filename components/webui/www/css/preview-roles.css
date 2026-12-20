@@ -139,7 +139,7 @@
 #canvas .tp-vac-select { flex: 1; min-width: 0; height: 40px; padding: 0 8px; display: flex; align-items: center; border-radius: 6px; background: #22445a;
   font-size: var(--meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* w_vacuum.c beside_chip: name and state left-aligned, as wide as the card minus the charge chip */
+/* vacuum_layout.c beside_chip: name and state left-aligned, as wide as the card minus the charge chip */
 #canvas .tp-vac-beside .tp-vac-body { align-items: flex-start; justify-content: flex-start; text-align: left; }
 #canvas .tp-vac-beside .tp-vac-body > :is(.tp-name, small) { max-width: calc(100% - 4.5em); }
 #canvas .tp-vac .tp-vac-body > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

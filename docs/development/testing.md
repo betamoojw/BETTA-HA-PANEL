@@ -31,12 +31,12 @@ cycles with their baseline lifecycle; extra retained memory must stay within the
 `test_cover_request_lifetime.c` covers request ownership separately from the synchronous simulator cover adapter.
 
 Host and Python alarm mailbox tests use fetched cJSON or system libcjson via `pkg-config` (host exits 2 if missing).
-CI requires Node and SDL. Pass explicit test files to Node 22. Local voice tests use installed components when available.
-In a disposable checkout, **fast (web)** runs `python tools/voice_ci.py prepare` to verify ESP-SR, codec and cJSON
-against `dependencies.lock.panel10`. Python discovery and `bash tools/test_voice_host.sh` must pass gain, duplex
-teardown, wake, custom wake, pinned model and both dialog policy tests with simulated audio and inference.
-Firmware builds and SDL/host results never establish physical touch, display rotation/colors or optical backlight behavior.
-Device tests remain deliberate, separately authorized actions; they are not triggered by a changed source path.
+CI requires Node and SDL. Pass explicit test files to Node 22. Local tests can use existing firmware dependencies.
+In a disposable checkout, **fast (web)** runs `python tools/ci_regressions.py prepare` using `dependencies.lock.panel10`.
+It checks component hashes and two ESP-IDF source digests. Set `BETTA_IDF_SOURCE=$PWD/build/ci-idf` for local replay.
+CI requires explicit passes for LVGL migration, touch scans, I²C recovery, WebSocket faults and patches, audio gain,
+duplex teardown, wake, custom wake, the pinned model and dialog policy. Audio, transport and hardware are simulated.
+Physical touch, rotation, colors and backlight require separate authorized device tests. Source changes never trigger them.
 
 ## Popup contracts
 

@@ -352,7 +352,8 @@ class CheckRunnerTest(unittest.TestCase):
         self.assertEqual(editor.returncode, 0)
         self.assertIn("editor unit tests", editor.stdout)
         self.assertNotIn("widget layout", editor.stdout)
-        for path in ("main/ui/assets/otto/neutral.gif", "main/CMakeLists.txt", "tests/host/test_xiaozhi_connection.c"):
+        for path in ("main/ui/assets/otto/neutral.gif", "main/CMakeLists.txt", "tests/host/test_xiaozhi_connection.c",
+                     "tests/host/test_websocket_transport.c", "tools/ci_regressions.py"):
             with self.subTest(path=path):
                 result = self.run_check(["--changed", "--list"], paths=[path])
                 self.assertEqual(result.returncode, 0, result.stderr)

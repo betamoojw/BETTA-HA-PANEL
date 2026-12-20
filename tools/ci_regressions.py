@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723
-"""Prepare a clean CI checkout and require successful native and Python voice tests."""
+"""Prepare locked sources for CI and check that dependency-backed tests ran."""
 import hashlib
 from pathlib import Path
 import subprocess
@@ -14,12 +14,27 @@ FILES = {
     "esp-sr": ("include/esp32p4/", "src/include/", "model/multinet_model/mn7_cn/"),
     "esp_codec_dev": ("include/", "interface/"),
     "cjson": ("cJSON/cJSON.c", "cJSON/cJSON.h"),
+    "esp_lvgl_adapter": ("src/adapter/esp_lv_adapter.c", "src/input/esp_lv_adapter_input_touch.c"),
+    "esp_websocket_client": ("esp_websocket_client.c",),
+}
+# The lock pins the SDK version but has no component_hash for IDF itself.
+# SHA-256 of the two unmodified Git blobs from ESP-IDF v6.1.1 (051e4c4eb2).
+IDF_FILES = {
+    "components/esp_lcd/i2c/esp_lcd_panel_io_i2c.c": "9b917d9bfefb5b6045541907edf9df274fbe3ac3516973eaab04aeead1cc9f27",
+    "components/esp_driver_i2c/i2c_master.c": "379fd2327b476647d76f907aca797cd6b0a1d9d28317141dfba16614227ff08e",
 }
 NATIVE = ("Xiaozhi input calibration:", "Xiaozhi duplex ", "Xiaozhi wake lifecycle ", "Custom wake: ")
 PYTHON = (
     "test_pack_xiaozhi_model.WakeModelTests.test_installed_pinned_resource",
     "test_xiaozhi_dialog_policy.AssistantDialogPolicy.test_production_dialog_policy",
     "test_xiaozhi_dialog_policy.AssistantDialogPolicy.test_negative_controls",
+    "test_lvgl_adapter_patch.AdapterLockPatchTest.test_cached_component_migration_when_available",
+    "test_panel10_touch_i2c.Panel10TouchI2CTest.test_adapter_unknown_scans_hold_cancel_and_require_clean_release",
+    "test_panel10_touch_i2c.Panel10TouchI2CTest.test_bsp_timeout_reaches_sdk_and_recovers_after_nack_busy_or_timeout",
+    "test_websocket_transport.WebSocketTransport.test_faults_and_duplex",
+    "test_websocket_transport.WebSocketTransport.test_negative_controls_reproduce_original_failures",
+    "test_websocket_transport.WebSocketTransport.test_patch_is_idempotent_and_rejects_unknown_source",
+    "test_websocket_transport.WebSocketTransport.test_upgrade_previous_patch",
 )
 
 
@@ -40,25 +55,43 @@ def extract(archive, dest, name, locked):
     archive.extractall(dest, members=selected)
 
 
+def download(url, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["curl", "--fail", "--silent", "--show-error", "--retry", "3",
+                    "--max-time", "240", "--output", target, url], check=True)
+
+
+def fetch_idf(sdk, version):
+    for path, expected in IDF_FILES.items():
+        source = sdk / path
+        download(f"https://raw.githubusercontent.com/espressif/esp-idf/v{version}/{path}", source)
+        if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"ESP-IDF v{version}: unexpected content for {path}")
+        print(f"Verified ESP-IDF v{version} {path}")
+
+
 def prepare(root):
     target = root / "managed_components"
-    if target.exists():
-        raise FileExistsError("Voice CI needs a clean checkout without managed_components")
+    sdk = root / "build/ci-idf"
+    if target.exists() or sdk.exists():
+        raise FileExistsError("CI needs a clean checkout without managed_components or build/ci-idf")
     lock = root / "dependencies.lock.panel10"
     versions = parse_lock(lock)
     locked = lock.read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory(dir=root) as tmp:
+        fetch_idf(Path(tmp) / "idf", versions["idf"])
         stage = Path(tmp) / "managed_components"
         archive = Path(tmp) / "component.zip"
         for name in FILES:
             version = versions[f"espressif/{name}"]
             filename = f"espressif__{name}-v{version.replace('~', '_')}.zip"
             url = f"https://components-file.espressif.com/components/espressif/{name}/{version}/{filename}"
-            subprocess.run(["curl", "--fail", "--silent", "--show-error", "--retry", "3",
-                            "--max-time", "240", "--output", archive, url], check=True)
+            download(url, archive)
             with zipfile.ZipFile(archive) as package:
                 extract(package, stage / f"espressif__{name}", name, locked)
             print(f"Verified espressif/{name} {version} against {lock.name}")
+        sdk.parent.mkdir(exist_ok=True)
+        (Path(tmp) / "idf").rename(sdk)
         stage.rename(target)
 
 
@@ -68,7 +101,7 @@ def verify(native, tooling):
         if len(matches) != 1:
             raise ValueError(f"Expected one native pass for {prefix}")
     print(f"Verified all {len(NATIVE)} native voice tests")
-    # unittest can exit zero when setUpClass or the model resource test skipped.
+    # unittest can exit zero when a method or an entire class was skipped.
     for case in PYTHON:
         if tooling.count(f'{case.rsplit(".", 1)[-1]} ({case}) ... ok') != 1:
             raise ValueError(f"Expected one passing test for {case}")
@@ -81,4 +114,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 4 and sys.argv[1] == "verify":
         verify(*(Path(p).read_text(encoding="utf-8").splitlines() for p in sys.argv[2:]))
     else:
-        sys.exit("Usage: voice_ci.py prepare | verify NATIVE_LOG TOOLING_LOG")
+        sys.exit("Usage: ci_regressions.py prepare | verify NATIVE_LOG TOOLING_LOG")

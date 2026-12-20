@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
+ * Copyright (c) 2026 Cpt_Kirk
  * Copyright (c) 2026 andre68723 -- see docs/release-notes.md
  */
 function validateLayoutStructure(layout, { stored = false } = {}) {
@@ -219,4 +220,215 @@ function bindWidgetActions() {
   });
   window.addEventListener?.("resize", () => closeWidgetActions());
   document.addEventListener("scroll", () => closeWidgetActions(), true);
+}
+
+// First free position (scanning row by row in grid steps) where a new tile of
+// the given size overlaps no existing tile; falls back to the top left corner.
+function findFreeSpot(page, w, h) {
+  const rects = (page?.widgets || []).map((widget) => widget.rect).filter(Boolean);
+  const overlaps = (x, y) => rects.some((r) => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y);
+  for (let y = GRID; y + h <= CANVAS_HEIGHT; y += GRID) {
+    for (let x = GRID; x + w <= CANVAS_WIDTH; x += GRID) {
+      if (!overlaps(x, y)) return { x, y };
+    }
+  }
+  // No free space: cascade the new tile so it does not hide the previous ones completely.
+  const step = (rects.length % 8) * GRID;
+  return {
+    x: Math.max(0, Math.min(20 + step, CANVAS_WIDTH - w)),
+    y: Math.max(0, Math.min(20 + step, CANVAS_HEIGHT - h)),
+  };
+}
+
+function addWidget(type, options = {}) {
+  if (type === "camera_tile" && !cameraEditor.sourceSupported(options.cameraSource)) {
+    setStatus(t("cam.unavailable"), true);
+    return null;
+  }
+  layoutHistoryBoundary();
+  const page = selectedPage();
+  if (!page) return;
+  if (!requireLayoutCapacity({ widgets: 1, page })) return null;
+  if (isFixedPage(page)) {
+    setStatus(t("layout.status.energy_page_only"), true);
+    return null;
+  }
+  const sliderDomain = DEFAULT_SLIDER_ENTITY_DOMAIN;
+  const id = createWidgetIdForPage(page, type);
+  const entityId = typeof options.entityId === "string"
+    ? options.entityId
+    : type === "solar_forecast"
+      ? DEFAULT_SOLCAST_ENTITIES.remaining
+      : pickDefaultEntityForWidgetType(type, sliderDomain);
+  const secondaryEntityId = type === "heating_tile" ? pickDefaultSecondaryEntity("heating_tile", "sensor") : "";
+  const defaultW = type === "air_quality_tile" ? 360
+      : type === "solar_forecast" ? 460
+      : type === "car_widget" ? 280
+      : type === "wallbox_evcc" ? 360
+      : type === "bambu_printer" ? 360
+      : type === "energy_timeline" ? 420
+      : type === "energy_price_forecast" ? 460
+      : type === "parqet_portfolio" ? 360
+      : type === "stock_quotes" ? 340
+      : type === "todo_list" ? 360
+      : type === "media_player" ? 360
+      : type === "sonos_favorites" ? 360
+      : type === "cover_tile" ? 360
+      : (type === "scene_tile" || type === "binary_tile" || type === "select_tile" || type === "datetime_tile") ? 260
+      : type === "alarm_panel" ? CANVAS_WIDTH - 40
+      : (type === "lock_tile" || type === "alarm_tile") ? 300
+      : type === "room_tile" ? 400
+      : type === "climate_tile" ? 320
+      : type === "contact_tile" ? 240
+      : type === "camera_tile" ? 360
+      : type === "fan_tile" ? 360
+      : type === "vacuum_tile" ? 360
+      : (type === "light_tile" || type === "heating_tile" || type === "weather_tile" || type === "empty_tile") ? 300
+      : 220;
+  const defaultH = type === "air_quality_tile" ? 240
+      : type === "solar_forecast" ? 250
+      : type === "car_widget" ? 340
+      : type === "wallbox_evcc" ? 300
+      : type === "bambu_printer" ? 420
+      : type === "energy_timeline" ? 260
+      : type === "energy_price_forecast" ? 250
+      : type === "parqet_portfolio" ? 330
+      : type === "stock_quotes" ? 300
+      : type === "todo_list" ? 360
+      : type === "media_player" ? 280
+      : type === "sonos_favorites" ? 300
+      : type === "fan_tile" ? 90
+      : type === "camera_tile" ? 240
+      : type === "contact_tile" ? 80
+      : type === "alarm_panel" ? CANVAS_HEIGHT - 40
+      : (type === "select_tile" || type === "lock_tile" || type === "alarm_tile" || type === "datetime_tile") ? 100
+      : (type === "scene_tile" || type === "binary_tile") ? 90
+      : type === "room_tile" ? 200
+      : type === "climate_tile" ? 260
+      : type === "cover_tile" ? 90
+      : type === "vacuum_tile" ? 300
+      : (type === "light_tile" || type === "heating_tile" || type === "weather_tile" || type === "empty_tile") ? 260
+      : 120;
+  const sizeType = widgetSizeType({ type, display_mode: options.displayMode });
+  const sized = clampRectToCanvas({ x: 20, y: 20, w: defaultW, h: defaultH }, sizeType);
+  const spot = findFreeSpot(page, sized.w, sized.h);
+  const rect = clampRectToCanvas({ x: spot.x, y: spot.y, w: sized.w, h: sized.h }, sizeType);
+
+  const widget = {
+    id,
+    type,
+    title:
+      typeof options.title === "string" && options.title.trim() ? options.title.trim() : entityFriendlyName(entityId) || id,
+    entity_id: entityId,
+    secondary_entity_id: secondaryEntityId,
+    rect,
+  };
+  if (options.binding) widget.binding = { ...options.binding };
+  if (typeof options.displayMode === "string" && options.displayMode) {
+    widget.display_mode = options.displayMode;
+  }
+  autoGaugeName(widget);
+  if (type === "slider") {
+    widget.slider_entity_domain = DEFAULT_SLIDER_ENTITY_DOMAIN;
+    widget.slider_direction = String(entityId || "").startsWith("cover.") ? "bottom_to_top" : DEFAULT_SLIDER_DIRECTION;
+    widget.slider_accent_color = DEFAULT_SLIDER_ACCENT_COLOR;
+  }
+  if (type === "button") {
+    widget.button_mode = DEFAULT_BUTTON_MODE;
+    widget.button_accent_color = DEFAULT_BUTTON_ACCENT_COLOR;
+  }
+  if (type === "graph") {
+    widget.graph_line_color = DEFAULT_GRAPH_LINE_COLOR;
+    widget.graph_time_window_min = DEFAULT_GRAPH_TIME_WINDOW_MIN;
+  }
+  if (type === "solar_forecast") {
+    widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : t("titles.solar");
+    widget.forecast_today_entity_id = DEFAULT_SOLCAST_ENTITIES.today;
+    widget.forecast_tomorrow_entity_id = DEFAULT_SOLCAST_ENTITIES.tomorrow;
+    widget.forecast_day_3_entity_id = DEFAULT_SOLCAST_ENTITIES.day3;
+    widget.forecast_day_4_entity_id = DEFAULT_SOLCAST_ENTITIES.day4;
+    widget.forecast_day_5_entity_id = DEFAULT_SOLCAST_ENTITIES.day5;
+    widget.forecast_day_6_entity_id = DEFAULT_SOLCAST_ENTITIES.day6;
+    widget.forecast_day_7_entity_id = DEFAULT_SOLCAST_ENTITIES.day7;
+    widget.solar_forecast_bar_orientation = DEFAULT_SOLAR_FORECAST_BAR_ORIENTATION;
+  }
+  if (type === "car_widget") {
+    widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : t("titles.car");
+    widget.secondary_entity_id = "";
+    widget.tertiary_entity_id = "";
+  }
+  if (type === "bambu_printer") {
+    widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : t("titles.printer");
+  }
+  if (type === "room_tile") {
+    widget.secondary_entity_id = undefined;
+    delete widget.secondary_entity_id;
+    widget.room_entities = Array.isArray(options.roomEntities) ? options.roomEntities.slice(0, 7) : [];
+  }
+  if (type === "vacuum_tile") {
+    const battery = suggestVacuumBatterySensor(entityId);
+    if (battery) widget.battery_entity_id = battery;
+  }
+  if (type === "sonos_favorites") {
+    widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : t("titles.sonos");
+    widget.secondary_entity_id = DEFAULT_SONOS_FAVORITES_SENSOR;
+  }
+
+  if(type==="camera_tile"&&options.cameraSource){widget.camera_source=options.cameraSource;widget.camera_live=true;widget.entity_id="";}
+  page.widgets.push(widget);
+  editor.selectedWidgetId = id;
+  renderAll();
+  return widget;
+}
+
+// Where a copy of `rect` goes on `page`: right of the original, else below it, else the first free
+// spot (findFreeSpot() cascades when the page is full).
+function duplicateWidgetSpot(page, rect) {
+  const rects = (page?.widgets || []).map((widget) => widget.rect).filter(Boolean);
+  const free = (x, y) => x >= 0 && y >= 0 && x + rect.w <= CANVAS_WIDTH && y + rect.h <= CANVAS_HEIGHT &&
+    !rects.some((r) => x < r.x + r.w && x + rect.w > r.x && y < r.y + r.h && y + rect.h > r.y);
+  for (const [x, y] of [[rect.x + rect.w + GRID, rect.y], [rect.x, rect.y + rect.h + GRID]]) {
+    if (free(x, y)) return { x, y };
+  }
+  return findFreeSpot(page, rect.w, rect.h);
+}
+
+// Copies a widget with all its settings onto the same page, next to the original, and selects the copy.
+function duplicateWidget(widgetId = editor.selectedWidgetId) {
+  layoutHistoryBoundary();
+  const page = selectedPage();
+  const widget = page?.widgets?.find((w) => w.id === widgetId);
+  if (!page || !widget || isFixedPage(page)) return null;
+  if (widget.type === "camera_tile" && !cameraEditor.sourceSupported(widget.camera_source)) {
+    setStatus(t("cam.unavailable"), true);
+    return null;
+  }
+  if (!requireLayoutCapacity({ widgets: 1, page })) return null;
+  if (page.widgets.length >= MAX_WIDGETS_PER_PAGE) {
+    setStatus(t("layout.status.max_widgets_page", { max: MAX_WIDGETS_PER_PAGE }), true);
+    return null;
+  }
+  const copy = JSON.parse(JSON.stringify(widget));
+  copy.id = createWidgetIdForPage(page, copy.type);
+  const rect = copy.rect || { x: 0, y: 0, w: 120, h: 120 };
+  copy.rect = { ...rect, ...duplicateWidgetSpot(page, rect) };
+  page.widgets.splice(page.widgets.indexOf(widget) + 1, 0, copy);
+  editor.selectedWidgetId = copy.id;
+  renderAll();
+  setStatus(t("layout.status.widget_duplicated", { name: widgetDisplayLabel(copy) }));
+  return copy;
+}
+
+function deleteWidget() {
+  layoutHistoryBoundary();
+  const page = selectedPage();
+  if (!page || !editor.selectedWidgetId) return;
+  const widget = page.widgets.find((w) => w.id === editor.selectedWidgetId);
+  if (!widget) return;
+  const name = widgetDisplayLabel(widget);
+  if (!window.confirm(t("layout.widgets.confirm_delete", { name }))) return;
+  page.widgets = page.widgets.filter((w) => w.id !== editor.selectedWidgetId);
+  editor.selectedWidgetId = null;
+  renderAll();
+  offerUndo(t("layout.widgets.deleted_undo", { name }), () => layoutHistoryStep(-1));
 }

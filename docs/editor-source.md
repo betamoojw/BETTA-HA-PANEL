@@ -5,14 +5,13 @@
 [Use the web editor](editor.md) · [Entity search rules](development/entity-search.md) ·
 [Hardware-aware settings](development/hardware-capabilities.md)
 
-Serve plain HTML, CSS and JavaScript in `components/webui/www/`. The build preserves `index.html` and CMake load order
-and embeds three gzipped files from `build/<variant>/`. Browsers reload `index.html` and cache
-`app.<hash>.js` and `styles.<hash>.css` until the next build. CMake declares and copies the offline Alerts image.
-Refresh `www/img/doorbell-example.png` whenever `docs/img/gallery/gallery_doorbell_glow.png` changes.
+Serve `components/webui/www/` directly. CMake embeds gzip files from `build/<variant>/` including HTML, CSS, JS,
+the offline Alerts image and, on ETH-2RO, `board/panel86.js`. Browsers reload `index.html` and cache `app.<hash>.js` and
+`styles.<hash>.css` until the next build. Refresh `www/img/doorbell-example.png` when `docs/img/gallery/gallery_doorbell_glow.png` changes.
 
 ## Source map
 
-Key files relative to `www/` follow `index.html` order. See that file for the full list.
+Key files relative to `www/` follow `index.html` order.
 
 ```text
 styles.css                 Base editor, canvas and shared layout preview
@@ -58,10 +57,16 @@ js/sensor-list.js          Bounded Sensor lists and shared ordered entity picker
 js/optional-entities.js    Role-based optional bindings and editable Room rows
 js/energy-timeline-colors.js  Energy flow palette, compact controls and HEX editing
 js/tile-previews.js        Solar, car, Sonos, tilePreviewMarkup and house page grid
-js/layout-history.js       Bounded layout/selection snapshots, edit grouping and Undo/Redo
-js/widget-actions.js       Validated page transfers, widget menu and target dialog
+js/layout-history.js       Bounded layout/selection snapshots, edit grouping, Undo/Redo and deletion toast
+js/widget-actions.js       Placement, creation, duplication, deletion, menu and validated transfer dialog
 js/energy-canvas-preview.js   Energy page schematic preview
-js/canvas.js               Page list, canvas, Inspector and page/widget operations
+js/page-editor.js          Page order, editing, panel follow, House and Energy settings
+js/widget-list.js          Translated widget names, filtering and list selection
+js/inspector-fields.js     Entity choices, metadata and conditional fields
+js/inspector-render.js     Page and widget selection, model to form
+js/inspector-apply.js      Field validation, live edits and form to model
+js/layout-io.js            Save, export and import with device limits
+js/canvas.js               Editor refresh, previews, pointer capture, resizing and overlap marks
 js/inspector-layout.js     Tabs, optional groups, wrapping entity fields and Appearance fit
 js/room-import.js          Area picker, role assignment dialog with preview and zone layout
 js/bind.js                 Event binding, startup and bootstrap
@@ -80,24 +85,21 @@ js/main.js                 Calls userBootstrap() after all scripts load
 
 ## Adding a file
 
-Classic scripts share global scope. Only earlier definitions are available at top level. `bundle_assets.py`
-preserves order, inserts semicolon boundaries and reuses runs of English translation keys across catalogs.
-Unmatched keys and unrecognized formats stay intact.
+Classic scripts share global scope. Top-level code can use only earlier definitions. `bundle_assets.py` preserves order,
+adds semicolons and shares English key runs across catalogs, leaving unmatched keys and unknown formats intact.
 
 1. Create the file with the existing licence header under `www/js/` or `www/css/`.
 2. Match `WEBUI_JS_SOURCES` in `components/webui/CMakeLists.txt` to `<script>` order in `www/index.html`.
    Match `WEBUI_CSS_SOURCES` to `<link>` cascade order, with style files after `styles.css` and `css/editor-refinements.css`.
-3. Run `scripts/check.sh`. It rejects mismatched lists, tags or `www/js/` contents and broken bundles.
-   `tools/check_web.py` checks order, syntax, fingerprints and gzip round-trips. Handwritten sources warn above
-   800 lines and fail above 2,999. `node --test tests/webui/*.test.mjs` uses `load_editor.mjs` to load scripts
-   in `index.html` order in a Node `vm` with a small DOM stub, skipping only the `main.js` browser bootstrap.
+3. Run `scripts/check.sh`. Its `tools/check_web.py` checks lists, tags, files, order, syntax, fingerprints and gzip round-trips.
+   Handwritten sources warn above 800 lines and fail above 2,999. `node --test tests/webui/*.test.mjs` uses `load_editor.mjs`
+   to run scripts in HTML order in a Node `vm` with a DOM stub, skipping only the `main.js` browser bootstrap.
 
 ## Local test server
 
-Run `scripts/editor_local.sh` with Python's standard library, without a panel, HA or ESP-IDF. It forwards
-arguments and signals to `tools/editor_local.py`. Press Enter to open the browser or use the printed URL
-(default `http://127.0.0.1:8766/`). Non-interactive starts only print it. `/` uses the startup view without `ui`.
-The toolbar marks the test environment. Refresh after source edits. Ctrl+C stops the server.
+Run `scripts/editor_local.sh` with Python alone (no panel, HA or ESP-IDF). It forwards arguments and signals to `tools/editor_local.py`.
+Press Enter or visit the printed URL (default `http://127.0.0.1:8766/`). Non-interactive starts only print it.
+Without `ui`, `/` uses the startup view. The toolbar identifies the demo. Refresh after edits. Ctrl+C stops the server.
 
 The eleven-page wide demo reuses Gallery and documentation templates and synthetic states for all widgets,
 extra Inspector bindings and house, energy and alarm dashboards. Stocks & ETFs compares List, Charts and cards
@@ -107,10 +109,8 @@ on the same sensors. Search offers ten quotes including unbound ones. **Save** d
 - `--variant panel4|panel86-v1|panel86-v3|panel10|paneljc|paneljc-v2|tab5|panels3|panels3-ws4` selects geometry
   and capabilities. S3 includes Wallbox, printer, forecast and Energy pages on a 480 × 360 canvas.
 - `--demo all` selects the wide default. `--demo compact` saves separately and defaults on Panel4, ETH-2RO and S3.
-- `--fixture path/to/layout.json` replaces the demo layout. Omit the `states` array to use demo readings.
-  Bindings absent from the demo then lack readings.
-- `--state-file path` isolates saves (normally separate per variant). Existing saves override fixtures
-  until `--reset` replaces them with the chosen or default fixture.
+- `--fixture path/to/layout.json` loads a layout. Omitting `states` supplies readings only for demo bindings.
+- `--state-file path` separates saves (per variant by default). Saves override fixtures until `--reset` reloads the chosen or default fixture.
 - `--port 0` finds a free port. See [Offline network demo](development/tools.md#offline-network-demo)
   for Windows startup, scenarios, clock controls and Playwright.
 - `--ui spike` opens the bundled prototype and enables **View** for comparison with Classic.
@@ -206,7 +206,7 @@ unsupported controls. Use explicit shared Gallery classes unchanged in documenta
   from its body with a blank line, never a colon. Standalone bold headings render separately from paragraphs.
   Hidden groups add no help. Keep warnings and status visible (`warn`/`no-shorten`) and settings summaries
   in sentences. Modal keys bypass editor shortcuts. The spike shares help popups with its own presentation.
-- **Energy timeline and Room extras** in `js/canvas.js` use `js/layout-model.js` validation matching
+- **Energy timeline and Room extras** in `js/inspector-apply.js` use `js/layout-model.js` validation matching
   `layout_validate.c`. An extra must belong to the card and match the mode's domain.
 - **Sound** has its own page on audio boards only. Tests use the selected volume even when disabled or muted at night.
 

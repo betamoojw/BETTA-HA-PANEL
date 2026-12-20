@@ -55,6 +55,12 @@ set(WEBUI_JS_SOURCES
     js/layout-history.js
     js/widget-actions.js
     js/energy-canvas-preview.js
+    js/page-editor.js
+    js/widget-list.js
+    js/inspector-fields.js
+    js/inspector-render.js
+    js/inspector-apply.js
+    js/layout-io.js
     js/canvas.js
     js/inspector-layout.js
     js/room-import.js

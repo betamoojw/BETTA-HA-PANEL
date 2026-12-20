@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
+ * Copyright (c) 2026 Cpt_Kirk
  * Copyright (c) 2026 andre68723 -- see docs/release-notes.md
  */
 // Layout JSON and selection only: no HA readings, credentials or view settings.
@@ -136,4 +137,26 @@ function bindLayoutHistory() {
     });
   });
   layoutHistoryControls();
+}
+
+// Page and widget deletions offer the same short-lived shortcut to the history step.
+let pendingUndo = null;
+let undoTimeoutId = null;
+const UNDO_TOAST_MS = 8000;
+
+function hideUndoToast() {
+  if (undoTimeoutId) {
+    clearTimeout(undoTimeoutId);
+    undoTimeoutId = null;
+  }
+  pendingUndo = null;
+  if (el.undoToast) el.undoToast.classList.add("hidden");
+}
+
+function offerUndo(message, restore) {
+  pendingUndo = restore;
+  if (el.undoToastText) el.undoToastText.textContent = message;
+  if (el.undoToast) el.undoToast.classList.remove("hidden");
+  if (undoTimeoutId) clearTimeout(undoTimeoutId);
+  undoTimeoutId = window.setTimeout(hideUndoToast, UNDO_TOAST_MS);
 }

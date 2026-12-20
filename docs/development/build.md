@@ -44,13 +44,13 @@ shasum -a 256 release/network_adapter_esp32c6_3.1.0.bin   # 4ac31b47eb3bf7e239e6
 
 The build embeds it and the P4 updates the C6 over SDIO when needed. Without the file the build warns and skips that
 updater ([adapter policy](https://github.com/andre68723/BETTA-HA-PANEL/blob/main/release/README.md#esp-hosted-c6-firmware-source)).
-On `panel10`, `panel86-v1` and `panel86-v3`, the build validates and losslessly compresses the bundled image with `tools/pack_c6_image.py`.
+On `tab5`, `panel10`, `panel86-v1` and `panel86-v3`, the build validates and losslessly compresses the bundled image with `tools/pack_c6_image.py`.
 The updater expands it in PSRAM only when versions differ, checks its exact length and SHA256 before transfer,
 and releases the buffer on completion or failure. Other profiles retain their existing embedding.
 Regression checks: `python -m unittest discover -s tests/tools -p test_pack_c6_image.py` and `tools/test_host.sh`
 (the native decoder checks need zlib development files, or the fetched zlib component).
 
-These three profiles generate lossless LZ4 versions of notification/light bitmaps during
+Panel10 and both ETH-2RO profiles generate lossless LZ4 versions of notification/light bitmaps during
 configuration. Their defaults enable the required `CONFIG_LV_USE_LZ4`, `CONFIG_LV_USE_LZ4_INTERNAL`
 and `CONFIG_LV_BIN_DECODER_RAM_LOAD`. For an existing build,
 back up its sdkconfig and regenerate from the maintained defaults. Compare

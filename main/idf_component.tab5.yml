@@ -20,6 +20,10 @@ dependencies:
       - if: "target in [esp32p4]"
   espressif/esp_lvgl_adapter:
     version: "0.7.9"
+  # Keep the BSP's touch and LVGL port at the locked versions when esp_video re-solves.
+  espressif/esp_lcd_touch_gt911: "1.2.1"
+  espressif/esp_lvgl_port: "2.9.0"
+  espressif/zlib: "1.4.0"
   espressif/esp_codec_dev:
     version: "1.6.2"
   lvgl/lvgl:

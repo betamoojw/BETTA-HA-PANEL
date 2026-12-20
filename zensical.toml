@@ -179,6 +179,7 @@ nav = [
       { "Panel10 dual-camera validation" = "development/panel10-dual-camera-validation.md" },
       { "Panel10 camera trace on COM24" = "development/panel10-camera-trace-validation.md" },
       { "Panel10 camera polling on COM24" = "development/panel10-camera-polling-validation.md" },
+      { "Panel10 size optimization on COM24" = "development/panel10-size-com24-validation.md" },
       { "UI performance" = "development/ui-performance.md" },
       { "Security implementation" = "security-implementation.md" },
       { "Widget anatomy" = "widget-anatomy.md" },

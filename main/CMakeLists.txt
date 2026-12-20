@@ -575,7 +575,12 @@ if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
     set(otto_source "${CMAKE_CURRENT_BINARY_DIR}/otto_assets.c")
     file(GLOB otto_inputs "${PROJECT_DIR}/main/ui/assets/otto/*")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${otto_inputs} "${PROJECT_DIR}/tools/generate_otto_assets.py")
-    execute_process(COMMAND ${PYTHON} "${PROJECT_DIR}/tools/generate_otto_assets.py" --embed "${otto_source}" COMMAND_ERROR_IS_FATAL ANY)
+    set(otto_options "")
+    if(CONFIG_APP_PANEL_VARIANT_10INCH_1280)
+        set(otto_options --compact)
+    endif()
+    execute_process(COMMAND ${PYTHON} "${PROJECT_DIR}/tools/generate_otto_assets.py" --embed "${otto_source}" ${otto_options}
+        COMMAND_ERROR_IS_FATAL ANY)
     target_sources(${COMPONENT_LIB} PRIVATE "${otto_source}")
     target_sources(${COMPONENT_LIB} PRIVATE "xiaozhi/xiaozhi_audio.c" "xiaozhi/xiaozhi_wake.c" "xiaozhi/xiaozhi_duplex.c")
     target_sources(${COMPONENT_LIB} PRIVATE "xiaozhi/xiaozhi_spectrum.c" "xiaozhi/xiaozhi_spectrum_dsp.c"
@@ -694,9 +699,8 @@ endif()
 
 if(HOSTED_C6_FW_BIN)
     set(HOSTED_C6_FW_EMBED "${HOSTED_C6_FW_EMBED_DIR}/hosted_c6_fw.bin")
-    # The voice profiles already depend on zlib.
-    # Keep other profiles' embedding and dependency sets unchanged.
-    if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
+    # Tab5 and the voice profiles already link zlib. Unpack only for a C6 update.
+    if(CONFIG_APP_FEATURE_VOICE_ASSISTANT OR CONFIG_APP_PANEL_VARIANT_TAB5_1280)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${HOSTED_C6_FW_BIN}" "${CMAKE_SOURCE_DIR}/tools/pack_c6_image.py")
         execute_process(COMMAND "${PYTHON}" "${CMAKE_SOURCE_DIR}/tools/pack_c6_image.py"

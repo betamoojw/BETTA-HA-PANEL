@@ -158,11 +158,11 @@ plus separate DSI kit is no longer the panel10 target. Earlier tests are recorde
 
 ## Tab5 BSP override
 
-Tab5 takes `m5stack_tab5` 1.3.3 from `third_party/espressif__m5stack_tab5`.
-Its manifest pins `esp_codec_dev` 1.6.2, matching the Waveshare and JC profiles.
-The local source carries forward BETTA's null display-configuration guard and
-uses the BSP's default DSI lane rate for the detected panel. Archive provenance
-and the Apache-2.0 license are in that directory.
+Tab5 uses `m5stack_tab5` 1.3.3 from `third_party/espressif__m5stack_tab5` (provenance and Apache-2.0 license included).
+The BSP keeps BETTA's null display-configuration guard, the detected panel's default DSI lane rate
+and `esp_codec_dev` 1.6.2. The app pins `esp_lcd_touch_gt911` 1.2.1 and `esp_lvgl_port` 2.9.0
+to keep camera dependency resolution from changing the display stack. The C6 updater reuses zlib 1.4.0.
+Tab5 uses station and setup AP for mDNS. Panel10 keeps a third interface for optional IP101 Ethernet.
 
 ## Patches to fetched components
 

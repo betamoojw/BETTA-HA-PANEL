@@ -715,7 +715,7 @@ dependencies:
       require: private
       version: '>=5.1'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.4.0
   idf:
@@ -770,7 +770,9 @@ direct_dependencies:
 - espressif/esp_codec_dev
 - espressif/esp_hosted
 - espressif/esp_lcd_touch
+- espressif/esp_lcd_touch_gt911
 - espressif/esp_lvgl_adapter
+- espressif/esp_lvgl_port
 - espressif/esp_sccb_intf
 - espressif/esp_video
 - espressif/esp_websocket_client
@@ -779,9 +781,10 @@ direct_dependencies:
 - espressif/mdns
 - espressif/mqtt
 - espressif/usb
+- espressif/zlib
 - idf
 - joltwallet/littlefs
 - lvgl/lvgl
-manifest_hash: 846efe6e2c966d4beefd79eb07f5bd9b44541f9966a2b6b780af219d0db918d2
+manifest_hash: ced53d0096be8cc7089478445e99ebcc55dc7ee30b1ee62894b882493c138ef5
 target: esp32p4
 version: 3.0.0

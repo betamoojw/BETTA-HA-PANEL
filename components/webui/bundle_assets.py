@@ -13,6 +13,25 @@ import sys
 from pathlib import Path
 
 
+def string_table(literal: bytes, *, handwritten=False):
+    """Accept only plain, ordered string properties in the expected JSON format."""
+    try:
+        text = literal.decode("utf-8").replace("\r\n", "\n")
+        table = json.loads(text)
+    except ValueError:
+        return None
+    # JS enumerates integer keys first and treats __proto__ specially in object literals.
+    if not isinstance(table, dict) or any(k.isdigit() or k == "__proto__" or not isinstance(v, str)
+                                          for k, v in table.items()):
+        return None
+    # Exact round-trip excludes duplicate properties and non-canonical escapes.
+    expected = json.dumps(table, ensure_ascii=False, indent=2)
+    if handwritten:
+        lines = expected.split("\n")[1:-1]
+        expected = "{\n\n" + "\n".join("  " + line for line in lines) + "\n\n  }"
+    return table if text == expected else None
+
+
 def generated_catalog(script: str, source: bytes):
     """Recognize only the standalone JSON assignments written by generate_i18n.py."""
     match = re.fullmatch(r"js/i18n-([a-z0-9-]+)\.js", script)
@@ -26,26 +45,62 @@ def generated_catalog(script: str, source: bytes):
     body = body.strip()
     if not (body.startswith(prefix) and body.endswith(b";")):
         return None
-    try:
-        literal = body[len(prefix):-1].decode("utf-8").replace("\r\n", "\n")
-        table = json.loads(literal)
-    except ValueError:
+    table = string_table(body[len(prefix):-1])
+    return (header + end, language, table) if table is not None else None
+
+
+def primary_catalog(script: str, source: bytes):
+    """Split only the first en/de literal. Leave later assignments in their original order."""
+    if script == "js/i18n.js":
+        opening, closing = b"const WEB_I18N_BUILTIN = {\n  en: ", b"\n};"
+    elif script == "js/i18n-de.js":
+        opening, closing = b"Object.assign(WEB_I18N_BUILTIN, {\n  de: ", b"\n});"
+    else:
         return None
-    # Exact generator output excludes duplicate properties, executable JS and other formats.
-    # JS enumerates integer keys first and treats __proto__ specially in object literals.
-    if not isinstance(table, dict) or any(k.isdigit() or k == "__proto__" or not isinstance(v, str)
-                                          for k, v in table.items()):
+    header, end, body = source.partition(b"*/")
+    body = body.replace(b"\r\n", b"\n").lstrip()
+    if not header.startswith(b"/*") or not body.startswith(opening):
         return None
-    if json.dumps(table, ensure_ascii=False, indent=2) != literal:
+    literal, stop, tail = body[len(opening):].partition(closing)
+    table = string_table(literal, handwritten=True)
+    if not stop or table is None:
         return None
-    return header + end, language, table
+    return header + end + b"\n" + opening, literal, table, closing, tail
+
+
+def indexed_table(table, english):
+    """Encode consecutive English keys as slice bounds, retaining other keys verbatim."""
+    order = []
+    for key in table:
+        index = english.get(key)
+        if index is None:
+            order.append(key)
+        elif order and isinstance(order[-1], list) and order[-1][1] == index:
+            order[-1][1] += 1
+        else:
+            order.append([index, index + 1])
+    values = json.dumps(list(table.values()), ensure_ascii=False, separators=(",", ":"))
+    keys = json.dumps(order, ensure_ascii=False, separators=(",", ":"))
+    return (f'((values) => Object.fromEntries({keys}\n'
+            '  .flatMap(k => typeof k === "string" ? [k] : bundledEnglishKeys.slice(...k))\n'
+            f'  .map((key, i) => [key, values[i]])))({values})').encode("utf-8")
 
 
 def bundle_scripts(www: Path, scripts: list[str]) -> bytes:
     parts = [b"/* Generated from modular www/js sources. Do not edit. */\n"]
     base = None
+    english = None
     for script in scripts:
         source = (www / script).read_bytes()
+        primary = primary_catalog(script, source)
+        if primary:
+            prefix, literal, table, closing, tail = primary
+            if script == "js/i18n.js":
+                # Capture the original order before any extension can mutate the English table.
+                english = {key: i for i, key in enumerate(table)}
+                source = prefix + literal + closing + b"\nlet bundledEnglishKeys = Object.keys(WEB_I18N_BUILTIN.en);" + tail
+            elif english:
+                source = prefix + indexed_table(table, english) + closing + tail
         catalog = generated_catalog(script, source)
         if catalog is None:
             base = None  # An arbitrary script can modify any earlier table.
@@ -54,6 +109,8 @@ def bundle_scripts(www: Path, scripts: list[str]) -> bytes:
             keys = list(table)
             if base is None:
                 base = language, keys
+                if english:
+                    source = header + f'\nWEB_I18N_BUILTIN["{language}"] = '.encode() + indexed_table(table, english) + b";"
             elif keys == base[1]:
                 values = json.dumps(list(table.values()), ensure_ascii=False, separators=(",", ":"))
                 source = header + (f'\n{{\n  const values = {values};\n'
@@ -61,6 +118,8 @@ def bundle_scripts(www: Path, scripts: list[str]) -> bytes:
                                    f'  Object.keys(WEB_I18N_BUILTIN["{base[0]}"]).forEach((key, i) => {{\n'
                                    '    table[key] = values[i];\n  });\n}\n').encode("utf-8")
         parts.extend((f"\n;/* {script} */\n".encode(), source, b"\n"))
+    if english is not None:
+        parts.append(b"\n;bundledEnglishKeys = null;\n")
     return b"".join(parts)
 
 

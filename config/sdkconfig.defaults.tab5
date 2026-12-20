@@ -9,6 +9,10 @@
 
 CONFIG_APP_PANEL_VARIANT_TAB5_1280=y
 
+# Only Wi-Fi station and setup AP are present on Tab5.
+CONFIG_MDNS_MAX_INTERFACES=2
+# CONFIG_MDNS_PREDEF_NETIF_ETH is not set
+
 # Built-in SC2356 (SC202CS driver): duty-cycled ambient light and presence sensing.
 # The feature is available in Settings, but defaults off until calibrated on hardware.
 CONFIG_APP_FEATURE_AMBIENT_CAMERA=y

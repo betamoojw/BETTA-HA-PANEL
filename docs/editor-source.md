@@ -113,9 +113,10 @@ only while the Layout pane is visible; rotation metadata never resizes or replac
 Static storage validation accepts wider saved layouts on load, while PUT enforces the current-width page
 budget and the total widget cap.
 
-The scripts are classic scripts sharing one global scope, run in `<script>` order: top-level code may only use what an
-earlier file defines (calls inside functions run later). `bundle_assets.py` keeps that order and inserts semicolon
-boundaries; `tools/check_web.py` checks order, syntax, fingerprinted names and gzip round-trips.
+Classic scripts share one global scope. Top-level code can only use earlier definitions.
+`bundle_assets.py` preserves script order and inserts semicolon boundaries. It reuses runs of English
+translation keys in other languages, preserving unmatched keys and unrecognized script formats.
+`tools/check_web.py` checks order, syntax, fingerprinted names and gzip round-trips.
 
 ## Adding a file
 

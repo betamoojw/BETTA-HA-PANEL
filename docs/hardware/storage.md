@@ -57,9 +57,10 @@ Settings publish a new generation only after its complete secret record is commi
 `main/CMakeLists.txt` embeds `release/network_adapter_esp32c6_<version>.bin` in the P4 app.
 The 3.1.0 artifact fetched on 2026-11-23 is 1,472,016 bytes, SHA256
 `4ac31b47eb3bf7e239e657173dcb317433a2cc7799a4ec518aeda9856d06d614`.
-Panel10 and both ETH-2RO profiles use BC6Z. The compressed artifact above is 869,719 bytes.
-The updater restores it in PSRAM
-and verifies its length and SHA256 before transfer. Other profiles embed the raw image.
+Tab5, Panel10 and both ETH-2RO profiles use BC6Z. The compressed artifact above is 869,719 bytes.
+Only an actual C6 update needs the contiguous 1,472,016-byte PSRAM buffer and temporary
+zlib state. The updater checks the decoded length and SHA256 before transfer and frees the
+buffer on success or failure. Other profiles embed the raw image.
 An earlier local 3.1.0 artifact was 1,385,536 bytes; that is a historical measurement,
 not the current payload budget. Release assets can change under the same version name:
 verify the file hash against the [build instructions](../development/build.md#set-up).
@@ -84,7 +85,7 @@ The app contains the firmware, editor and built-in assets:
 
 | Item | Storage in the app |
 | --- | --- |
-| ESP-Hosted C6 firmware | Raw 3.1.0 artifact above: 1,472,016 bytes; verify the exact artifact hash |
+| ESP-Hosted C6 firmware | For the 3.1.0 artifact above, 869,719 bytes with BC6Z or 1,472,016 bytes raw |
 | Fonts | Five TrueType subsets, rendered at runtime by `lv_tiny_ttf`; no per-size bitmap fonts |
 | Web editor | Gzip-compressed HTML, CSS and JavaScript |
 | Built-in images | Light-color images and boot splash PNG |
@@ -106,6 +107,32 @@ The size overlay `config/sdkconfig.defaults.size` enables `CONFIG_COMPILER_OPTIM
 It makes debugging harder, changes timing and has not had a full on-device regression, so it is not the default.
 Moving the C6 payload into a separate partition would require a partition-layout change and USB installation;
 it would reduce duplicated app storage, not the runtime RAM used by the P4.
+
+## Panel10 code and animations
+
+Panel10 uses `-Os` and ESP-IDF's `CONFIG_COMPILER_SAVE_RESTORE_LIBCALLS` to share
+register save/restore sequences. Check the IRAM cost in the linked ELF and exercise
+camera and voice timing on hardware when changing compiler profiles.
+
+The build repacks the 21 assistant GIFs using the five-bit minimum code size of their
+32-color palette. This saves 48,838 bytes without a second decompression step.
+`tests/tools/test_otto_assets.py` checks the source hashes, frame pixels, durations and loop settings.
+
+## Panel10 and Tab5 size comparison
+
+Local ESP-IDF 6.1.1 builds on 2026-12-20 used the same partition tables and
+C6 artifact as the `158c6bf` baseline. The shared editor assets fell from
+651,748 to 625,155 bytes. All figures below are in bytes.
+
+| Board | Baseline BIN | Optimized BIN | Free per OTA slot | Linked IRAM change | Linked DRAM change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Panel10 | 6,799,584 | 6,653,744 | 162,000 | −4,096 | 0 |
+| Tab5 | 6,813,824 | 6,188,896 | 626,848 | 0 | −56 |
+
+The [Panel10 check on COM24](../development/panel10-size-com24-validation.md)
+compares runtime memory with the previously installed image. Tab5 has build and
+host coverage only. An actual C6 update on Tab5 still needs a hardware check
+of the temporary PSRAM allocation and its release.
 
 ## Panel10 bitmap compression
 

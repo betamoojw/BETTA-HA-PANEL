@@ -41,7 +41,38 @@ class BundledCatalogTests(unittest.TestCase):
         bundled = bundle.bundle_scripts(WEBUI / "www", locales)
         # Compare ordered JSON bytes after every language extension (including users and license).
         self.assertTrue(evaluated_tables(direct) == evaluated_tables(bundled))
-        self.assertGreater(len(gzip.compress(direct, 9)) - len(gzip.compress(bundled, 9)), 10 * 1024)
+        # The five generated catalogs alone used to save about 59 KiB.
+        self.assertGreater(len(gzip.compress(direct, 9)) - len(gzip.compress(bundled, 9)), 76 * 1024)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed for JavaScript semantics")
+    def test_primary_keys_survive_extensions_new_properties_and_reordering(self):
+        files = {
+            "js/i18n.js": (b'/* English */\nconst WEB_I18N_BUILTIN = {\n  en: {\n\n'
+                           b'    "a": "A",\n    "b": "B",\n    "c": "C"\n\n  }\n};\n'
+                           b'delete WEB_I18N_BUILTIN.en.a;'),
+            "js/i18n-de.js": (b'/* German */\nObject.assign(WEB_I18N_BUILTIN, {\n  de: {\n\n'
+                              b'    "b": "b",\n    "c": "c",\n    "extra": "",\n    "a": "a"\n\n  }\n});\n'
+                              b'WEB_I18N_BUILTIN.de.extra = "updated";').replace(b"\n", b"\r\n"),
+            "js/extension.js": b'WEB_I18N_BUILTIN.en = {d: "replacement"};',
+            "js/i18n-es.js": fixture("es", {"c": "1", "extra": "2", "a": "3", "b": "4"}),
+            "js/i18n-fr.js": fixture("fr", {"c": "5", "extra": "6", "a": "7", "b": "8"}),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            www = Path(directory)
+            (www / "js").mkdir()
+            for path, contents in files.items():
+                (www / path).write_bytes(contents)
+            bundled = bundle.bundle_scripts(www, list(files))
+        self.assertEqual(evaluated_tables(b"\n".join(files.values())), evaluated_tables(bundled))
+        self.assertIn(b"/* German */", bundled)
+        self.assertNotIn(b'"extra": ""', bundled)
+
+    def test_unrecognized_handwritten_catalog_is_not_rewritten(self):
+        source = b'/* English */\nconst WEB_I18N_BUILTIN = {\n  en: {\n\n    "a": "A"\n\n  }\n};'
+        for replacement in (b'"a": getText()', b'"a": "a",\n    "a": "duplicate"',
+                            b'"__proto__": "special"', b'"1": "numeric"'):
+            with self.subTest(replacement=replacement):
+                self.assertIsNone(bundle.primary_catalog("js/i18n.js", source.replace(b'"a": "A"', replacement)))
 
     def test_unknown_or_ambiguous_sources_pass_through(self):
         source = fixture("fr", {"a": "first", "b": "last"})

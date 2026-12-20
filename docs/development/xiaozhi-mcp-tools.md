@@ -7,7 +7,8 @@ commit `c435f99a88066029ec2dbd2d758c8cc9d051565b`.
 
 ## Inventory
 
-The assistant on `panel10`, `panel86-v1` and `panel86-v3` uses the same tool inventory.
+`panel10`, `panel86-v1` and `panel86-v3` share this inventory. Other variants lack
+assistant audio support and report no device-tool capabilities.
 
 | Group | Tools |
 | --- | --- |
@@ -16,179 +17,131 @@ The assistant on `panel10`, `panel86-v1` and `panel86-v3` uses the same tool inv
 | Board | `self.knx.get_status`, `self.knx.list_objects`, `self.knx.get_object`, `self.knx.set_object`, `self.knx.read`, `self.knx.write` |
 | User Only | `self.get_system_info`, `self.reboot`, `self.upgrade_firmware`, `self.screen.get_info` |
 
-Common tools are listed before board tools for a stable cloud prompt prefix.
-User Only Tools are omitted by default and serialized with
-`annotations.audience = ["user"]` when requested. Other variants return no
-device-tool capabilities because their assistant audio path is unsupported.
-
-The upstream camera, snapshot upload, remote image preview and asset-download
-URL tools are not registered. The local panel lacks the corresponding safe
-camera/upload/preview/asset runtime contracts; listing unsupported tools would
-mislead the model.
+Common tools precede board tools to keep the cloud prompt prefix stable.
+The panel lacks safe runtime support for upstream camera, snapshot upload,
+remote image preview and asset-download URL tools, so it omits them.
 
 ## Dispatch
 
-`main/knx/knx_mcp.c` owns JSON-RPC dispatch, schema validation, bounded
-`tools/list` pagination and the ordered inventory. It supports `initialize`,
-`ping`, `tools/list` and `tools/call`. Unknown properties, duplicate
-properties, wrong types and out-of-range integers are rejected.
+`main/knx/knx_mcp.c` dispatches JSON-RPC `initialize`, `ping`, `tools/list` and
+`tools/call`. It orders and paginates the inventory in bounded responses. Schema
+validation rejects unknown or duplicate properties, wrong types and out-of-range integers.
 
-`main/xiaozhi/xiaozhi_mcp_tools.c` adapts supported calls to existing project
-services. Tool callbacks run in the assistant worker, never the WebSocket event
-task. Theme changes publish a UI rebuild event, and storage operations run
-outside the display lock.
+`main/xiaozhi/xiaozhi_mcp_tools.c` adapts calls to existing services. Callbacks
+run in the assistant worker, never the WebSocket event task. Theme changes post a
+UI rebuild event. Storage runs outside the display lock. Keep explicit fallbacks
+for unsupported variants in the adapter file. Weak fallbacks in the dispatcher
+can cause the static-library linker to omit the supported board adapter.
 
-The dispatcher requires the adapter symbols from that translation unit. Do not
-define weak unsupported fallbacks in the dispatcher: the static-library linker
-can resolve its references to those fallbacks and omit the supported board adapter.
-Other variants use the explicit unsupported implementation in the adapter file.
-
-The port tightens two upstream boundaries:
-
-- a user-only call is rejected until the current initialized connection has
-  requested a list with `withUserTools: true`; disconnect and `initialize`
-  clear this opt-in;
-- `self.upgrade_firmware.url` is required and uses the existing bounded HTTPS
-  OTA path instead of accepting the upstream accidental description-as-default.
-
-The audience annotation and list opt-in are protocol signals, not proof of a
-separate local user identity. They prevent accidental/default model access but
-do not replace trust in the paired Xiaozhi service.
+By default, `tools/list` omits User Only Tools. Setting `withUserTools: true` lists them
+with `annotations.audience = ["user"]`. User-only calls fail until the current initialized
+connection requests that list. Disconnect and `initialize` clear the opt-in. These
+protocol signals prevent accidental model access but cannot authenticate a separate
+local user. The panel still relies on trust in the paired Xiaozhi service.
+`self.upgrade_firmware.url` is required for the existing bounded HTTPS OTA path.
+The port removes the accidental upstream default of using the description as the URL.
 
 ## Home Assistant queries
 
-`self.ha.list_entities` discovers only entity bindings in the saved panel layout:
-widgets and their secondary bindings, house rooms, explicit energy sources and
-alerts. It shares `ha_layout_entities_collect()` with HA subscriptions. Entities
-seen only in editor searches, settings-only top-bar/saver bindings and implicit
-HA Energy statistics are not exposed. `self.ha.get_entity` rechecks this allowlist
-on every call, so removing an entity from the layout revokes access immediately.
-Queries expose no token or HA URL, and send no HA request or config write.
+`self.ha.list_entities` shares `ha_layout_entities_collect()` with HA subscriptions.
+Only saved layout bindings qualify, including widgets and secondary bindings,
+house rooms, explicit energy sources and alerts. Editor-only search results,
+settings-only top-bar/saver bindings and implicit HA Energy statistics are excluded.
+`self.ha.get_entity` rechecks this allowlist on every call. Removing a layout entity
+immediately revokes read and control access. Queries send no HA request or config write.
 
-Discovery supports optional `search` (ID or HA friendly name), exact `domain`,
-`limit` (1–5) and `offset`. Results sort by ID and include `next_offset`, `has_more`
-and `layout_signature`. Continuations must repeat the signature and filters;
-a changed entity set returns an error requiring discovery from offset zero.
-An exhausted collector fails closed instead of returning a silently partial scope.
-The default maximum page is five entities; serialized data stays within 2,800
-bytes before MCP string escaping. Large ID/state scratch buffers use PSRAM.
+Discovery accepts optional `search` (ID or HA friendly name), exact `domain`,
+`offset` and `limit` (1–5, default 5). Results sort by ID. While `has_more` is true,
+use `next_offset` with the same `layout_signature` and filters. If the entity set
+changes, the call fails and discovery must restart at offset zero. Collector
+saturation fails closed. ID/state scratch buffers use PSRAM. Serialized data
+stays within 2,800 bytes before MCP string escaping.
 
-Each query reads the current shared HA model. Existing WebSocket subscriptions
-update values and names, including attribute-only updates. Removed HA entities
-become `unavailable` in both the compact stream and fallback event paths.
-`connected`, `sync_complete`, `state_revision` and `consistent` describe the
-sample; retry a non-consistent sample. Per-entity `known`, `valid` and `stale`
-distinguish missing, unknown/unavailable and disconnected/unsynchronized data.
-Cached values are not a fresh HA round trip or evidence of physical actuation.
-Detail timestamps distinguish panel receipt uptime from HA Unix change time.
+Queries read the shared HA model. WebSocket subscriptions refresh values and
+names, including attribute-only changes. Both the compact and fallback event
+streams mark removed entities `unavailable`. Check `connected`, `sync_complete`
+and `state_revision`. Retry if `consistent` is false. Per-entity `known`, `valid`
+and `stale` distinguish missing, unknown/unavailable and disconnected/unsynced data.
+Detail timestamps separate panel receipt uptime from HA Unix change time.
 
-Details contain selected scalar operational attributes, with
-`attributes_complete: false`; the panel cache is already compacted. Tokens,
-camera/media URLs and arbitrary integration attributes are not forwarded.
-The tool inventory stays fixed: state changes update query results, not
-`tools/list`. No unsolicited cloud push or resource subscription is advertised;
-the assistant must call the tools again when asked for current values.
+Details expose selected scalar attributes from the compact cache with
+`attributes_complete: false`. Queries omit tokens, the HA URL, camera/media URLs
+and arbitrary integration attributes. Cached values cannot prove physical actuation.
+State changes leave `tools/list` unchanged. With no cloud push or resource
+subscription advertised, the assistant must query again for current values.
 
-Host tests link the production layout collector, model and MCP reader. They cover
-scope changes, renamed entities, state/attribute updates, paging, invalid cursors,
-unknown/deleted entities, disconnect/reconnect synchronization, data filtering
-and allocation failures. The COM24 trial below covers the HA tools separately
-from the earlier network-tool acceptance.
+**Host checks, 2026-10-26.** Tests linked the production collector, model and MCP
+reader to cover layout changes, renames, state/attribute updates, paging, invalid
+cursors, unknown/deleted entities, disconnect/reconnect sync, filtering and allocation
+failures. All nine MCP/KNX suites, strict docs and source-size checks passed, as did
+extra cases for escaped replies, collector saturation and full 17-tool discovery.
 
-On 2026-10-26 all nine MCP/KNX suites passed; added boundary cases also passed
-for escaped responses, collector saturation and complete 17-tool discovery.
-The strict documentation build and source-size gates passed. ESP-IDF 6.1 built
-`panel10` as `1bea71a8-dirty`, ELF `46c0f2ec`; the image is 6,737,280 bytes,
-leaving 78,464 bytes in the existing OTA partition. Strong HA, network and device
-adapter symbols are present. The subsequent incremental build was byte-identical.
+**COM24 query trial, 2026-10-26.** App readback matched after the authorized
+update. Voice wake, 180-degree rotation and the installed Chinese font matched
+pre-flash snapshots. Cloud discovery and eight tool calls succeeded. The assistant
+identified nine distinct layout entities and reported WLED-MTech as `off` with
+unknown brightness. After a manual change, the captured reply reported `on` and
+brightness 137. The owner restored the light to off and confirmed fresh on/off
+readings, normal replies, auto-close, touch and physical output. Only host tests
+added or removed layout bindings.
 
-The authorized COM24 app-only update used the supported P4 stub. Application
-readback matched; metadata/NVS, crash storage and complete LittleFS digests were
-unchanged before boot. Running ELF, source stamp and valid OTA matched. Saved
-English, Classic Emoji, 180-degree rotation, voice wake, layout, themes, KNX
-configuration and the installed Chinese font matched the pre-flash snapshots.
-
-Real cloud discovery and eight tool calls returned successfully. The assistant
-reported the nine distinct layout entities and WLED-MTech's initial `off` state;
-missing brightness was reported as unknown. After a manual change, the captured
-reply reported `on` and brightness 137. The owner confirmed fresh on/off readings,
-restored the light to off and confirmed normal replies, auto-close, touch and
-physical output. At 403 seconds uptime, 83 samples over 340 seconds had no HTTP
-failure, unexpected restart or retained crash. The Xiaozhi task's observed stack
-margin was 7,140 bytes. Layout add/remove access was host-tested, not edited on
-the device. Existing transient LVGL-lock and already-disabled I2S messages remain
-in the logs; they also occurred before this update. This bounded trial does not
-resolve the previously reported intermittent white flashes or prove all-day stability.
+By 403 seconds uptime, 83 samples over 340 seconds showed no HTTP failure,
+unexpected restart or retained crash. Xiaozhi had 7,140 bytes of observed stack
+margin. Transient LVGL-lock and already-disabled I2S messages predated the update
+and persisted. See [Checks](#checks) for build and display limits across trials.
 
 ## Home Assistant control
 
-`self.ha.control_entity` takes an exact layout `entity_id`, `action` and optional
-string `value`. Discovery includes `controllable`; `get_entity.controls` gives
-the available actions, numeric limits/steps and cached choices. The model must
-discover the target and inspect its controls first. Options are bounded samples;
-`options_complete: false` means omitted choices, not permission to invent one.
+Before calling `self.ha.control_entity`, the model must discover the target,
+check `controllable` and inspect `get_entity.controls` for actions, numeric limits,
+steps and cached choices. Supply the exact layout `entity_id`, `action` and optional
+string `value`. The panel lists a bounded sample of available choices. When
+`options_complete: false`, the list omits some choices. Never guess a missing option.
 
-Supported actions cover lights (power, percent brightness, RGB hex, Kelvin,
-effect), switches/input booleans, fans (power, percent speed, oscillation,
-preset), covers (open/close/stop/position), climate (single target temperature,
-HVAC/fan/swing/preset mode), numbers, selects, buttons, scenes and scripts.
-Capability flags follow HA's [fan](https://contributors.home-assistant.io/core/entities/fan/)
-and [climate](https://contributors.home-assistant.io/core/entities/climate/) contracts.
-Climate compaction retains feature flags, temperature step and presets.
-Sensors and unsupported domains/actions remain query-only; no arbitrary service,
-toggle, wildcard, area, device or multiple-entity target is accepted.
+Controls cover lights (power, percent brightness, RGB hex, Kelvin, effect),
+switches/input booleans, fans (power, percent speed, oscillation, preset), covers
+(open/close/stop/position), climate (single target temperature, HVAC/fan/swing/preset
+mode), numbers, selects, buttons, scenes and scripts. Capability flags follow HA's
+[fan](https://contributors.home-assistant.io/core/entities/fan/) and
+[climate](https://contributors.home-assistant.io/core/entities/climate/) contracts.
+Climate compaction retains flags, temperature step and presets. Sensors and unsupported
+domains/actions remain query-only. Arbitrary services, toggles, wildcards, areas,
+devices and multiple-entity targets are rejected.
 
-Every command rechecks the current saved layout, connected/synchronized HA state,
-availability and capabilities. Values must match the cached range/step or exact
-option; percent values are integers 0–100, RGB is `#RRGGBB`, and temperatures use
-HA's units. Removing a layout binding revokes both read and control access.
-Existing HA authentication and permissions still apply. No new connection or
-credential is introduced, and configuration is never changed by these tools.
+Every command rechecks saved layout membership, HA connection and synchronization,
+availability and capabilities. Match the cached range and step or an exact option.
+Use integer percentages (0–100), `#RRGGBB` and HA temperature units. HA tools reuse
+the existing connection, credentials and permissions and never change configuration.
 
-The worker builds escaped JSON and calls the existing HA WebSocket service path
-once. `submitted: true` means transport submission, never confirmed execution;
-`state_confirmed` remains false. Query again for HA feedback before claiming
-completion. There is no optimistic state write, automatic retry or synchronous
-wait while holding a model/display lock. The shared request builder now rejects
-invalid/OOM service data instead of silently sending a command without its target.
-Service sends also bypass the generic transport retry so ambiguous failures
-cannot duplicate a scene, script or button action; query retries are unchanged.
+The worker sends escaped JSON once via the HA WebSocket. If data is invalid or
+allocation fails, the shared request builder aborts to avoid sending without a target.
+Service sends bypass automatic transport retries to avoid repeating scene, script
+or button actions after ambiguous failures. Query retries stay unchanged.
+`submitted: true` confirms submission only. `state_confirmed` stays false. The
+worker neither writes optimistic state nor waits synchronously under a model or
+display lock. Query again for HA feedback before reporting completion.
 
-Host coverage exercises the control matrix, capabilities, ranges, exact choices,
-JSON escaping, offline/synchronization and layout revocation, transport failure,
-feedback and allocation failures through the production request builder.
-The earlier COM24 trial above verified queries; the separate control trial follows.
+**Host checks, 2026-10-26.** Tests used the production request builder to cover
+the control matrix, capabilities, ranges, exact choices, JSON escaping, offline
+and sync states, layout revocation, feedback, transport and allocation failures.
+All nine MCP/KNX suites passed, then both affected MCP suites passed again after
+capability and boundary changes. Strict docs, source-size checks and 49 separate HA
+control/attribute checks (Windows time shim) passed. No local test sent a real HA
+command or wrote device configuration.
 
-Local validation on 2026-10-26 passed all nine MCP/KNX suites, followed by both
-affected MCP suites after capability/boundary refinements. The separate HA
-control/attribute suite passed 49 checks using the Windows time compatibility
-shim; strict documentation and source-size checks passed. No real HA command
-or device configuration write was made during these tests.
-ESP-IDF 6.1 built `panel10` as `1bea71a8-dirty`, ELF `0f367eef`, with strong
-HA control/adapter symbols. The app is 6,743,792 bytes, leaving 71,952 bytes
-in the unchanged OTA partition. The requested repeat build was byte-identical.
+**COM24 control trial, 2026-10-26.** The authorized update preserved 180-degree
+rotation, Chinese font metadata and all local backups. A misheard name prompted
+clarification before execution. Voice control switched `light.wled_mtech` off and
+back on. HA traces showed `light.turn_off` and `light.turn_on`, each followed by
+state feedback after 128 ms. KNX's transmit count stayed zero. Blue RGB (0, 0, 255) and
+brightness 137/255 matched the initial state. The owner confirmed physical switching,
+retained color and brightness, replies, idle close and stable output. The assistant
+returned to ready about 32 seconds after the final listening phase.
 
-The authorized COM24 app-only stub flash passed application verification and
-unchanged metadata/NVS, coredump and complete LittleFS checksums before boot.
-Running ELF and valid OTA matched. Saved settings, layout, themes, KNX config
-and Chinese font metadata matched afterward, including English, Classic Emoji
-and 180-degree rotation. All prior local backups were retained.
-
-Voice control switched `light.wled_mtech` from on to off and back to on. HA
-service traces recorded `light.turn_off` and `light.turn_on`, each followed by
-state feedback after 128 ms; KNX's transmitted count remained zero. Final blue
-RGB (0, 0, 255) and brightness 137/255 matched the initial state. A misrecognized
-name prompted clarification before execution. The owner confirmed physical
-switching, retained color/brightness, replies, idle close and stable output.
-The assistant returned to ready about 32 seconds after the final listening phase.
-
-Thirty-eight samples from 80 to 243 seconds uptime showed no HTTP errors,
-unexpected restarts or retained crashes; final checks at 245 seconds matched.
-Twelve MCP calls returned successfully with no logged service-send errors.
-This trial verifies WLED power control, not every supported domain/action or
-all-day stability. Occasional full-screen white flashes remain unresolved,
-including reports while idle with Live Display closed. Their root cause is
-unconfirmed; this MCP update does not claim to fix the display symptom.
+All twelve MCP calls succeeded without logged service-send errors. Thirty-eight
+samples from 80 to 243 seconds uptime showed no HTTP errors, unexpected restarts or
+retained crashes. Final checks at 245 seconds agreed. Hardware coverage here extends
+only to WLED power. See [Checks](#checks) for build and display limits.
 
 ## Network query
 
@@ -212,48 +165,56 @@ reconnects or reads credentials for this query. Allocation failure returns an MC
 
 ## Checks
 
-The `knx_mcp` host test covers default and user-only discovery, annotations,
-session reset, cursor handling, argument validation, KNX permissions and
-bounded responses. A `panel10` firmware build verifies the ESP adapters. Cloud
-invocation of the new device tools requires the hardware acceptance below.
-The `knx_mcp_link` regression links dispatcher and adapter as separate objects
-in one static library, then checks discovery and dispatch through the public
-MCP entry point. It reproduces missing Common Tools in the original 45ef89d
-image; after the fix, the final ELF must contain strong adapter symbols.
+`knx_mcp` covers default and user-only discovery, annotations, session reset,
+cursors, argument validation, KNX permissions and bounded responses. It tests
+network dispatch without opt-in, rejection of unexpected arguments and capability
+filtering on unsupported boards. `knx_mcp_link` exercises public MCP discovery and
+dispatch with separate dispatcher and adapter objects in one static library.
+It reproduces the missing Common Tools in `45ef89d`. Verify strong ESP adapter
+symbols in the final `panel10` ELF. Cloud calls need hardware trials.
 
-`xiaozhi_mcp_network` tests the production collector with interface stubs.
-Cases include wired-only, Wi-Fi fallback, offline/setup, route changes during collection,
-failed reads, zero lease, IPv4 DNS filtering, JSON escaping and allocation
-failure. `knx_mcp` checks discovery, dispatch without user-only opt-in,
-unexpected-argument rejection and unsupported-board capability filtering.
-COM24 voice acceptance of the network query is recorded below; earlier
-device-tool trials cover the other Common Tools.
+`xiaozhi_mcp_network` tests the production collector with interface stubs for
+wired-only, Wi-Fi fallback, offline/setup, mid-query route changes, failed reads,
+zero lease, IPv4 DNS filtering, JSON escaping and allocation failure. All eight
+MCP/KNX suites and strict docs passed for the network build on 2026-10-26.
 
-Local validation on 2026-10-26 passed all eight MCP/KNX suites and the strict
-documentation build. ESP-IDF 6.1 built `panel10` as `1bea71a8-dirty`, ELF
-`1f55bd26`, with the real network collector and device adapter linked. The app
-is 6,731,776 bytes, leaving 83,968 bytes in its existing OTA partition. This
-image subsequently passed the app-only COM24 trial below.
+**Builds, 2026-10-26.** ESP-IDF 6.1 built three `panel10` images with source
+stamp `1bea71a8-dirty` and the same OTA partition. Use the ELF to identify each.
+
+| COM24 trial | ELF | App bytes | Free OTA bytes |
+| --- | --- | ---: | ---: |
+| Network | `1f55bd26` | 6,731,776 | 83,968 |
+| HA queries | `46c0f2ec` | 6,737,280 | 78,464 |
+| HA control | `0f367eef` | 6,743,792 | 71,952 |
+
+The network image linked the production collector and device adapter. The HA
+query ELF had strong HA, network and device adapter symbols. The control ELF had
+strong HA control and adapter symbols. The incremental query build and requested
+control rebuild each matched the original byte for byte.
+
+**COM24 verification.** All four app-only updates used the supported P4 stub. App
+verification passed and metadata/NVS, coredump and full LittleFS digests matched
+before boot. Running ELF and valid OTA matched each build. Source stamps also
+matched for network, HA queries and the earlier Waveshare trial. Settings (including
+English and Classic Emoji), layout, themes and KNX configuration matched each baseline.
+
+**Display limits.** None of these bounded trials established all-day stability.
+Intermittent full-screen white flashes remain unresolved, including reports
+while idle with Live Display closed. The cause is unconfirmed.
 
 ### Network voice trial, 2026-10-26
 
-The P4 flasher stub verified the new app and unchanged metadata/NVS, coredump
-and full LittleFS checksums before boot. Running source, boot ELF and valid OTA
-matched the build. The splash closed after transient display-lock retries.
-Cloud discovery and a tool-call response were logged successfully. The owner
-asked for the panel's network information; the reply returned the correct LAN
-IP and SSID, plus -75 dBm signal strength. Captured speech/replies matched the
-independent settings snapshot and boot IP. The owner confirmed correct network
-information, normal replies/auto-close and stable physical output.
+The splash closed after transient display-lock retries. Logs showed successful
+cloud discovery and a tool response. The owner's network query returned the LAN
+IP, SSID and -75 dBm signal strength. Captured speech and replies matched the
+independent settings snapshot and boot IP. The owner confirmed accurate network
+data, normal replies, auto-close and stable physical output. Gateway, DNS, subnet
+and MAC had host/build coverage only, without individual voice confirmation.
 
-All final settings/layout/theme/KNX/font comparisons matched. English, Classic
-Emoji, the current 90-degree rotation and the owner's NTP were preserved, along
-with all local backups. Thirty-eight samples through 190 seconds of uptime
-showed no HTTP polling failure, unexpected restart or new crash report; the
-assistant returned to ready. Gateway, DNS, subnet and MAC fields have host/build
-coverage but were not individually confirmed by voice in this trial. Earlier
-intermittent full-screen white flashes remain unresolved; this bounded trial
-does not establish all-day stability.
+Final comparisons also matched the font, 90-degree rotation and owner's NTP.
+All local backups were retained. The assistant returned to ready. Thirty-eight
+samples through 190 seconds uptime showed no HTTP polling failure, unexpected
+restart or new crash report.
 
 ## Waveshare trial, 2026-10-26
 
@@ -263,32 +224,22 @@ not flashed. The local adapter-link fix built as `45ef89dd-dirty`, app SHA256
 `e087e34fdcaedc2938d18cfaf6dd3eabf2178b56dc33912667433be0bb247548`, ELF SHA256
 `b1189df9f0985665cf75275a5fade5a6cb9f84c94c2a7818a6f36864f68755eb`.
 
-Seven host suites, 337 browser tests and the web-source checks passed. The new
-archive-link test failed with the old weak fallbacks and passed with the fix;
-the firmware ELF contains strong adapter symbols. The app-only stub flash and
-readback passed. Metadata/NVS, coredump and complete LittleFS checksums matched
-before boot. The running source stamp, boot ELF and valid OTA state matched.
+Seven host suites, 337 browser tests and web-source checks passed. The archive-link
+test failed with weak fallbacks and passed with the fix. The ELF contained strong
+adapter symbols. App readback matched. After boot, assistant preferences, Chinese
+font metadata, 180-degree rotation, volume 60, active brightness 75 and the Classic
+palette matched the baseline. The splash closed and all 30 KNX objects loaded.
 
-Post-boot settings, layout, palettes, KNX configuration, assistant preferences
-and Chinese font metadata matched the baseline. English, Classic Emoji,
-180-degree rotation, volume 60, active brightness 75 and the Classic palette
-were retained; the boot splash closed and all 30 KNX objects loaded.
+Cloud voice calls returned the correct initial status and lowered volume from 60 to 50
+and active brightness from 75 to 55. The panel rejected a misheard `oan` theme ID
+and accepted the corrected `ocean`. MCP logs agreed with independent HTTP parameter
+reads. The owner confirmed the functions and identified the existing white flashes
+as the remaining symptom. No new restart, freeze or touch problem was reported.
+Screen stability remains unverified.
 
-Cloud voice calls returned the correct initial status, changed volume 60 to 50
-and active brightness 75 to 55, and selected the `ocean` theme. An incorrectly
-recognized `oan` theme ID was rejected; the corrected `ocean` call succeeded.
-MCP call logs and independent HTTP parameter reads agreed. The owner confirmed
-that the functions worked and clarified that the remaining symptom was the
-previously reported intermittent full-screen white flash. No new restart,
-freeze or touch problem was reported. Screen stability is not accepted: the
-white flashes remain unresolved.
-
-After testing, volume 60, active brightness 75 and `classic_v1` were restored.
-Final configuration comparisons matched the baseline, the assistant returned
-to `ready`, and there was no new crash report or unexpected restart through
-463 seconds of uptime. This bounded trial is not an all-day stability result.
-After the owner stopped operating the panel, a read-only recheck at 2,183
-seconds again matched the original configuration, with the same boot sequence
-and no retained crash report.
-User-only discovery and denial are host-tested; cloud restart and OTA calls
-have not been exercised on this image.
+With volume 60, active brightness 75 and `classic_v1` restored, final settings matched
+the baseline. The assistant returned to `ready`. No new crash report or unexpected
+restart appeared through 463 seconds uptime. After the owner stopped using the panel,
+a read-only recheck at 2,183 seconds found the original configuration, unchanged
+boot sequence and no retained crash report. User-only discovery and denial have
+host coverage. Cloud restart and OTA calls remain untested on this image.

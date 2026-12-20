@@ -185,7 +185,7 @@ automatically boots the application. Do not reuse the earlier local ROM-only
 After a successful comparison, boot and verify the source stamp, OTA state and
 logical settings/layout separately. Boot diagnostics and graph history can
 legitimately change persistent bytes after boot. Host regression checks:
-`python -m unittest discover -s tests -p test_flash_storage_check.py`.
+`python -m unittest discover -s tests/tools -p test_flash_storage_check.py`.
 
 ## Waveshare ESP32-S3-Touch-LCD-4 { #waveshare-esp32-s3 }
 

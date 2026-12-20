@@ -456,6 +456,7 @@ test("command-only and feedback sliders agree with the KNX worker after save and
           BETTA_KNX_PANEL_STATES: JSON.stringify(frames)},
       });
       assert.match(output, /16 native slider labels matched the editor/);
+      t.diagnostic("16 native slider labels matched the editor");
     }
   });
 

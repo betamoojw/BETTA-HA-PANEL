@@ -11,27 +11,27 @@ Native settings, clock and remote-display checks and their device evidence are i
 
 ![Sources go through scripts/check.sh; its result feeds the firmware builds, CI and the device checks](../img/development/checks.svg)
 
-- **Host C:** real policies, parsers, stores and workers with injected failures and strict compiler warnings.
-  Both panel4/paneljc suites remain complete, including the fixed Tab5 orientation case; hardware APIs are stubbed.
+- **Host C:** panel4/paneljc policies, parsers, stores and workers with injected failures and a fixed Tab5 orientation case.
+  CI also runs password and license vectors against the PSA implementation pinned by ESP-IDF 6.1.1.
 - **Node editor:** functions and event → model → JSON/reload contracts, translations, firmware parity and controls.
-  VM DOM/canvas stubs do not establish browser layout.
+  CI uses Chromium and local fixtures for camera, clock, page animation and network editor checks.
 - **Python tooling:** local HTTP isolation, persistence/preview expiry, catalog projection and checker/cache failures.
-  No device or Home Assistant access.
+  Flash capture and font installation use test doubles. CI rejects skipped Python tests.
 - **Metadata:** HTML/i18n, bundles/gzip roundtrip, links, ceilings, fonts, cases and simulator field names.
   Field-name parity does not prove matching parsing semantics.
 - **SDL:** real LVGL controls, popups, service payloads and lifecycle/memory regressions on three geometries.
-  No real HA calls or asynchronous network asset pipeline.
+  Guition runs all 12 square remote-display cases with the S3 memory limits.
 - **Layout/test pages:** overlaps, bounds, clipping/readability and selected expected content. Failed checkers fail
   the overview; rectangles alone cannot establish completeness or text placement on an arc.
 - **Docs:** strict build validation; HTTP/file browser checks establish image loading, zoom and overflow separately.
 
-The runner executes SDL groups `controls`, `wallbox`, `bambu`, `history`, `energy`, `fonts`, `notification`, `price`
-and `parqet`. Camera lifecycle checks run within controls. The history/energy memory tests compare300 popup/page
-cycles with their baseline lifecycle; extra retained memory must stay within the tested allowance.
+Only the two native KNX editor tests may skip in Web. Host requires their passing TAP records and the
+20/302/512-object preview results. After building panel4, repeat the 16-label LVGL comparison with
+`python tools/test_knx_host.py --slider-simulator build/simulator/panel4/betta-widget-sim`.
+Camera lifecycle runs within SDL controls. History and energy compare retained memory after 300 popup/page cycles.
 `test_cover_request_lifetime.c` covers request ownership separately from the synchronous simulator cover adapter.
 
-Host and Python alarm mailbox tests use fetched cJSON or system libcjson via `pkg-config` (host exits 2 if missing).
-CI requires Node and SDL. Pass explicit test files to Node 22. Local tests can use existing firmware dependencies.
+Host and Python alarm tests require fetched cJSON or system libcjson via `pkg-config`. CI requires Node and SDL.
 In a disposable checkout, **fast (web)** runs `python tools/ci_regressions.py prepare` using `dependencies.lock.panel10`.
 It checks component hashes and two ESP-IDF source digests. Set `BETTA_IDF_SOURCE=$PWD/build/ci-idf` for local replay.
 CI requires explicit passes for LVGL migration, touch scans, I²C recovery, WebSocket faults and patches, audio gain,

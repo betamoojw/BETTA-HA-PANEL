@@ -60,12 +60,24 @@ class CIRegressions(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     ci.prepare(Path(tmp))
 
+    def test_only_host_backed_editor_skips_are_allowed(self):
+        summary = ["# pass 12", "# skipped 2", "# todo 0"]
+        skips = [f"ok {i} - {name} # SKIP" for i, name in enumerate(ci.NODE_CASES.values(), 1)]
+        ci.verify_editor(skips + summary)
+        for lines in ([], summary, skips + ["# pass 0", "# skipped 2", "# todo 0"],
+                      skips + ["# pass 12", "# skipped 2", "# todo 1"],
+                      [skips[0], "ok 2 - unrelated # SKIP missing component", *summary]):
+            with self.assertRaises(ValueError):
+                ci.verify_editor(lines)
+
     def test_require_each_result_even_with_successful_process_exit(self):
         native = ["Xiaozhi input calibration: gain passed", "Xiaozhi duplex teardown passed",
                   "Xiaozhi wake lifecycle tests passed", "Custom wake: checks passed"]
-        tooling = [f'{name.split(".")[-1]} ({name}) ... ok' for name in ci.PYTHON]
+        tooling = [f'{name.split(".")[-1]} ({name}) ... ok' for name in ci.PYTHON] + ["OK"]
         with contextlib.redirect_stdout(io.StringIO()):
             ci.verify(native, tooling)
+            with self.assertRaisesRegex(ValueError, "without skips"):
+                ci.verify(native, tooling[:-1] + ["OK (skipped=1)"])
             without_ws = [line for line in tooling if "WebSocketTransport" not in line]
             without_ws.append("setUpClass (test_websocket_transport.WebSocketTransport) ... skipped 'missing source'")
             with self.assertRaisesRegex(ValueError, "WebSocketTransport"):

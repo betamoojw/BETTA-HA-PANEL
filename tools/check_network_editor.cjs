@@ -9,7 +9,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { parseArgs } = require("node:util");
-const { chromium } = require("playwright");
+const playwright = process.env.BETTA_PLAYWRIGHT || "playwright";
+const { chromium } = require(playwright);
 const { values } = parseArgs({options: {
   out: {type: "string", default: ".local/network-demo"},
   video: {type: "boolean"}, browser: {type: "string", default: process.env.BETTA_BROWSER},
@@ -383,7 +384,7 @@ async function run(browser, url, name, lang, mobile) {
       }
     }
     fs.writeFileSync(path.join(output, "checks.json"), JSON.stringify({
-      chromium: browser.version(), playwright: require("playwright/package.json").version, checks
+      chromium: browser.version(), playwright: require(playwright + "/package.json").version, checks
     }, null, 2) + "\n");
   } finally {
     await browser.close();

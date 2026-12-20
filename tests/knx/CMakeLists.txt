@@ -98,7 +98,7 @@ if(KNX_NODE)
     "${ROOT}/tests/knx/preview_benchmark.mjs")
   add_test(NAME knx_editor_worker COMMAND ${CMAKE_COMMAND} -E env
     "BETTA_KNX_SERVICE_TEST=$<TARGET_FILE:knx_service_test>" ${KNX_NODE}
-    --test "--test-name-pattern=agree with the KNX worker" "${ROOT}/tests/webui/knx_widget_picker.test.mjs")
+    --test --test-reporter=tap "--test-name-pattern=agree with the KNX worker" "${ROOT}/tests/webui/knx_widget_picker.test.mjs")
   add_test(NAME knx_editor_registry_import COMMAND ${CMAKE_COMMAND} -E env
     "BETTA_KNX_SERVICE_TEST=$<TARGET_FILE:knx_service_test>" ${KNX_NODE}
     --test --test-reporter=tap "--test-name-pattern=shipped registry" "${ROOT}/tests/webui/knx.test.mjs")

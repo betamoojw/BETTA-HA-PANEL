@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Guition runs the square OTA layout. The other simulator jobs cover the widget layouts.
+        # Guition also exercises the S3-specific remote display memory budget.
         group: [web, host, sim-panel4, sim-paneljc, sim-tab5, sim-panels3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo sed -i '\|://azure\.archive\.ubuntu\.com/|d' /etc/apt/apt-mirrors.txt
           case "$CHECK_GROUP" in
-            web) packages=(libcjson-dev zlib1g-dev pkg-config) ;;
+            web) packages=(libcjson-dev zlib1g-dev pkg-config fonts-noto-cjk) ;;
             host) packages=(libcjson-dev zlib1g-dev pkg-config) ;;
             sim-panel4) packages=(libsdl2-dev zlib1g-dev) ;;
             sim-*) packages=(libsdl2-dev) ;;
@@ -68,9 +68,39 @@ jobs:
         env:
           BETTA_CHECK_LOG_DIR: ${{ runner.temp }}/betta-check
           BETTA_IDF_SOURCE: ${{ github.workspace }}/build/ci-idf
-      - name: Verify voice, LVGL, touch, I2C and WebSocket regressions
+      - name: Verify native voice, Python and editor test results
         if: matrix.group == 'web'
         run: |
           uv run --locked --only-group checks bash tools/test_voice_host.sh | tee "$RUNNER_TEMP/voice.log"
-          uv run --locked --only-group checks python tools/ci_regressions.py verify "$RUNNER_TEMP/voice.log" "$RUNNER_TEMP/betta-check/tooling-tests.log"
+          uv run --locked --only-group checks python tools/ci_regressions.py verify "$RUNNER_TEMP/voice.log" "$RUNNER_TEMP/betta-check/tooling-tests.log" "$RUNNER_TEMP/betta-check/editor-unit-tests.log"
         shell: bash
+      - name: Exercise camera, clock, page animation and network editors in Chromium
+        if: matrix.group == 'web'
+        run: |
+          uv sync --locked --only-group checks --only-group screenshots
+          source .venv/bin/activate
+          python -m playwright install --only-shell chromium
+          python tools/check_camera_editor.py
+          python tools/check_clock_editor.py
+          python tools/check_page_animation_editor.py
+          BETTA_PLAYWRIGHT=$(python -c 'from pathlib import Path; import playwright; print(Path(playwright.__file__).parent / "driver/package")')
+          BETTA_PLAYWRIGHT="$BETTA_PLAYWRIGHT" node tools/check_network_editor.cjs --out "$RUNNER_TEMP/network"
+      - name: Compare KNX slider values across the editor, native worker and LVGL
+        if: matrix.group == 'sim-panel4'
+        run: uv run --locked --only-group checks python tools/test_knx_host.py --slider-simulator build/simulator/panel4/betta-widget-sim
+      # ESP-IDF v6.1.1 components/mbedtls/mbedtls gitlink.
+      - name: Fetch the SDK's PSA implementation
+        if: matrix.group == 'host'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: espressif/mbedtls
+          ref: ce3f3485a121c100f58f36d700cb35b060f6e866
+          path: build/ci-idf/components/mbedtls/mbedtls
+          persist-credentials: false
+      - name: Run password and license tests against real PSA
+        if: matrix.group == 'host'
+        run: |
+          cmake -S tests/host/user_password -B build/host-psa -DIDF_PATH="$PWD/build/ci-idf" -DCMAKE_BUILD_TYPE=Debug -DGEN_FILES=OFF
+          cmake --build build/host-psa --parallel 4 --target test_user_password test_license_crypto
+          build/host-psa/test_user_password
+          build/host-psa/test_license_crypto

@@ -2,12 +2,14 @@
 """Prepare locked sources for CI and check that dependency-backed tests ran."""
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import zipfile
 
 from generate_component_versions import parse_lock
+from test_knx_host import NODE_CASES
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {
@@ -25,6 +27,8 @@ IDF_FILES = {
 }
 NATIVE = ("Xiaozhi input calibration:", "Xiaozhi duplex ", "Xiaozhi wake lifecycle ", "Custom wake: ")
 PYTHON = (
+    "test_flash_storage_check.StorageChecks.test_capture_full_storage_with_stub",
+    "test_install_reply_font.InstallerTests.test_lost_reply_does_not_duplicate_successful_chunk",
     "test_pack_xiaozhi_model.WakeModelTests.test_installed_pinned_resource",
     "test_xiaozhi_dialog_policy.AssistantDialogPolicy.test_production_dialog_policy",
     "test_xiaozhi_dialog_policy.AssistantDialogPolicy.test_negative_controls",
@@ -95,6 +99,20 @@ def prepare(root):
         stage.rename(target)
 
 
+def verify_editor(lines):
+    # Only the two tests requiring the native worker can defer to the Host job.
+    skipped = []
+    for line in lines:
+        match = re.fullmatch(r"ok \d+ - (.+) # SKIP(?: .*)?", line)
+        if match:
+            skipped.append(match[1])
+    if not any(re.fullmatch(r"# pass [1-9]\d*", line) for line in lines) or "# todo 0" not in lines:
+        raise ValueError("Expected passing editor tests and no TODOs")
+    if f"# skipped {len(skipped)}" not in lines or not set(skipped) <= set(NODE_CASES.values()):
+        raise ValueError(f"Unexpected editor skips: {skipped}")
+    print(f"Verified editor TAP summary, {len(skipped)} deferred to KNX Host")
+
+
 def verify(native, tooling):
     for prefix in NATIVE:
         matches = [line for line in native if line.startswith(prefix) and line.endswith(" passed")]
@@ -102,6 +120,8 @@ def verify(native, tooling):
             raise ValueError(f"Expected one native pass for {prefix}")
     print(f"Verified all {len(NATIVE)} native voice tests")
     # unittest can exit zero when a method or an entire class was skipped.
+    if "OK" not in tooling:
+        raise ValueError("Expected unittest to finish without skips")
     for case in PYTHON:
         if tooling.count(f'{case.rsplit(".", 1)[-1]} ({case}) ... ok') != 1:
             raise ValueError(f"Expected one passing test for {case}")
@@ -111,7 +131,8 @@ def verify(native, tooling):
 if __name__ == "__main__":
     if sys.argv[1:] == ["prepare"]:
         prepare(ROOT)
-    elif len(sys.argv) == 4 and sys.argv[1] == "verify":
-        verify(*(Path(p).read_text(encoding="utf-8").splitlines() for p in sys.argv[2:]))
+    elif len(sys.argv) == 5 and sys.argv[1] == "verify":
+        verify(*(Path(p).read_text(encoding="utf-8").splitlines() for p in sys.argv[2:4]))
+        verify_editor(Path(sys.argv[4]).read_text(encoding="utf-8").splitlines())
     else:
-        sys.exit("Usage: ci_regressions.py prepare | verify NATIVE_LOG TOOLING_LOG")
+        sys.exit("Usage: ci_regressions.py prepare | verify NATIVE_LOG TOOLING_LOG EDITOR_LOG")

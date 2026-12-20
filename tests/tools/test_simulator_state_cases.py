@@ -334,7 +334,8 @@ class CheckRunnerTest(unittest.TestCase):
         cases = [line.partition(" <- ")[0].removeprefix("Guition CTest ")
                  for line in guition.stdout.splitlines() if line.startswith("Guition CTest ")]
         self.assertCountEqual(cases, ["knx-layout-and-controls", "ota-progress-layout", "screen-settings-events-and-layout",
-                                      "screen-settings-fixed-clock-events-and-layout"])
+                                      "screen-settings-fixed-clock-events-and-layout"] +
+                              [f"remote-480x480-{mode}-{rotation}" for mode in range(3) for rotation in range(4)])
         self.assertEqual(self.run_check(["--quick"], ci=True).returncode, 2)
         builds = self.run_check(["--build", "--list"])
         self.assertEqual(builds.returncode, 0)

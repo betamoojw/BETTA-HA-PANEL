@@ -28,9 +28,7 @@ On 2026-12-03 the `panel86-v1` working-tree build with ESP-IDF 6.1.1 reported `e
 
 ### COM27 startup time with dual DHCP
 
-On 2026-12-19 the owner saw the correct date and time when the flip clock first appeared on the P4 v1.3.
-Ethernet stayed preferred. Both interfaces kept DHCP, the same gateway and the same DNS server pair.
-Both builds used ESP-IDF 6.1.1, `pool.ntp.org` and an eight-second startup wait.
+On 2026-12-19 the owner saw the correct date and time when the flip clock first appeared on the P4 v1.3. Ethernet stayed preferred. Both interfaces kept DHCP, the same gateway and the same DNS server pair. Both builds used ESP-IDF 6.1.1, `pool.ntp.org` and an eight-second startup wait.
 
 | Event after reset | Previous BIN `d695685d` | Updated BIN `ad2c369c` |
 | --- | ---: | ---: |
@@ -40,29 +38,13 @@ Both builds used ESP-IDF 6.1.1, `pool.ntp.org` and an eight-second startup wait.
 | Startup clock check | Timeout at 21.708 s | Synchronized at 16.178 s |
 | HTTP clock status | Invalid at 37.659 s, valid by 106.495 s | Valid on the first successful read at 16.821 s |
 
-**Timing and limits.** The host timed UART lines and HTTP responses from each reset with a monotonic clock.
-In the new run, three early version requests timed out before the web service responded.
-All 12 clock reads through 125.697 s returned `clock_valid=true`. The 140.799 s serial capture contained one
-successful startup check and no clock timeout. These measurements bound when the panel reported a valid clock.
+**Timing and limits.** The host timed UART lines and HTTP responses from each reset with a monotonic clock. In the new run, three early version requests timed out before the web service responded. All 12 clock reads through 125.697 s returned `clock_valid=true`. The 140.799 s serial capture contained one successful startup check and no clock timeout. These measurements bound when the panel reported a valid clock.
 
-The Wi-Fi host saw 629 HTTP packets involving the panel and no DNS or SNTP packets.
-It had no gateway capture or mirrored port. **The DNS race remains unconfirmed on hardware.**
-This boot synchronized before the station obtained a lease. To verify an overlap, capture DNS and UDP 123
-on both uplinks at the gateway or mirror port and correlate them with DHCP and the UART reset marker.
+The Wi-Fi host saw 629 HTTP packets involving the panel and no DNS or SNTP packets. It had no gateway capture or mirrored port. **The DNS race remains unconfirmed on hardware.** This boot synchronized before the station obtained a lease. To verify an overlap, capture DNS and UDP 123 on both uplinks at the gateway or mirror port and correlate them with DHCP and the UART reset marker.
 
-**Offline evidence.** Starting DHCP on a standby interface can clear the global resolver list.
-The host regression keeps a lookup pending while the panel restores the same servers on the same route.
-Switching routes, changing the resolver pair or losing the route still invalidates pending lookups.
-The simulated clock also checks a valid time arriving at 7.8 s and a timeout with SNTP still running.
+**Offline evidence.** Starting DHCP on a standby interface can clear the global resolver list. The host regression keeps a lookup pending while the panel restores the same servers on the same route. Switching routes, changing the resolver pair or losing the route still invalidates pending lookups. The simulated clock also checks a valid time arriving at 7.8 s and a timeout with SNTP still running.
 
-**Image and data.** Both builds reported `574e320b-dirty`. The new v0.9.2 API stamp was `15:21:12`
-and the running ELF prefix was `ac6a70a10`. The BIN was 6,600,208 bytes, leaving 215,536 bytes per OTA slot.
-Its SHA-256 was `ad2c369cd9d7834b81cae5bd36eca54a247ad7089867b1d5392090db3fdf628b`.
-After verifying a 32 MiB backup, only `ota_0` was written. The complete 6,815,744-byte readback
-matched the expected slot with SHA-256 `4f4d54ef7f4413ae07ed6a2842d6e3a662b420cfc97b102231372af0aa6869b9`.
-All six other partitions and the reconstructed whole-device digest matched before reset.
-At uptimes 29 s and 126 s the same image was valid on `ota_0` with no rollback.
-Layout, KNX registry and stored configuration were preserved. There were no local chart samples to compare.
+**Image and data.** Both builds reported `574e320b-dirty`. The new v0.9.2 API stamp was `15:21:12` and the running ELF prefix was `ac6a70a10`. The BIN was 6,600,208 bytes, leaving 215,536 bytes per OTA slot. Its SHA-256 was `ad2c369cd9d7834b81cae5bd36eca54a247ad7089867b1d5392090db3fdf628b`. After verifying a 32 MiB backup, only `ota_0` was written. The complete 6,815,744-byte readback matched the expected slot with SHA-256 `4f4d54ef7f4413ae07ed6a2842d6e3a662b420cfc97b102231372af0aa6869b9`. All six other partitions and the reconstructed whole-device digest matched before reset. At uptimes 29 s and 126 s the same image was valid on `ota_0` with no rollback. Layout, KNX registry and stored configuration were preserved. There were no local chart samples to compare.
 
 ### COM27 startup and first settings read on `f5bcf8db`
 
@@ -151,7 +133,24 @@ All four starts reported `POWERON`, ELF prefix `609d3c663`, v0.9.2 (`7823af9e-di
 - After serial release, boot 95 at 37 s had both DHCP leases (`192.168.71.143` Ethernet, `192.168.71.149` Wi-Fi), matching DNS and no new crash reports. Layout, stored settings, KNX registry and switch, board I/O, voice and pairing status, login protection and network profiles matched the pre-flash checks.
 - **Still open.** No hardware run on `1d658962` exercised alternate-address recovery or recovery after timeout. No packet capture confirmed a DNS race. If the fault recurs, correlate both leases, DNS answers and UDP 123 destinations and replies at a gateway or mirror port with UART and the first GET.
 
-**Post-bench review, offline only.** A host interleaving reproduced a route refresh queuing an operating-mode change during the alternate stop/start gap. It could reach lwIP after restart and trip its stopped-client assertion. The switch now takes the route mutex without waiting. If busy, it leaves the primary running. All 52 host, local network and CI checks passed, as did the timing replay above. The unflashed IDF 6.1.1 `panel86-v1` build is 6,611,552 bytes (+128), leaving 204,192 bytes per slot. SHA-256 `69deb6e07d29cd7337892186d56b30c16fe4729bf126d0981e904921f1b9b52d`.
+**Post-bench review, offline only.** A host interleaving reproduced a route refresh queuing an operating-mode change during the alternate stop/start gap. It could reach lwIP after restart and trip its stopped-client assertion. The switch now takes the route mutex without waiting. If busy, it leaves the primary running. All 52 host, local network and CI checks passed, as did the timing replay above. The revised IDF 6.1.1 `panel86-v1` build is 6,611,552 bytes (+128), leaving 204,192 bytes per slot. SHA-256 `69deb6e07d29cd7337892186d56b30c16fe4729bf126d0981e904921f1b9b52d`.
+
+### COM27 repeated starts on `69deb6e0`
+
+**2026-12-20, P4 v1.3.** Only **one of three** powered RTS/EN resets met the 8 s budget. The separate first start also passed. Both timeouts followed an alternate attempt. All four first `GET /api/settings` requests returned complete JSON on distinct fresh connections without retry or error 10054.
+Times below use the same host UART markers as above. Event times start at reset. The wait starts at the pre-SNTP marker. The final column reports `clock_valid` in the first response.
+
+| Boot | Ethernet IP (s) | Wi-Fi IP (s) | Alternate (s) | Clock event (s) | Wait (s) | HTTP ready (s) | First GET | Valid |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | --- | --- |
+| 96, first start | 11.56 | 17.96 | — | Valid at 14.19 | 0.50 | 14.20 | 200 in 170.29 ms | Yes |
+| 97, reset 1 | 11.55 | 17.97 | 18.68 | Timeout at 21.68 | 8.00 | 21.69 | 200 in 63.34 ms | No |
+| 98, reset 2 | 11.55 | 17.96 | — | Valid at 14.18 | 0.50 | 14.20 | 200 in 46.44 ms | Yes |
+| 99, reset 3 | 11.55 | 17.96 | 18.68 | Timeout at 21.68 | 8.00 | 21.69 | 200 in 48.58 ms | No |
+
+- **Alternate and recovery.** On 97 and 99 the device log and UART each recorded one switch and one timeout. Firmware timestamps put the switch 5.002 s after the marker on both boots, 0.716 and 0.726 s after Wi-Fi acquired its lease. The clock was still invalid 20.04 s after HTTP readiness and valid without intervention by 35.04 and 35.05 s respectively. This brackets recovery at about 28–43 s from the marker. The switch log follows SNTP reinitialization on a distinct cached address. Without DNS and UDP 123 captures the answering server and cause of delay remain unknown.
+- **Route refresh.** All network samples preferred Ethernet (`192.168.71.143`) with the same IP, netmask, gateway and DNS pair. Both interfaces reported matching DNS after Wi-Fi obtained `192.168.71.149`. Only boots 96 and 98 had samples before and after that lease. The network task's runtime counter advanced every round. No route errors or unexpected resets were logged. Samples cannot rule out transient route changes or prove the SNTP egress interface, a DNS race or lock contention.
+- **Image and retention.** USB, eFuse, the previous `1d658962` slot and OTA selection matched before writing only `ota_0` at `0x20000`, without backup. All 6,815,744 bytes matched including padding and preserved tail, SHA-256 `e81c4ec847ffe9b88e6805daa7e5d554a53b8576797f340bfca8739658f4642f`. Both outside digests matched before reset.
+- **Runtime.** All four starts reported `POWERON`, ELF prefix `ea5e2baee`, v0.9.2 (`7823af9e-dirty`, descriptor 20:34:00, API 21:06:46), valid `ota_0` and idle OTA. After serial release boot 99 was stable at 67 s with a valid clock, no rollback and no new crash reports. Dual DHCP, layout, stored settings, KNX registry and switch, board I/O, assistant preferences and pairing status, and login protection matched the pre-flash checks.
 
 ## Device and image identity
 

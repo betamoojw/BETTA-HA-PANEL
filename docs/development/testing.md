@@ -3,298 +3,248 @@
 
 ## Checks without a device
 
-The daily command is `uv run --locked --only-group checks scripts/check.sh --changed`.
-Add `--list` to explain its selection, `--quick` for the fast stage, or use `--full --force` for the complete gate.
-The [run levels](tools.md#checks) explain the existing stamp inputs, logs and cache. There is no separate path map.
+Run `uv run --locked --only-group checks scripts/check.sh --changed` daily. Add `--list` for selection,
+`--quick` for the fast stage or replace `--changed` with `--full --force` for all groups.
+[Run levels](tools.md#checks) explain stamp inputs (the only path map), logs and cache.
+See [native settings validation](native-settings-validation.md) for settings, clock and remote-display evidence.
 
-Native settings, clock and remote-display checks and their device evidence are in [Native settings validation](native-settings-validation.md).
+![Checks in scripts/check.sh feed firmware builds, CI and device checks](../img/development/checks.svg)
 
-![Sources go through scripts/check.sh; its result feeds the firmware builds, CI and the device checks](../img/development/checks.svg)
+- **Host C** tests panel4/paneljc policies, parsers, stores and workers with injected faults, plus a
+  fixed Tab5 orientation. CI runs password/license vectors against ESP-IDF 6.1.1's PSA implementation.
+- **Node** checks editor functions, event → model → JSON/reload, translations, firmware parity and controls.
+  CI uses Chromium fixtures for camera, clock, page animation and network editing.
+- **Python** tests local HTTP isolation, persistence/preview expiry, catalog projection and checker/cache
+  failures. Flash capture and font installation use doubles. CI rejects skipped Python tests.
+- **Metadata** covers HTML/i18n, bundle/gzip roundtrips, links, ceilings, fonts, cases and simulator
+  field names. Matching names do not guarantee matching parsing.
+- **SDL** checks real LVGL controls, popups, service payloads, memory and lifecycle (including camera)
+  at three sizes. Guition runs all 12 square remote-display cases with S3 memory limits. History and Energy
+  compare retained memory after 300 popup/page cycles. `test_cover_request_lifetime.c` tests ownership
+  separately from the simulator's synchronous cover adapter.
+- **Layout** checks overlap, bounds, clipping, readability and selected content. Failed checkers fail the overview.
+- **Docs** require a separate strict build and HTTP/file browser checks for image loading, zoom and overflow.
 
-- **Host C:** panel4/paneljc policies, parsers, stores and workers with injected failures and a fixed Tab5 orientation case.
-  CI also runs password and license vectors against the PSA implementation pinned by ESP-IDF 6.1.1.
-- **Node editor:** functions and event → model → JSON/reload contracts, translations, firmware parity and controls.
-  CI uses Chromium and local fixtures for camera, clock, page animation and network editor checks.
-- **Python tooling:** local HTTP isolation, persistence/preview expiry, catalog projection and checker/cache failures.
-  Flash capture and font installation use test doubles. CI rejects skipped Python tests.
-- **Metadata:** HTML/i18n, bundles/gzip roundtrip, links, ceilings, fonts, cases and simulator field names.
-  Field-name parity does not prove matching parsing semantics.
-- **SDL:** real LVGL controls, popups, service payloads and lifecycle/memory regressions on three geometries.
-  Guition runs all 12 square remote-display cases with the S3 memory limits.
-- **Layout/test pages:** overlaps, bounds, clipping/readability and selected expected content. Failed checkers fail
-  the overview; rectangles alone cannot establish completeness or text placement on an arc.
-- **Docs:** strict build validation; HTTP/file browser checks establish image loading, zoom and overflow separately.
-
-Only the two native KNX editor tests may skip in Web. Host requires their passing TAP records and the
-20/302/512-object preview results. After building panel4, repeat the 16-label LVGL comparison with
+Only the two native KNX editor tests may skip in Web. Host requires passing TAP records and 20/302/512-object
+previews. After building panel4 repeat the 16-label LVGL comparison with
 `python tools/test_knx_host.py --slider-simulator build/simulator/panel4/betta-widget-sim`.
-Camera lifecycle runs within SDL controls. History and energy compare retained memory after 300 popup/page cycles.
-`test_cover_request_lifetime.c` covers request ownership separately from the synchronous simulator cover adapter.
 
-Host and Python alarm tests require fetched cJSON or system libcjson via `pkg-config`. CI requires Node and SDL.
-In a disposable checkout, **fast (web)** runs `python tools/ci_regressions.py prepare` using `dependencies.lock.panel10`.
-It checks component hashes and two ESP-IDF source digests. Set `BETTA_IDF_SOURCE=$PWD/build/ci-idf` for local replay.
-CI requires explicit passes for LVGL migration, touch scans, I²C recovery, WebSocket faults and patches, audio gain,
-duplex teardown, wake, custom wake, the pinned model and dialog policy. Audio, transport and hardware are simulated.
-Physical touch, rotation, colors and backlight require separate authorized device tests. Source changes never trigger them.
+Host and Python alarm checks need fetched cJSON or system libcjson via `pkg-config`. CI needs Node and SDL.
+In a disposable checkout **fast (web)** runs `python tools/ci_regressions.py prepare` to verify component
+hashes (`dependencies.lock.panel10`) and two IDF source digests. Replay with `BETTA_IDF_SOURCE=$PWD/build/ci-idf`.
+CI requires passing tests for LVGL migration, touch scans, I²C recovery, WebSocket faults/patches, audio gain,
+duplex teardown, wake, custom wake, pinned model and dialog policy. Audio, transport and hardware are simulated.
+Physical touch, rotation, color and backlight tests require authorization and never run on source changes.
 
 ## Popup contracts
 
-Native dialogs share `ui_popup_card_create()` and semantic label roles. The controls suite checks the base in
-all six built-in themes and four styles at Standard/Largest text, including an unstyled legacy label and the
-real close-button event. It opens connectivity, Room, weather-report/day and Energy-detail dialogs. The network case taps the real chip and checks title, rows and stale-address removal during Ethernet, station, setup AP and link-loss transitions.
+Native dialogs share `ui_popup_card_create()` and semantic labels. Controls exercise six built-in themes
+and four styles at Standard/Largest text, an unstyled legacy label and the real close event. They open
+connectivity, Room, weather-report/day and Energy-detail dialogs. Tapping the network chip checks titles,
+rows and stale-address removal across Ethernet, station, setup AP and link loss.
 
-The existing control, wallbox, printer, history, energy, notification and price suites audit their opened cards
-through `sim_popup_contract_check()`. Solar popup cases cover content, theme colours, missing values, repeated
-updates and timeout. Picker/PIN, climate, date/time, light, printer and charging popups retain their behavioral
-tests. The simulator's fixture-based `tap_widget`, `history_popup`, `notification` and `open_popup` paths also
-run the audit, allowing captures with the actual production widgets.
+`sim_popup_contract_check()` audits cards in control, wallbox, printer, history, energy, notification
+and price suites. The fixture paths `tap_widget`, `history_popup`, `notification` and `open_popup` audit
+production widgets during captures. Solar tests cover content, theme colors, missing values, repeated
+updates and timeout. Picker/PIN, climate, date/time, light, printer and charging retain behavior tests.
 
-The audit checks opaque card backgrounds, inherited text, screen bounds, nonzero labels and near-invisible text
-(contrast below 1.5 against the composited ancestor backgrounds). Non-scrolling labels must remain inside their card;
-scrolling content may extend beyond it. This is a regression guard, not accessibility certification or a pixel
-assessment of gradients/images. Review rendered views for overlap, clipping, scrolling and comfortable reading.
-Camera fullscreen and display-protection overlays have separate background contracts:
-the flip clock follows the system palette; other opaque protection views use black.
+The audit checks opaque cards, inherited text, screen bounds and nonzero labels. It flags contrast below 1.5
+on composited ancestor backgrounds and non-scrolling labels outside cards. Review overlap, clipping, scrolling
+and comfort visually. The audit cannot assess gradients/images or certify accessibility. Fullscreen camera
+has separate rules. Flip clock uses the system palette. Other opaque protection views use black.
 
 ## Test clocks
 
-Routine SDL checks and Gallery/test-page renders share the Gallery's fixed Berlin clock,2026-10-15 12:00.
-The runner fingerprints the effective clock; standalone layout checks accept `--now`, and `BETTA_SIM_NOW=real`
-selects the real clock for a diagnostic run (use `--force` in the runner). Real/fixed passes have different stamps.
-Simulator virtual time also changes delay duration: compare timing measurements only at the same clock setting.
+SDL, Gallery and test pages share Thursday 2026-10-15 12:00 Berlin time. Layout checks accept `--now`.
+Use `BETTA_SIM_NOW=real` with `--force` for diagnostics. The runner stamps each clock separately.
+Virtual time affects delays. Compare timings at the same setting.
 
-The price regression independently checks normal/spring/autumn calendar boundaries, both repeated02 hours and
-post-rollback selection, preserving wide/narrow controls, no-data, average and history-popup assertions. Test data
-uses local calendar days, not24 elapsed hours per day. The known repeated-hour label remains unchanged.
-Host weather and history-worker calendar fixtures are fixed separately; real pthread deadlines and late replies
-remain real. Node solar/crash scenarios inject a date only into their own VM; supplied timestamp parsing is retained.
-Auxiliary HTTP-worker and EVCC tests keep their existing virtual clocks. These are not live HA or panel tests.
+Price fixtures follow local days, including normal, spring and autumn boundaries, both 02:00 hours (label
+unchanged) and post-rollback selection. Assertions cover wide/narrow controls, no data, average and history
+popups. Host weather/history workers fix calendars separately, leaving pthread deadlines and late replies
+real. Node solar/crash tests inject VM-local dates without changing parsing. HTTP-worker and EVCC tests
+retain virtual clocks. None uses live HA or a panel.
 
 ## Widget layout check
 
-`python3 tools/check_widget_layout.py` renders every gallery widget in the simulator in all four styles and reads each
-object's rectangle (`--dump-layout`). It fails when two texts overlap, a text overlaps a button or lies half on a panel,
-bar or picture, or anything reaches outside its tile. `check.sh`, CI and `tools/generate_simulator_gallery.py` run it
-(panel4; `--variant paneljc|tab5` for the 1280 px geometry; the panel4-only readability fixtures are skipped there). It
-also renders the Matte comparison (`tests/simulator/matte_reference.json`) and edge cases
-(`tests/simulator/tile_size_cases.json`: tiles at minimum and large sizes and in every variant). A text recorded as essential
-(`ui_text_record(label, role, true)`) also fails when it is cut: record states, readings and button words that way, while
-names may end in dots.
+`python3 tools/check_widget_layout.py` renders all Gallery widgets in four styles and reads `--dump-layout`
+rectangles. Failures include overlapping texts, text on buttons or partly on panels/bars/pictures, and
+content outside a tile. Mark states, readings and button words with `ui_text_record(label, role, true)`
+to fail on clipping. Names may end in dots. Inspect images for missing content and text on arcs or knobs.
 
-- Rectangles cannot see a ring's shape, and a widget that leaves content out passes: look at the images for text on
-  arcs and knobs and for whether a tile still shows what it is for.
-- A new or changed widget layout needs a tile in the gallery fixture (a `gallery` tag in `tools/widget_catalog.json`,
-  projected by `build_spec()` in `tools/gallery_content.py`) and its minimum size and variants in `tile_size_cases.json`.
-- `--variant panels3` checks the existing fixtures one card per page, with large
-  cards bounded to the 456 × 336 inset, plus real detail popups and date/time
-  scrolling in English and German. Explicit `--fixture` layouts keep their coordinates.
-  Run text steps 0, 1 and 2. Calibrate its separate table with
-  `python3 tools/calibrate_text_caps.py --variant panels3 --write`.
-- Two LVGL traps behind most findings: an object placed with `lv_obj_align()` keeps that anchor, so a later
-  `lv_obj_set_pos()` offsets from it (use `lv_obj_align(obj, LV_ALIGN_TOP_LEFT, x, y)`); sizes read right after creation
-  are 0 until `lv_obj_update_layout()` runs.
-- The [simulator](../simulator.md) renders a local layout and state fixture at the panel's pixel size. Compare with a
-  device screenshot before calling a result hardware-verified.
+`check.sh`, CI and `tools/generate_simulator_gallery.py` run the check. Use panel4 (default) or
+`--variant paneljc|tab5` (1280 px, skips panel4 readability fixtures). `tests/simulator/matte_reference.json`
+and `tests/simulator/tile_size_cases.json` cover Matte, minimum/large sizes and every variant.
+
+- Add new or changed layouts to `tools/widget_catalog.json` with a `gallery` tag projected by
+  `build_spec()` in `tools/gallery_content.py`. Add minimum size and variants to `tile_size_cases.json`.
+- `--variant panels3` renders one card per page within 456 × 336, plus real detail popups and date/time
+  scrolling in English and German. Explicit `--fixture` keeps coordinates. Run steps 0, 1 and 2.
+  Calibrate separately with `python3 tools/calibrate_text_caps.py --variant panels3 --write`.
+- `lv_obj_set_pos()` offsets from the retained `lv_obj_align()` anchor. Use
+  `lv_obj_align(obj, LV_ALIGN_TOP_LEFT, x, y)`. New sizes stay zero until `lv_obj_update_layout()`.
+- The [simulator](../simulator.md) uses local layouts and states at panel resolution. Compare a device
+  screenshot before claiming hardware verification.
 
 ## Semantic readability checks
 
-The simulator JSONL dump reports role, font identity (including Poppins fallback wrappers), nominal size, line height,
-H/x/0 ink boxes and H angles at 30/40 cm (71.93 mm active panel4 width). `tools/check_readability.py --strict
-<dump.jsonl>` checks reviewed essential text for clipping and capital height below the 16 arcminute reference; compact
-20 px fits are reported and unassigned labels stay diagnostics. Font height alone does not establish comfort. The layout
-check includes `tests/simulator/readability.json` (saved geometry, lower-density alternatives, negative and large
-values, German titles, unknown and unavailable states, missing dates, rain) and two `readability_history_*.json`
-fixtures for numeric and discrete details.
+JSONL records role, font (including Poppins fallback wrappers), nominal size, line height, H/x/0 ink boxes
+and H angles at 30/40 cm (71.93 mm active panel4 width). `python3 tools/check_readability.py --strict <dump.jsonl>`
+checks reviewed essential text for clipping and capitals below 16 arcminutes. It reports compact 20 px fits.
+Unassigned labels remain diagnostic. Height alone cannot establish comfort.
+
+`tests/simulator/readability.json` covers saved/less dense layouts, negative/large values, German titles,
+unknown/unavailable states, missing dates and rain. Two `readability_history_*.json` cover numeric/discrete details.
 
 ## Screenshots
 
-`scripts/panel_screenshot.sh <panel-ip> [out.png]` saves what the panel shows (popups and the update screen included) via
-`GET /api/screenshot.png`, a lossless PNG. `/api/screenshot.jpg` uses the P4 hardware encoder; S3 returns 501 and Live view
-falls back to PNG. `/api/screenshot.bmp` remains available. Use PNG or BMP for pixel comparisons.
+`scripts/panel_screenshot.sh <panel-ip> [out.png]` saves lossless `GET /api/screenshot.png` with popups
+and update screens. Compare pixels with PNG or `/api/screenshot.bmp`. P4 hardware encodes `/api/screenshot.jpg`.
+S3 returns 501 and Live view falls back to PNG.
 
-Native screenshot tests exercise PNG decoding/CRCs, overlays, allocation/send failures and JPEG engine cleanup,
-including a build without a JPEG engine. The shared capture implementation also has the real-LVGL checks below.
-The [screenshot resource review](screenshot-resources.md) details the 1280 × 800
-failure regressions, buffer lifetimes, scheduling limits and pending Panel10 measurements.
+Active screen and top layer use one RGB snapshot for opaque full-screen covers and alpha for partial
+overlays. Incomplete/invalid captures fail with HTTP 500. Native tests cover PNG decoding/CRCs, overlays,
+allocation/send failures, JPEG cleanup and no-engine builds. See [resource review](screenshot-resources.md)
+for 1280 × 800 failures, buffer lifetimes, scheduling limits and pending Panel10 measurements.
 
-The endpoint captures the active screen and top layer. An opaque full-screen cover uses one RGB snapshot;
-partial overlays retain alpha composition. Incomplete/invalid captures return HTTP 500, never a successful
-base-only image. The real-handler `screenshot-bmp-dark` / `screenshot-bmp-light` CTest cases each cover 30 scenarios:
-the 480 × 480 flip saver under a one-buffer budget, popup composition, hidden/rounded/offset/translucent covers,
-BMP row order/padding, capture/format/capacity failures, lock timeout, send failures and buffer cleanup.
-The old handler reproduces the omitted-overlay failure when the second snapshot is refused. On S3 the new
-opaque path uses 691,200 snapshot pixel bytes instead of 1,612,800; these exclude LVGL rendering/heap overhead.
-The [2026-11-07 S3 OTA trial](panels3-bmp-validation.md) captured the complete flip saver in both themes.
-Earlier device logs did not identify whether allocation or drawing failed during the omitted-overlay trial.
+Real LVGL handler tests `screenshot-bmp-dark` and `screenshot-bmp-light` each cover 30 cases including
+the 480 × 480 flip saver with one buffer, popup composition, hidden/rounded/offset/translucent covers,
+BMP row order/padding, capture/format/capacity failures, lock timeout, send failures and cleanup.
+Denying the second snapshot reproduces the old omitted overlay. Earlier logs could not distinguish
+allocation from drawing failure. S3 opaque snapshot pixels fell from 1,612,800 to 691,200 bytes excluding
+LVGL rendering/heap overhead. The [2026-11-07 S3 OTA trial](panels3-bmp-validation.md) captured the
+complete flip saver in both themes.
 
 ## Test layouts
 
-`tools/widget_catalog.json` is the shared widget catalog. A case's `gallery` metadata selects its preview title,
-size and order; `gallery_caps` holds descriptions shared by preview variants. Cases needed only for a gallery image
-live in `gallery_only`: they never enter topic packs, generated edge/state cases or test coverage counts.
-Cases define a topic, 10-inch size and `{role}` entities, optional `expect` texts and simulator-only `sim` fields.
+**Cases**
 
-`tools/test_layouts.py` builds test pages for every widget and variant from `tools/widget_catalog.json`, grouped by
-topic (energy, climate, controls, status, devices, finance) and placed for each board: `paneljc` (1280 x 680), `tab5`
-(1280 x 600) and `panel4` (720 x 600). Cases keep their 10-inch size, tallest first; a topic that exceeds the board's
-pages or 32 KB is split. Two generated topics add every type at its minimum size with a long name, without its name and
-with a missing entity (`grenzen`), and at its maximum size (`maximal`). The generated `zustaende` topic adds
-idle, running, paused, returning, selected Off, alert and unavailable control states, including the legacy Roborock name.
+`tools/widget_catalog.json` feeds `tools/test_layouts.py`. Each widget case defines a topic, 10-inch
+`w`/`h` and `{role}` entities from `tools/test_layout_entities_demo.json` (`_states` supplements Gallery data).
+`gallery` selects title, size and order. `gallery_caps` shares descriptions. `gallery_only` images never
+enter packs, generated edge/state cases or coverage counts. Add a case for every type and validated enum.
+
+Panel layouts omit `expect` texts and simulator-only `sim` fields such as to-do `items`. `tools/widget_cases.py`
+assigns each `sim_state` override a synthetic entity preserving attributes and room membership.
+Shared readings and device layouts stay unchanged. See `tests/tools/test_simulator_state_cases.py`.
+
+Packs cover all widgets and variants in energy, climate, controls, status, devices and finance.
+They keep 10-inch sizes, tallest first, splitting at page limits or 32 KB for `paneljc` (1280 × 680),
+`tab5` (1280 × 600) and `panel4` (720 × 600). Generated topics cover every type at minimum (`grenzen`,
+long name, no name and missing entity) and maximum (`maximal`). `zustaende` adds idle, running, paused,
+returning, selected Off, alert, unavailable and the legacy Roborock name.
 
 **Simulator**
 
-`scripts/layout_report.sh panel4 tab5 paneljc` (`test_layouts.py view`) renders every page with the demo entities and opens an
-overview with board, style, text step and language buttons. `--styles`, `--text-steps` and `--languages` choose the
-renders (default: four styles, step 0, German). The launcher builds each requested size, writes
-`${TMPDIR:-/tmp}/betta-test-pages/simulator.log`, prints progress, then opens the browser on Enter; `--no-open` skips the prompt.
-Run it by its path from any working directory. Topic links remain below the fixed size/style bar;
-States & controls, Small tiles & edge cases and Large tiles identify their respective coverage.
-Part numbers split topics to fit the board page/layout limits. The overview is a static
-page that each run rewrites; reload it after a run. `simulate <board> [--suite NAME]` prints the same in the terminal.
+From the repo root `scripts/layout_report.sh panel4 tab5 paneljc` (`test_layouts.py view`) builds requested
+sizes, renders demo pages, prints progress and logs to `${TMPDIR:-/tmp}/betta-test-pages/simulator.log`.
+Enter opens the browser (`--no-open` skips). Reload the static page after each run. A fixed size/style bar
+and step/language controls top the links to States & controls, Small tiles & edge cases and Large tiles.
+`simulate <board> [--suite NAME]` prints the same results.
 
-The renders use a fixed clock (Thursday 15 October 2026, 12:00 Berlin; `--now` changes it, `--now real` uses the
-host clock), so two runs give identical images. Per text step the run reports:
+`--styles` defaults to all four in `view` and `flat` in `simulate`. Both default to `--text-steps 0 --languages de`.
+`--now` overrides the fixed clock (`--now real` uses host time). Each step reports these findings.
 
-- layout findings of `check_widget_layout.py`, in every style, German and English;
-- content findings in the first style: a widget with an existing entity that shows a loading or unavailable text, and
-  texts its case lists in `expect` but does not draw (at text step 0; larger text may leave optional rows out);
-- popups: a case with `"popup": true` is tapped once, as a finger would, and its dialog is rendered in every style and
-  language under **Popups**; a tap that opens no dialog or a dialog that fails the popup audit is a finding. Only the
-  catalogue case carries the flag (the generated topics repeat it), and only popups a tap on the tile opens: dialogs behind
-  an inner button or a hit area (Printer status, Air quality value) stay with the regression suites;
-- demo entities without a state (`Demo-Daten`), and widget types or validated field values without a case.
-
-**Cases**
-
-A case is a widget definition with `w`, `h` and `{role}` entities. The roles come from
-`tools/test_layout_entities_demo.json` (its `_states` add demo states the gallery data lacks). `expect` lists texts that
-must be drawn, `sim` holds fields only the simulator fixture gets (for example to-do `items`); neither reaches a panel
-layout. `tools/widget_cases.py` adds control-state cases with `sim_state` overrides: each overridden binding
-gets its own synthetic entity and retains its original attributes. Shared demo readings and generated device layouts
-stay unchanged. Room bindings retain membership in their room's entity list. These fixture rules have unit tests in
-`tests/tools/test_simulator_state_cases.py`.
-A new widget type or enumerated field value needs a case, or the run names it.
+- `check_widget_layout.py` findings in every style, German and English.
+- Loading/unavailable text despite a valid entity in the first style. Missing `expect` text counts at step 0
+  because larger text can omit optional rows.
+- **Popups** for original catalog cases marked `"popup": true`, excluding derived copies. One tap must open
+  a dialog that passes audit in each selected style and language. Suites also tap Printer status and Air quality value.
+- Missing demo states (`Demo-Daten`) and types or validated values without cases.
 
 **Panel**
 
-`generate <board>` writes the layouts to `.local/test-layouts/<board>/` with the entities of
-`.local/test-layouts/entities.json` when it exists (the household's own, not committed; same roles). `load <panel-ip>
-<file>` replaces the panel's layout with one topic and saves the panel's own layout once to
-`.claude/layout-backups/testenv-<ip>.json`; `restore <panel-ip>` puts it back and checks it, `status` tells which is
-loaded. Saving a layout deletes the panel-only history of graphs it no longer contains, which `restore` cannot bring
-back: `load` refuses while the panel has such graphs, unless `--discard-graph-history`. Use it on a test panel.
+Use a test panel. **Saving deletes removed graphs' panel-only history.** `restore` cannot recover it.
+`load` refuses such layouts without `--discard-graph-history`. Back up `GET /api/layout` first.
+`generate <board>` writes `.local/test-layouts/<board>/` using ignored `.local/test-layouts/entities.json` if present.
+Only after `load <panel-ip> <file>` and readback is the original saved to `.claude/layout-backups/testenv-<ip>.json`.
+`status <panel-ip>` identifies the topic. `restore <panel-ip>` restores and verifies the original layout.
 
 ## Device page captures
 
-`tools/capture_device_pages.py <panel-ip> [--reference-dir DIR]` visits every page of the saved layout, saves each
-framebuffer as PNG and writes `manifest.json` (firmware commit, layout hash, with `--reference-dir` the SHA-256 of the
-compared images). It never overwrites an existing set and returns the panel to its first page. Then
-`tools/import_device_captures.py [--board panel4|paneljc] --from <set>` replaces `docs/img/<board>/` and rewrites
-`docs/gallery-<board>.md` (one current set per board). Keep household captures and their metadata under ignored
-local storage, such as `.local/`, rather than committing them. Only import captures made with public synthetic
-data and owned or licensed artwork; inspect every image and the manifest before publication. The maintained
-documentation examples use the simulator's public fixtures.
+`tools/capture_device_pages.py <panel-ip> [--reference-dir DIR]` saves a PNG per saved page, returns to
+page one and never overwrites a set. `manifest.json` records firmware commit, layout hash and, with
+`--reference-dir`, SHA-256 of compared images. Keep household images and metadata in ignored `.local/`.
+
+`python3 tools/import_device_captures.py [--board panel4|paneljc] --from <set>` replaces `docs/img/<board>/` and
+`docs/gallery-<board>.md`. Import only public synthetic data and owned/licensed art. Review every image and manifest.
 
 ## Gallery
 
-`python3 tools/generate_simulator_gallery.py` regenerates the widget images of `docs/gallery.md` with the
-[simulator](../simulator.md) from `tests/simulator/gallery_data.json`, in each style. It needs no panel and no Home
-Assistant; re-run it after every change to a widget's look. Each tile is rendered alone on its own page (free size up to
-720 × 600); the packing in `build_spec()` only matters for a capture on a real panel. `--variant paneljc|panel10|
-paneljc-v2|tab5` renders only the house and energy pages at that geometry into `docs/img/gallery-<variant>/` and
-`docs/gallery-sim-<variant>.md`. The special pages come from the simulator too: House from the fixture's `house`, Energy
-from its `energy` sensors, the doorbell popup from its `doorbell` notification with a placeholder camera picture
-(`tests/simulator/doorbell_camera.png`, via a `file:` entity_picture).
+`python3 tools/generate_simulator_gallery.py` renders published `docs/gallery.md` widgets in every style
+from `tests/simulator/gallery_data.json` using the [simulator](../simulator.md) without HA or hardware.
+Each tile gets a page up to 720 × 600. `build_spec()` packing matters only on hardware. House uses
+`house`, Energy uses `energy` sensors and the `doorbell` notification uses `tests/simulator/doorbell_camera.png`
+as a `file:` entity_picture. `--variant paneljc|panel10|paneljc-v2|tab5` writes only House and Energy at
+that geometry to `docs/img/gallery-<variant>/` and `docs/gallery-sim-<variant>.md`.
 
-- Both generators share `build_rows()` in `tools/gallery_content.py`. The fan rotor lands differently on each run:
-  discard those three images when nothing else changed.
-- `tools/generate_gallery.py <panel-ip>` compares against hardware: it screenshots every widget and page on a real
-  panel4 against real entities (`tools/gallery_entities.json`, gitignored, copy the `.example.json`), backs up and
-  restores the panel's layout and style, and replaces the simulator images until the next simulator run. Optional extras
-  (car precondition row, segmented gauge) render only with compatible entities configured; a missing extra is silently
-  left out.
-- Never hand-edit the generated files or `docs/img/gallery/*.png`. Image names are stable
-  (`<slug of the title>_<style>.png`), so a commit touching one widget changes only its images. A run prunes unreferenced
-  images and writes `docs/img/gallery/sources.json`, a hash stamp of every rendering input. `check.sh` runs
-  `tools/gallery_freshness.py`, which warns (never fails; `--strict` fails) when sources changed since the stamp.
-  Regenerate only on that warning and commit the images separately as `docs(gallery): ...`. After a refactor that did
-  not change rendering, `generate_simulator_gallery.py --stamp-only` refreshes the stamp.
-- The published gallery contains demo-data widgets and special pages from the simulator. Real household pages captured
-  with `tools/capture_device_pages.py` remain local test evidence.
+- Never hand-edit generated files or `docs/img/gallery/*.png`. Runs prune unused images, keep stable
+  `<slug of the title>_<style>.png` names and hash rendering inputs in `docs/img/gallery/sources.json`.
+  `check.sh` runs `tools/gallery_freshness.py`. Changed inputs warn (`--strict` fails). Regenerate on
+  a warning after visual changes and commit images separately as `docs(gallery): ...`. After a visually
+  unchanged refactor use `generate_simulator_gallery.py --stamp-only`.
+- Both generators use `build_rows()` in `tools/gallery_content.py`. Discard changes limited to the three fan rotors.
+- `python3 tools/generate_gallery.py <panel-ip>` captures every widget/page on real panel4 using ignored
+  `tools/gallery_entities.json` (copy `.example.json`). It backs up and restores layout/style, replacing
+  simulator images until the next simulator run. Extras (car precondition row, segmented gauge) silently
+  disappear without compatible entities. Keep real household captures local.
 
 ## Analog clock protection
 
-The clock CTest cases exercise the production protection state machine with
-both digital and analog styles at 480 x 480, 720 x 720, 1280 x 800,
-720 x 1280, 800 x 1280 and 1280 x 720. They cover saved style switching,
-date/seconds options, movement bounds, night priority, automatic off and wake.
-The native settings regression exercises analog selection through LVGL events
-and the scoped save model; browser tests cover change, reload, disable/re-enable
-and reset through the real handlers. JSON rejects non-boolean analog values and
-preserves digital defaults for old settings.
-The panel10 firmware build, 318 browser tests, font/catalog checks and strict
-documentation build passed before the device trial.
+CTest drives production digital/analog protection at 480 × 480, 720 × 720, 1280 × 800, 720 × 1280,
+800 × 1280 and 1280 × 720. Cases cover saved style changes, date/seconds, movement bounds, night priority,
+auto-off and wake. Native settings use LVGL events and scoped save. Browser handlers cover change, reload,
+disable/re-enable and reset. JSON rejects non-boolean analog values and preserves old digital defaults.
+Panel10 build, 318 browser tests, font/catalog checks and strict docs passed before the device trial.
 
-On 2026-10-24, the analog build stamped `87cf016c-dirty` (ELF SHA256 prefix
-`22e870f75`) was tested on the Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1, COM24.
-The supported flasher stub verified the application and unchanged protected
-storage checksums before boot. Native settings toggling, save and reload passed.
-The clock appeared after 60 seconds at the saved 5% brightness and turned off
-after another 300 seconds. Captures showed changing hands and bounded movement;
-the owner confirmed clear time/date, stable display, local wake, restored
-brightness, aligned touch and page switching. Original settings, layout and
-theme were compared after restoring the weather screensaver and English.
-A 603-second monitor recorded 40 samples without reboot or new crash reports.
-This trial does not establish analog-clock stability on other boards.
+On 2026-10-24 Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (COM24) ran `87cf016c-dirty`, ELF SHA256 prefix
+`22e870f75`. The supported stub verified app and unchanged protected storage checksums before boot.
+Native toggle/save/reload passed. The clock appeared after 60 s at saved 5% brightness and turned off
+300 s later. Captures showed changing hands and bounded movement. The owner confirmed clear time/date,
+stable output, local wake, restored brightness, aligned touch and page switching. After restoring English
+and the weather screensaver, original settings, layout and theme were compared. A 603 s monitor recorded
+40 samples without reboot or new crash reports. Other boards remain unqualified by this trial.
 
 ## Panel10 CPU rotation regression
 
-`display-cpu-rotation` in the simulator CTest suite checks the LVGL packed
-RGB565 rotation used by the shared display port: 49 cases cover retained COM24
-crash rectangles, odd and single-pixel regions, large strips, all nonzero
-rotations, byte swapping and output guards. Pixel positions are compared with
-the native rectangle mapping. This is a host check, not a PPA hardware emulator.
+Simulator CTest `display-cpu-rotation` compares shared-port LVGL packed RGB565 rotation with native
+rectangle mapping. Its 49 cases cover retained COM24 crash rectangles, odd and single-pixel regions,
+large strips, all nonzero rotations, byte swapping and output guards. It does not emulate PPA hardware.
 
-On 2026-10-24, the CPU-rotation mitigation stamped `54829bdd-dirty` passed this test,
-the standalone display-rotation host test, strict documentation build and the
-panel10 ESP-IDF 6.1 build. COM24 then booted ELF `f04dd6be7` with `rotation=CPU`
-and valid OTA status after an app-only stub flash; metadata/NVS, coredump and
-complete LittleFS checksums matched before boot. Three unchanged layout saves,
-native settings save/reopen, three page switches and moving clock screenshots
-passed. A 606-second observation (41 samples) had increasing uptime, HA connected and no new
-crash IDs. The owner confirmed stable physical output, aligned touch, normal page
-switching and no reboot. English, Matte, Dark, brightness and clock settings
-matched the preflash snapshot. Extended observation reached uptime 997 s without
-a new crash: the device reported automatic screen-off at 0% and returned to the
-dashboard at 85% after a remote wake tap. An intervening owner touch restarted
-the idle timer, so the off check waited for the next natural cycle. These are
-software brightness/state readings, not optical measurements. This bounded trial does not establish all-day
-stability. Original and new preflash crash evidence remains backed up locally;
-see [Learnings](learnings.md).
+On 2026-10-24 `54829bdd-dirty` passed this and the standalone rotation host test, strict docs and
+Panel10 ESP-IDF 6.1 build. COM24 app-only stub flash preserved metadata/NVS, coredump and full LittleFS
+checksums before boot. ELF `f04dd6be7` reported `rotation=CPU` and valid OTA. Three unchanged layout
+saves, native settings save/reopen, three page switches and moving clock captures passed. English,
+Matte, Dark, brightness and clock settings matched the preflash snapshot.
+
+Over 606 s (41 samples) uptime increased, HA stayed connected and no new crash IDs appeared. The owner
+confirmed stable output, aligned touch, normal page switching and no reboot. By 997 s uptime no new
+crash appeared. Owner touch reset the idle timer, so the next natural cycle verified automatic off at
+0% and remote wake tap back to the dashboard at 85%. These software readings establish neither optical
+brightness nor all-day stability. Original and new preflash crash evidence remains backed up locally
+([Learnings](learnings.md)).
 
 ## Memory and stability stress test
 
-`tools/stress_test.py <panel-ip>` combines rapid page navigation, repeated entity discovery (Room/House import) and
-concurrent loads of every editor asset in `index.html` (six connections, `--webui-concurrency`). It reports memory from
-`GET /api/version` before, during and after a cool-down, prints each core's busy share and the busiest tasks
-(`?tasks=1` run times) for the load and the cool-down, counts failed requests and exits nonzero on any failure or
-memory probe. `--no-navigate --no-discovery` isolates the editor load, `--no-webui-load` reproduces the older test.
-A one-time cache allocation drops once and stays flat; a leak keeps dropping after the load stops. It only does GETs and
-page switches and never touches USB. Errors under combined load count as failures even if the panel recovers.
+`tools/stress_test.py <panel-ip>` rapidly switches pages, repeats Room/House discovery and loads all
+`index.html` assets (six connections, `--webui-concurrency`) using GETs and page switches only, never USB.
+`--no-navigate --no-discovery` isolates editor load. `--no-webui-load` restores the older test.
+The script counts failures and exits nonzero on any failed request or memory probe, even after recovery.
+`GET /api/version` tracks memory before, during and after cool-down. Cache use levels off while leaks grow.
+Load and cool-down reports include each core's busy share and busiest tasks (`?tasks=1` run times).
 
 ## Bottom navigation: full and compact tabs
 
-`ui/nav_layout.c` (pure, host-tested) places the tabs, `ui_pages.c` draws them. Tabs are **full** (icon and title) while
-each is at least `NAV_FULL_TAB_MIN_W` (112 px) wide: 5 pages on the 4-inch bar, 10 on the 10-inch bar
-(`nav_layout_full_pages()`, `full_nav_pages` in `/api/version`). Beyond that the bar is **compact**: the shown page keeps
-icon and title (at most a quarter of the bar), the others are 64-96 px icon tabs (the page number without an icon).
-`nav_layout_max_pages()` is the limit at 64 px: 8 pages at 720 px, 12 at 1280 px (`APP_MAX_PAGES`, `max_pages`). 64 px is
-6.4 mm on the 4-inch panel (254 ppi) and 10.8 mm on the 10-inch panel (150 ppi). The editor asks for a distinct icon per
-page once the bar is compact (`navIconIssue()`); the simulator draws every icon as the list glyph, so judge icons in the
-editor or on a panel. More tabs would need a "More" list or lazy page building (owner decision 2026-10-01: not wanted).
-The widget total stays 224 (`APP_MAX_WIDGETS_TOTAL`).
+Host-tested `ui/nav_layout.c` places tabs and `ui_pages.c` draws them. Full tabs show icon and title
+at `NAV_FULL_TAB_MIN_W` (112 px) or wider. `nav_layout_full_pages()` and `full_nav_pages` in `/api/version`
+report 5 pages on 4-inch and 10 on 10-inch. In compact mode the active tab keeps both within a quarter
+of the bar. Other tabs are 64–96 px wide with icons or fallback page numbers. `navIconIssue()` requests
+distinct icons. Check them in the editor or on hardware because the simulator uses the list glyph.
 
-Dense stock layouts validate a full page set under the 32 KiB limit, then collect every quote, including the last one.
-A deliberately smaller collection buffer must report every omitted entity; registry tests cover 1,056 simultaneous
-quotes and more layout changes than the cache capacity. Pruning scratch stays in PSRAM rather than on the HA task stack.
+`nav_layout_max_pages()` limits 64 px tabs to 8 pages at 720 px and 12 at 1280 px (`APP_MAX_PAGES`,
+`max_pages`). At 254/150 ppi that spans 6.4/10.8 mm on 4- and 10-inch panels. The owner declined a “More”
+list or lazy page building for extra tabs on 2026-10-01. `APP_MAX_WIDGETS_TOTAL` remains 224.
+
+Dense stock tests validate full page sets under 32 KiB and collect through the last quote. Undersized
+buffers must report every omission. Registry tests cover 1,056 concurrent quotes and more layout changes
+than cache capacity. Pruning scratch stays in PSRAM to spare the HA task stack.

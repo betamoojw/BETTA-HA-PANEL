@@ -2,299 +2,249 @@
 
 # Web editor source
 
-Related guides: [Use the web editor](editor.md), [Entity search rules](development/entity-search.md) and [Hardware-aware settings](development/hardware-capabilities.md).
+[Use the web editor](editor.md) · [Entity search rules](development/entity-search.md) ·
+[Hardware-aware settings](development/hardware-capabilities.md)
 
-For development, serve the plain HTML, CSS and JavaScript in `components/webui/www/`.
-The firmware build preserves the script and `WEBUI_CSS_SOURCES` order of `index.html` and embeds three gzipped
-files from `build/<variant>/`. The browser always reloads `index.html` and caches the fingerprinted
-`app.<hash>.js` and `styles.<hash>.css` until the next build.
-`www/img/doorbell-example.png` (the Alerts example, offline) is a copy of `docs/img/gallery/gallery_doorbell_glow.png`:
-refresh it when that image changes (asset declaration and copy are in the WebUI CMake file).
+Serve plain HTML, CSS and JavaScript in `components/webui/www/`. The build preserves `index.html` and CMake load order
+and embeds three gzipped files from `build/<variant>/`. Browsers reload `index.html` and cache
+`app.<hash>.js` and `styles.<hash>.css` until the next build. CMake declares and copies the offline Alerts image.
+Refresh `www/img/doorbell-example.png` whenever `docs/img/gallery/gallery_doorbell_glow.png` changes.
 
+## Source map
+
+Key files relative to `www/` follow `index.html` order. See that file for the full list.
+
+```text
+styles.css                 Base editor, canvas and shared layout preview
+css/editor-refinements.css Sentence case, settings, light theme, add-widget menu and previews
+css/style-*.css            Appearance rules after the base (depth shared by Glow and Glass)
+css/readability.css        Readability controls after the appearance styles
+css/preview-fit.css        Container sizing and panel-matched tile styles
+css/settings.css           Compact settings forms and offline alert example
+css/layout-toolbar.css     Layout header, icon actions and JSON menu
+css/layout-actions.css     Widget context menu and page-transfer dialog
+css/preview-roles.css      Panel roles (--r-meta … --r-key from /api/version) after preview-fit
+css/inspector.css          Compact fields, tabs and independently scrolling desktop lists
+css/users.css              Account bar, login, account forms and restricted viewer
+css/license-warning.css    Measured gap on login, setup, editor and viewer until license is valid
+
+js/config.js               Constants and entity picker configurations
+js/i18n.js, js/i18n-de.js  English and German catalogs
+js/i18n-camera.js, js/i18n-knx.js   Camera and KNX additions to both catalogs
+js/i18n-{es,fr,pl,zh-*}.js Five catalogs generated from components/webui/i18n/
+js/i18n-users.js, js/i18n-license.js  Account UI, license and Agreement in all seven languages
+js/state.js                Size limits, editor state and el DOM map
+js/util.js                 Normalizers (including layout), status line, t() and storage
+js/ui-basics.js            Style cards, firmware info, HA diagnostics and canvas geometry
+js/layout-capacity.js      Width budgets, capacity strip and rotation polling
+js/inspector-hints.js      Inspector info icons, help popups and settings summaries
+js/translations.js         Loading and applying translations and language files
+js/timezones.js            Searchable location picker and bounded device clock polling
+js/ha-switch.js            HA switch, confirmed state, widget availability and session changes
+js/settings.js             Wi-Fi, OTA, device status, alerts, backup, security and saving
+js/brightness-test.js      Temporary tests, shared controls, serialized requests and countdown
+js/update-check.js         Daily firmware check, banner, OTA URL and two settings
+js/entity-search-rules.js  Field eligibility and visible picker rules
+js/room-air.js             Air quality bindings, evaluation fields and measured-value preview
+js/layout-model.js         Model, domains, suggestions and layout/entity loading
+js/pickers.js              Entity pickers and + Widget type/entity search
+js/knx-widget-picker.js    Registry object selection, rebinding and KNX previews
+js/knx-control-preview.js  Composite Cover, Climate and Fan previews from confirmed role values
+js/readability.js          Panel4 preview role sizes, day counts and gauge-width hints
+js/bambu-printer.js        Inspector entity bindings and canvas preview
+js/evcc-wallbox.js         Bindings, loadpoint discovery, optional power/flow header and preview
+js/stock-quotes.js         Stocks & ETFs quote ordering and Inspector options
+js/sensor-list.js          Bounded Sensor lists and shared ordered entity picker
+js/optional-entities.js    Role-based optional bindings and editable Room rows
+js/energy-timeline-colors.js  Energy flow palette, compact controls and HEX editing
+js/tile-previews.js        Solar, car, Sonos, tilePreviewMarkup and house page grid
+js/layout-history.js       Bounded layout/selection snapshots, edit grouping and Undo/Redo
+js/widget-actions.js       Validated page transfers, widget menu and target dialog
+js/energy-canvas-preview.js   Energy page schematic preview
+js/canvas.js               Page list, canvas, Inspector and page/widget operations
+js/inspector-layout.js     Tabs, optional groups, wrapping entity fields and Appearance fit
+js/room-import.js          Area picker, role assignment dialog with preview and zone layout
+js/bind.js                 Event binding, startup and bootstrap
+js/theme.js, js/menus.js   Theme editor and dropdown menus
+js/remote-display.js       Live Display with css/remote-display.css
+js/xiaozhi.js              Optional panel microphone assistant and bounded status polling
+js/knx.js                  Optional KNX Routing configuration, status and commissioning
+js/camera-editor.js        Camera settings, timed preview, motion zones and saved sources
+js/lvgl-preview.js         Local Preview and panel Live view
+js/users.js                Cookie sessions, role-specific workspace and account lifecycle
+js/license-agreement.js    Generated LICENSE text and content revision
+js/license-warning.js      Public-state polling and measured warning removed on valid license
+js/license.js              System license/Agreement tabs, signed key import and bounded polling
+js/main.js                 Calls userBootstrap() after all scripts load
 ```
-www/index.html        the page (loads the scripts below, in this order)
-www/styles.css        base editor styles, the canvas and the layout preview shared by every style
-www/css/editor-refinements.css  the later layer of the base: sentence-case UI pass, settings forms, light theme, add-widget menu, preview refinements
-www/css/style-*.css   rules for one appearance style (depth: shared by Glow and Glass), after the base
-www/css/readability.css  the readability controls' styles, after the style files
-www/css/preview-fit.css  tile preview sizes that follow the tile (container units) and the looks matched to the panel
-www/css/preview-roles.css  preview texts in the panel's text roles (`--r-meta` … `--r-key` from `/api/version`), loaded last
-www/css/settings.css compact settings forms and the offline alert example
-www/css/layout-toolbar.css compact layout header, icon actions and JSON menu
-www/css/layout-actions.css widget context menu and page-transfer dialog
-www/css/users.css    account bar, login, account forms and restricted viewer
-www/css/inspector.css compact Inspector fields, tabs and independently scrolling desktop lists
-www/js/config.js      constants, the entity picker configurations
-www/js/i18n.js        built-in English translations
-www/js/i18n-de.js     built-in German translations
-www/js/i18n-knx.js    KNX additions to the English and German catalogs
-www/js/i18n-camera.js camera additions to the English and German catalogs
-www/js/i18n-{es,fr,pl,zh-*}.js generated additional catalogs (sources in components/webui/i18n/)
-www/js/i18n-users.js  account UI strings for all seven built-in languages
-www/js/i18n-license.js license and Agreement strings for all seven built-in languages
-www/js/state.js       size limits, the `editor` state object, the DOM element map `el`
-www/js/util.js        normalizers, layout normalization, status line, `t()`, storage
-www/js/ui-basics.js   style cards, firmware info, HA diagnostics, canvas geometry
-www/js/layout-capacity.js current-width budgets, capacity strip and lightweight rotation polling
-www/js/inspector-hints.js Inspector info icons and help popups; settings sentence summaries
-www/js/translations.js loading and applying translations, language files
-www/js/timezones.js   searchable location picker and bounded device-clock polling
-www/js/settings.js    settings pages: Wi-Fi, OTA, device status, alerts, backup, security, saving
-www/js/ha-switch.js   Home Assistant switch, confirmed state, widget availability and session changes
-www/js/brightness-test.js  temporary brightness tests: shared controls, serialized requests and device countdown
-www/js/update-check.js the panel's daily firmware update check: banner, OTA URL, its two settings
-www/js/entity-search-rules.js search eligibility by field and the rules shown in each picker
-www/js/room-air.js     Air quality bindings, evaluation fields and measured-value preview
-www/js/layout-model.js layout model, entity domains and suggestions, loading layout and entities
-www/js/pickers.js     entity pickers, the "+ Widget" dialog (widget types and entity search)
-www/js/knx-widget-picker.js  registry-backed object selection, rebinding and KNX previews
-www/js/knx-control-preview.js composite KNX Cover, Climate and Fan previews from confirmed role values
-www/js/readability.js panel4 role sizes, day-count and gauge-width hints for the previews (after pickers, before canvas)
-www/js/bambu-printer.js Bambu printer widget: Inspector fields for its entity bindings and the canvas preview (before canvas)
-www/js/evcc-wallbox.js wallbox bindings, loadpoint discovery, optional power/flow header and its preview
-www/js/stock-quotes.js Stocks & ETFs: quote ordering and Inspector options
-www/js/sensor-list.js bounded Sensor lists and the shared ordered entity picker
-www/js/optional-entities.js role-based optional bindings and editable Room entity rows
-www/js/energy-timeline-colors.js energy flow palette, compact color controls and HEX editing
-www/js/tile-previews.js  the schematic tile previews (solar, car, Sonos, `tilePreviewMarkup`) and the house page grid (before canvas)
-www/js/layout-history.js bounded layout/selection snapshots, edit grouping and Undo/Redo
-www/js/widget-actions.js validated page transfers, widget menu and target dialog
-www/js/energy-canvas-preview.js  the Energy page's schematic preview on the canvas
-www/js/canvas.js      pages list, canvas, inspector, page and widget operations
-www/js/inspector-layout.js Inspector presentation: tabs, optional groups, wrapping entity fields and automatic Appearance fit
-www/js/room-import.js room import: area pick, role assignment dialog with preview, zone layout
-www/js/bind.js        event binding, editor start, bootstrap
-www/js/theme.js       theme editor
-www/js/menus.js       dropdown menus
-www/js/xiaozhi.js     optional panel-microphone assistant controls and bounded status polling
-www/js/knx.js         optional KNX Routing configuration, status and commissioning controls
-www/js/camera-editor.js camera settings, timed preview, motion zones and saved source management
-www/js/users.js       cookie session bootstrap, role-specific workspace and account lifecycle
-www/js/license-agreement.js generated LICENSE text and content revision
-www/js/license-warning.js shared license warning, public-state polling and measured top spacing
-www/js/license.js     System license/Agreement tabs, signed key import and bounded status polling
-www/js/main.js        calls `userBootstrap()` once everything has loaded
-```
-
-`css/license-warning.css` reserves the warning's measured height across login,
-setup, editor and viewer surfaces; a valid license removes the warning and gap.
-
-`js/remote-display.js` loads before `main.js`, with `css/remote-display.css`.
-Its Live Display pane decodes acknowledged RGB565 tile frames independently of
-the layout preview. The common `ui/ui_remote_display.c` observes LVGL flush
-events without replacing the adapter callback: partial, direct and full refresh
-are assembled in logical coordinates before driver rotation or byte swapping.
-The connected viewer owns one RGB565 mirror in eight-row PSRAM bands. As LVGL
-flushes each row, the mirror compares the pixels with their acknowledged values
-and marks changed 32 × 32 tiles before copying. A complete captured frame stays
-immutable until acknowledgement. The transport sends those tiles directly from
-the bands in batches of up to 16 KiB. Each WebSocket header or payload has one 750 ms
-deadline across all partial writes. The tile cursor advances after the complete batch.
-The first capture redraws the complete screen. Later captures redraw only the
-union of regions changed while the previous frame was in flight; unchanged
-pixels remain in the capture buffer. A frame becomes ready after the flushes
-cover every requested row. A busy capture retries on the same connection. A frame request
-or transfer with no progress for five seconds reconnects even when heartbeats still arrive.
-
-The editor cancels the pending ticket request on disconnect, navigation or a five-second
-timeout. The HTTP guard and exact Origin check protect `POST /api/display/remote/session`,
-which returns a single-use, 30-second token for the WebSocket at
-`/api/display/remote`. One viewer receives bounded 16 KiB batches with epoch,
-sequence and tile validation. Remote input uses its own LVGL pointer device,
-explicit control opt-in, a one-second heartbeat lease and physical-touch priority.
-Heartbeats check or renew the lease independently of the display lock. The input
-reader discards queued gestures after control expires or the browser revokes it.
-OTA suspension cancels input; a geometry change forces a fresh connection.
-Disable `CONFIG_APP_REMOTE_DISPLAY` to omit the routes and hide the pane.
-
-`GET /api/layout?limits=1` returns current logical geometry, editing limits, static page capacity and
-full-tab threshold without loading the layout. The same fields appear in `/api/version`. The editor polls
-only while the Layout pane is visible; rotation metadata never resizes or replaces an unsaved layout.
-Static storage validation accepts wider saved layouts on load, while PUT enforces the current-width page
-budget and the total widget cap.
-
-Classic scripts share one global scope. Top-level code can only use earlier definitions.
-`bundle_assets.py` preserves script order and inserts semicolon boundaries. It reuses runs of English
-translation keys in other languages, preserving unmatched keys and unrecognized script formats.
-`tools/check_web.py` checks order, syntax, fingerprinted names and gzip round-trips.
 
 ## Adding a file
 
-1. Create it under `www/js/` with the licence header of the others.
-2. Add it to `WEBUI_JS_SOURCES` in `components/webui/CMakeLists.txt` and to the `<script>` list in `www/index.html` in
-   the same position. A stylesheet goes into `WEBUI_CSS_SOURCES` and the `<link>` block the same way (order is cascade
-   order; style files come after `styles.css` and `css/editor-refinements.css`).
-3. `scripts/check.sh` fails when the lists, tags and `www/js/` disagree or the bundle breaks, and runs the editor tests
-   (`node --test tests/webui/*.test.mjs`). `load_editor.mjs` loads the scripts into a Node `vm` context with a small DOM
-   stub and derives production order from `index.html`, excluding only the browser bootstrap `main.js`.
-   Handwritten sources warn above 800 lines and fail above 2,999.
+Classic scripts share global scope. Only earlier definitions are available at top level. `bundle_assets.py`
+preserves order, inserts semicolon boundaries and reuses runs of English translation keys across catalogs.
+Unmatched keys and unrecognized formats stay intact.
+
+1. Create the file with the existing licence header under `www/js/` or `www/css/`.
+2. Match `WEBUI_JS_SOURCES` in `components/webui/CMakeLists.txt` to `<script>` order in `www/index.html`.
+   Match `WEBUI_CSS_SOURCES` to `<link>` cascade order, with style files after `styles.css` and `css/editor-refinements.css`.
+3. Run `scripts/check.sh`. It rejects mismatched lists, tags or `www/js/` contents and broken bundles.
+   `tools/check_web.py` checks order, syntax, fingerprints and gzip round-trips. Handwritten sources warn above
+   800 lines and fail above 2,999. `node --test tests/webui/*.test.mjs` uses `load_editor.mjs` to load scripts
+   in `index.html` order in a Node `vm` with a small DOM stub, skipping only the `main.js` browser bootstrap.
 
 ## Local test server
 
-Run the current editor against synthetic data, without a panel, Home Assistant or ESP-IDF:
+Run `scripts/editor_local.sh` with Python's standard library, without a panel, HA or ESP-IDF. It forwards
+arguments and signals to `tools/editor_local.py`. Press Enter to open the browser or use the printed URL
+(default `http://127.0.0.1:8766/`). Non-interactive starts only print it. `/` uses the startup view without `ui`.
+The toolbar marks the test environment. Refresh after source edits. Ctrl+C stops the server.
 
-```bash
-scripts/editor_local.sh
-```
+The eleven-page wide demo reuses Gallery and documentation templates and synthetic states for all widgets,
+extra Inspector bindings and house, energy and alarm dashboards. Stocks & ETFs compares List, Charts and cards
+on the same sensors. Search offers ten quotes including unbound ones. **Save** defaults to
+`.local/editor-local/paneljc-all-widgets-state.json`. **Export** downloads JSON. Docs captures are separate.
 
-The shell entry point starts `tools/editor_local.py` and forwards all arguments and signals.
-Once the server starts, press Enter in the terminal to open the default browser, or open the printed URL manually
-(`http://127.0.0.1:8766/` by default). No `ui` parameter is needed; `/` uses the view chosen at startup.
-Sources are served directly from `components/webui/www/`; refresh after edits.
-Only Python's standard library is needed. The default wide-board demo contains every widget type, optional
-bindings and house/energy pages on eleven pages, including the alarm dashboard. A Stocks & ETFs page compares List, Charts and cards
-with the same sensors; the local search offers ten synthetic quotes, including unbound choices. Save writes `.local/editor-local/paneljc-all-widgets-state.json`; Export downloads
-JSON. The local toolbar identifies the test environment. Ctrl+C stops the server.
+- `--variant panel4|panel86-v1|panel86-v3|panel10|paneljc|paneljc-v2|tab5|panels3|panels3-ws4` selects geometry
+  and capabilities. S3 includes Wallbox, printer, forecast and Energy pages on a 480 × 360 canvas.
+- `--demo all` selects the wide default. `--demo compact` saves separately and defaults on Panel4, ETH-2RO and S3.
+- `--fixture path/to/layout.json` replaces the demo layout. Omit the `states` array to use demo readings.
+  Bindings absent from the demo then lack readings.
+- `--state-file path` isolates saves (normally separate per variant). Existing saves override fixtures
+  until `--reset` replaces them with the chosen or default fixture.
+- `--port 0` finds a free port. See [Offline network demo](development/tools.md#offline-network-demo)
+  for Windows startup, scenarios, clock controls and Playwright.
+- `--ui spike` opens the bundled prototype and enables **View** for comparison with Classic.
+  `--spike path/to/adapter` overrides `spike.css`, `widget-icons.js` and `spike.js`.
 
-- `--variant panel4|panel86-v1|panel86-v3|panel10|paneljc|paneljc-v2|tab5|panels3|panels3-ws4` selects geometry and capabilities.
-  The S3 demo includes Wallbox, printer, forecast and Energy pages on its 480 × 360 canvas.
-- `--fixture path/to/layout.json` replaces the demo layout; an optional `states` array supplies synthetic readings.
-  Layout-only files use the demo states, so unknown bindings show missing readings.
-- `--demo all` explicitly selects the default all-widgets layout for wide variants.
-  `--demo compact` has its own save file and is the default for Panel4, ETH-2RO and S3.
-- [Offline network demo](development/tools.md#offline-network-demo) covers Windows startup, scenarios, clock controls and Playwright.
-- `--state-file path` isolates saves; an existing save takes precedence over the fixture.
-  `--reset` replaces that save with the supplied/default fixture. The default save file is separate per variant.
-- `--port 0` selects a free port, printed on startup; the default is 8766.
-- Non-interactive starts print the URL without waiting for keyboard input or opening a browser.
-- `--ui spike` opens the bundled local prototype and enables the **View** selector for comparison with Classic.
-  `--spike path/to/adapter` overrides its sources (`spike.css`, `widget-icons.js`, `spike.js`).
+**Preview** renders the selected page and unsaved edits with style, text size and language controls.
+Local `lvgl_preview` builds the LVGL simulator on first render and never calls panel screenshot endpoints.
+Browser previews approximate LVGL. Neither view verifies hardware.
 
-The toolbar's **Preview** button renders the selected page in the LVGL simulator from the layout as edited, including unsaved changes,
-with style, text size and language selectors; the first render builds the simulator. The same toolbar action is **Live view** on a panel
-(`js/lvgl-preview.js`). The panel view requests `/api/screenshot.jpg`, with a PNG fallback only when JPEG returns 501.
-Both requests share one abort controller and timeout; closing the view prevents a late response from starting the fallback.
-Downloads retain the returned format. The local server enables simulator preview through `lvgl_preview` in its configuration
-and never uses the panel screenshot endpoints.
-
-Both views share the editor sources and API. The local view selector transfers the in-memory layout and selection
-through session storage, including unsaved edits, without saving to the API. Both views use the shared layout history, which resets
-on a view change. View preferences and transfer data never enter layout JSON.
-
-The demo reuses widget templates and synthetic states from the Gallery and documentation examples, with its own
-page arrangement and extra bindings for Inspector testing. Documentation captures are generated separately;
-existing local saves retain their edits until an explicit `--reset`.
-
-The API saves layouts and confirmed settings locally. Network trials and brightness tests are simulated. Device commands,
-firmware uploads and HA service calls are unavailable. There is no device proxy. CSP limits requests to the local origin.
-Validation covers the demo inputs. The browser preview approximates LVGL and does not establish hardware behavior.
+The local API validates demo inputs, stores layouts and confirmed settings and simulates network trials and
+brightness tests. No device commands, firmware uploads, HA calls or proxy. CSP permits local-origin requests only.
 
 ## Parallel development
 
-The experiment lives under `tools/editor_local/spike/`, outside the firmware's CMake asset lists. Its workspace,
-labelled Save/Export, widget icons and prototype history are injected only by the local server. Work on these
-files can proceed alongside firmware changes. Local fixtures/saves, plans and browser captures stay under `.local/`.
-Changes in the shared `components/webui/www/` sources affect both the local editor and the next firmware build.
-Keep prototype work in the adapter until explicitly integrating it. Production coexistence needs a reversible
-workspace adapter over one model, validation/save path and history; the local reload switch is an experiment.
+Only the local server injects the workspace, labelled Save/Export, icons and prototype history from
+`tools/editor_local/spike/`. Keep experiments there, outside firmware asset lists, and local fixtures,
+saves, plans and captures under `.local/`. `components/webui/www/` edits also affect the next firmware.
+
+Both views share sources, API and history. Switching transfers selection and layout including unsaved edits via
+session storage and resets history without saving. View preferences and transfer data stay out of layout JSON.
+Production needs a reversible adapter sharing one model, validation, save path and history.
 
 ## Device-backed preview
 
-Time zones come from `net/timezone_catalog.c` and recurring rules in `net/tzdb/`; regenerate with
-`tools/generate_timezones.py` and retain attribution. `api/api_time_status.c` serves the clock-only
-`/api/settings?time_only=1` reply; the picker polls only while its page is visible.
+For live readings, serve `www/` on localhost and proxy `/api` to a panel. Saves reach that panel, so back up
+its layout or make the proxy read-only. On flashed hardware, check board, canvas and Settings → Device,
+Network, Home Assistant and back without saving. Check console errors and built `styles.<hash>.css`/`js/app.<hash>.js`
+as in [device tests](development/testing.md).
 
-Live view owns its pending image URL until decoding succeeds. Closing or reaching the request deadline
-aborts decoding and releases that URL; a failed refresh preserves the last successful image.
+Panel **Live view** replaces **Preview**. `/api/screenshot.jpg` and its HTTP 501-only PNG fallback share an
+abort controller and timeout. Closing prevents late fallback. The view owns the pending URL until decode succeeds.
+Closing or timeout aborts decode and frees the URL. Failed refreshes keep the image. Downloads retain its format.
 
-For live readings, serve `www/` on localhost and proxy `/api` to a panel; saves then go to that panel.
-Back up its layout or make the proxy read-only. The local test server above does not provide this mode.
-On a flashed panel, check board, assets, canvas and Settings → Device, Network, Home Assistant and back without saving.
-Check console errors and generated `styles.<hash>.css`/`js/app.<hash>.js`; see [device tests](development/testing.md) for evidence.
+### Live Display
+
+Live Display decodes acknowledged RGB565 tiles separately from layout preview. `ui/ui_remote_display.c` observes
+LVGL flushes alongside the adapter callback, assembling partial, direct and full refreshes in logical coordinates
+before driver rotation or byte swapping.
+
+- One viewer owns one RGB565 mirror in eight-row PSRAM bands. Each flushed row is compared with acknowledged
+  pixels to mark changed 32 × 32 tiles before copying. Complete captures stay immutable until acknowledged.
+- First capture redraws the screen. Later captures redraw the union of regions changed in flight, retaining
+  unchanged pixels. Every requested row must flush. Busy captures retry on the same connection.
+- Transport sends tiles directly from bands in batches up to 16 KiB with epoch, sequence and tile validation.
+  A 750 ms deadline covers all partial writes of each WebSocket header or payload. The tile cursor advances
+  only after a complete batch. Five seconds without request or transfer progress triggers reconnection
+  even with heartbeats.
+- The HTTP guard and exact Origin check protect `POST /api/display/remote/session`. Its single-use token
+  lasts 30 seconds for `/api/display/remote`. Disconnect, navigation or a 5 s timeout cancels a pending ticket.
+- Input requires opt-in and a separate LVGL pointer. Physical touch has priority. Heartbeats check or renew
+  the one-second lease independently of the display lock. Expiry or revocation discards queued gestures.
+  OTA suspension cancels input. Geometry changes force reconnection. Disable `CONFIG_APP_REMOTE_DISPLAY`
+  to omit the routes and hide the pane.
 
 ## Rules for the editor
 
-Entity searches expose unit, state class and source flags through both `/api/entities` and the on-demand discovery API.
-Energy timeline fields distinguish cumulative counters, battery SOC and Solcast data; price sources require a supported
-time/price list. Keep the popup, autocomplete and local demo metadata aligned. Empty filtered results must never fall
-back to all sensors. The popup explains its domains, hard restrictions and soft ranking separately from loading status;
-saved incompatible bindings remain visible with a warning.
+Align metadata in popups, autocomplete and demos. `/api/entities` and on-demand discovery expose units,
+state classes and source flags. Energy timeline distinguishes cumulative counters, battery SOC and Solcast.
+Prices need a supported time/price list. Never replace empty results with all sensors. Show domains, hard filters
+and soft ranking separately from loading status. Keep incompatible saved bindings visible with warnings.
 
-Device-class metadata is shared by the Inspector and previews through `entityDisplayInfo()`, which merges the entity
-list with live state attributes. A missing field in either response must not mask a class or unit from the other.
-The class badge supports HA's class-capable platforms and preserves unknown reported class names. Locks and scenes
-without a class do not get a misleading "none" badge. Domain-specific labels distinguish binary Power from sensor
-Power, and cover classes such as Blind from numeric measurements.
+`entityDisplayInfo()` merges list and live metadata for Inspector and previews. Keep class and unit from either.
+Badges cover HA class-capable domains including unknown class names. Omit “none” on classless locks and scenes.
+Distinguish binary Power from sensor Power and Blind from measurements.
 
 | Use | Device-class effect |
 | --- | --- |
-| Sensor widget | Timestamp/date/duration format; monetary, temperature and power/energy unit choices; enum labels |
-| Binary/contact widgets | State words, contact drawing and alert category; events use their trigger timestamp |
-| Gauge and room readings | Numeric values retain their units; distance extras scale metres to kilometres; room summaries classify temperature, humidity, battery and contacts |
-| Controls | Class is descriptive; actions and optional controls follow domain, supported features and state |
+| Sensor | Timestamp, date, duration, monetary, temperature, power/energy units and enum labels |
+| Binary/contact | State words, contact drawing and alert category. Events use trigger time. |
+| Gauge/Room | Retain units, scale distance extras from m to km and classify temperature, humidity, battery and contacts. |
+| Controls | Descriptive only. Domain, features and state govern actions and optional controls. |
 
-Do not copy Sensor format controls to actor widgets: a cover's position and a player's volume are percentages,
-not the entity's class value. Unsupported domains do not gain widget controls just because they report a class.
-The shared Gallery fixture supplies explicit classes; documentation captures must not patch them independently.
+Keep Sensor formats off actors (cover position and player volume use percentages). Classes cannot add
+unsupported controls. Use explicit shared Gallery classes unchanged in documentation captures.
 
-- **Little scrolling.** At about 80-90 % of a desktop screen, finding a widget, editing its main fields and saving must
-  not need trips between distant regions. Review Device and Layout at that size when adding controls; group or fold long,
-  rare options.
-- **Texts:** keys in the `en` and `de` tables of `WEB_I18N_BUILTIN` (`js/i18n.js`, `js/i18n-de.js`). Keys and interpolation variables must match; an empty string is allowed only
-  for the hidden disabled-update state. Dynamic colour-editor, time-zone and entity-picker labels use the same tables.
-  Widget registration: [New widget types](development/conventions.md#new-widget-types).
-- **Text size** (`settingsUiTextStep`, beside the save controls) applies live and refreshes the preview and role-size
-  hint; resetting Appearance keeps it.
-- **Widget names:** the **Show name** checkbox sits beside Name for every type; `widgetShowsName()` is shared by the
-  inspector, normalization and the previews (legacy sensor flag as fallback). Previews omit the name element; the
-  widget list keeps it.
-- **Pages:** `maxPages()` comes from `/api/version` (`max_pages` 8 or 12). From `full_nav_pages` (5, 10) on, the page
-  inspector warns about a missing or duplicate icon (`navIconIssue()`). The size limit is `layout_max_bytes` (32 KB);
-  see [bottom navigation](development/testing.md#bottom-navigation-full-and-compact-tabs).
-- **Entity search** covers editable widget entity bindings. Wallbox bindings are read-only and come from discovery
-  of the selected evcc instance. `inspectorEntityPickerTarget()` supplies
-  domain and Room candidate filters; picking a result dispatches the same change event as manual entry.
-- **Inspector presentation** retains the original fields and event handlers. Wrapping entity editors forward
-  editing events to those fields; picker assignments mirror back into the visible editor. Position and size
-  live in Placement, folded initially; Entities, Display and Controls precede it. Empty sections are hidden.
-  The right column stays reserved and has no collapse button. Widget and special-page titles have
-  an info icon with a short description and a documentation link. Extended help uses a label and an info icon opening the full explanation in a popup. Modal keyboard
-  events do not reach editor shortcuts. Help uses `**Section heading**`, a blank line and its explanation; standalone
-  bold headings render as headings, with separate body paragraphs. Do not join a heading and body with a colon.
-  Hidden optional groups contribute no help; warnings/status remain visible beside their controls (`warn`/`no-shorten`).
-  Settings retain sentence summaries. `autoGaugeName` in `js/layout-model.js` hides a gauge name when too narrow.
-  The local spike shares help popups and keeps its own presentation adapter.
-- **Energy timeline and room extra field** live in `js/canvas.js`, validated in `js/layout-model.js` like
-  `layout_validate.c` (an extra entity must be one of the card's own and fit the mode's domain).
-- **Previews follow the panel.** A tile preview matches the panel render in size, proportions, visible elements and
-  their order at the same geometry and text step; it is not a pixel copy. The thresholds it copies from a `w_*.c`
-  (a row appears above some height, a cover below some width) change together with the widget.
-  Panel4 and Tab5 lay their widgets out from the text roles; the 10-inch boards keep fixed rows (`UI_TEXT_ADAPTIVE`).
-  `/api/version` reports this as `text.adaptive`, `previewTextAdaptive()` reads it and `#canvas.text-fixed` carries
-  the 10-inch rules in `css/preview-roles.css`. Line heights come from `previewLineHeight()` (the panel's metrics table).
-- **Readability** (`js/readability.js`, `css/readability.css`) mirrors the panel4 role sizes in 720 × 600 previews.
-  Weather and aligned solar offer auto or 1-7 days; Save does not resize tiles or enable rain. Gauge width
-  hints measure state, range and unit at 38 px and are suggestions.
-- **Sound** has its own settings page; the test plays at the selected volume and bypasses enable and night mute. Boards
-  without audio hide it.
+- **Layout** keeps finding, editing and saving widgets close together at 80–90% desktop size.
+  Check Device and Layout at that size. Group or fold rarely used options.
+- **Translations** in `WEB_I18N_BUILTIN` (`en` and `de`) must match keys and interpolation variables, including
+  dynamic colour, time-zone and picker labels. Only the hidden disabled-update state allows an empty string.
+  See [New widget types](development/conventions.md#new-widget-types).
+- **Time zones** use `net/timezone_catalog.c` and `net/tzdb/` recurring rules. Run `tools/generate_timezones.py`
+  and retain attribution. The visible picker alone polls `/api/settings?time_only=1` from `api/api_time_status.c`.
+- **Text size** (`settingsUiTextStep`) beside Save refreshes previews and role-size hints live. Appearance reset keeps it.
+- **Show name** sits beside Name on every type. Inspector, normalization and previews share `widgetShowsName()`
+  with legacy Sensor fallback. Hidden names leave no preview element but remain in the widget list.
+  `autoGaugeName` in `js/layout-model.js` hides names on narrow gauges.
+- **Entity search** covers editable bindings. Wallbox bindings come read-only from the selected evcc instance.
+  `inspectorEntityPickerTarget()` supplies domain and Room filters. Picking triggers the manual change event.
+  Wrapping editors forward events to original fields and mirror picker assignments back.
+- **Inspector** reserves the right column without a collapse button. Entities, Display and Controls precede
+  folded Placement (position and size). Hide empty sections. Widget and special-page title info icons show
+  a description and guide link. Use a label and info icon for extended help. Separate `**Section heading**`
+  from its body with a blank line, never a colon. Standalone bold headings render separately from paragraphs.
+  Hidden groups add no help. Keep warnings and status visible (`warn`/`no-shorten`) and settings summaries
+  in sentences. Modal keys bypass editor shortcuts. The spike shares help popups with its own presentation.
+- **Energy timeline and Room extras** in `js/canvas.js` use `js/layout-model.js` validation matching
+  `layout_validate.c`. An extra must belong to the card and match the mode's domain.
+- **Sound** has its own page on audio boards only. Tests use the selected volume even when disabled or muted at night.
 
 ## Layout preview
 
-Canvas tiles follow the panel: colour theme (`themeApplyCanvasPalette()` in `js/theme.js` sets `--pv-*` on `#canvas` from
-`/api/themes/active`), the style's card and inner shapes (the "Layout preview" part of `styles.css`,
-`css/style-<style>.css`) and Poppins Medium (the panel's subset as a WOFF2 data URI in the `betta-poppins` block of
-`styles.css`, written by `tools/generate_widget_fonts.py --web`; the CSP allows `font-src data:`). The editor around the
-canvas stays neutral. Sizes follow the tile through container units of `.widget-box` (`cqw`, `cqh`, `cqmin`), like the
-panel's text scaling, and an element the panel drops at a size (media cover, vacuum robot, solar rows) is dropped at the
-same height. Pixel-exact comparison is the simulator's job.
+Match panel size, proportions, order and visibility at each geometry and text step. Change `w_*.c` thresholds
+and previews together (media covers, vacuum robots, solar rows). Use the simulator for pixel comparisons.
 
-`tools/compare_editor_previews.py` puts each gallery widget's editor tile next to its LVGL image (one image per widget
-plus contact sheets under `/private/tmp/`):
+- `themeApplyCanvasPalette()` in `js/theme.js` maps `/api/themes/active` to `--pv-*` on `#canvas`.
+  Keep surrounding UI neutral. Card and inner shapes use “Layout preview” in `styles.css` and `css/style-<style>.css`.
+- `tools/generate_widget_fonts.py --web` embeds the panel Poppins Medium subset as WOFF2 in the `betta-poppins`
+  data URI in `styles.css`. CSP permits `font-src data:`. Scale with `.widget-box` units `cqw`, `cqh` and `cqmin`.
+- Panel4 and Tab5 use text roles. 10-inch boards keep fixed rows (`UI_TEXT_ADAPTIVE`). `previewTextAdaptive()`
+  reads `text.adaptive` from `/api/version`. `#canvas.text-fixed` applies `css/preview-roles.css` rules.
+  `previewLineHeight()` uses panel metrics. Readability mirrors Panel4 role sizes at 720 × 600.
+- Weather offers Auto or 1–7 days. Aligned vertical solar bars offer Auto, 1–5 or 7. Saving keeps size and rain settings.
+  Panel4 gauge width hints measure the reading, range and unit at the current `key` size (38 px fallback).
+
+Compare Gallery tiles against LVGL images and contact sheets in `/private/tmp/`. Check clipping, overlaps,
+missing or extra elements, German text in English and size-dependent hiding.
 
 ```bash
 uv run --locked --group screenshots python tools/compare_editor_previews.py [--style matte] [widget ids]
-... --cases [tile names] [--all-sizes]   # smallest and largest size of each tile in tile_size_cases.json, fresh renders
+... --cases [tile names] [--all-sizes]   # fresh smallest/largest renders from tile_size_cases.json
 ... --pages                              # whole house and energy page
 ```
 
-Look for missing, extra, clipped or overlapping elements, German text in the English editor and sizes where the panel
-hides something.
-
 ## Orientation and layout storage
 
-All panel layout responses carry `orientation`, `canvas_w` and `canvas_h`. Portrait projects each widget's `portrait_rect`
-into `rect` and adds the canonical `landscape_rect`; PUT restores landscape `rect` and stores edited portrait positions
-separately. Stored JSON keeps the 32 KiB limit; the API accepts up to 64 KiB on the wire for these aliases. A mismatched
-orientation is rejected with HTTP 409. Version refreshes do not resize a loaded layout: reload after rotating.
+`GET /api/layout?limits=1` and `/api/version` report geometry, editing limits, static capacity and full-tab
+threshold without loading the layout. Poll only while Layout is visible. `maxPages()` caps width limits (5, 8 or 12)
+by `max_pages` and tab fit. Above `full_nav_pages` visible pages (fallback 5 or 10), `navIconIssue()` warns of
+missing or duplicate icons in [bottom navigation](development/testing.md#bottom-navigation-full-and-compact-tabs).
 
-Account policy and migration: [Users](users.md), [Security implementation](security-implementation.md).
+A full `GET /api/layout` returns `orientation`, `canvas_w` and `canvas_h`. Portrait maps `portrait_rect` to `rect`
+and adds canonical `landscape_rect`. PUT restores landscape `rect` and stores portrait edits separately.
+Stored JSON is limited to 32 KiB (`layout_max_bytes`), wire aliases to 64 KiB total. Load accepts wider saved
+layouts within static limits. PUT enforces current-width and total widget budgets. Orientation mismatch
+returns HTTP 409. Metadata refresh never resizes or replaces loaded edits. Reload after rotating.
+
+See [Users](users.md) and [Security implementation](security-implementation.md) for account policy and migration.

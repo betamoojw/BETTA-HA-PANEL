@@ -7,12 +7,8 @@
   <figcaption>Illustration based on Waveshare's LCD-X hardware diagram and 10.1-inch dimensions.</figcaption>
 </figure>
 
-This guide shows the Waveshare **ESP32-P4-WIFI6-Touch-LCD-10.1** from the
-LCD-X series. The `panel10` firmware profile provides 1280 × 800 geometry and
-uses the Waveshare LCD-X BSP with JD9365 display and GT9271 touch support.
-The profile targets ESP32-P4 Rev3.x; verify the chip revision before flashing.
-The size-optimized build keeps camera and voice support within the existing OTA slots.
-The separate ESP32-P4-Nano plus DSI display kit is not supported by this profile.
+Use `panel10` for Waveshare **ESP32-P4-WIFI6-Touch-LCD-10.1** (LCD-X BSP).
+The separate ESP32-P4-Nano plus DSI kit is unsupported.
 
 ## Specifications
 
@@ -24,172 +20,127 @@ The separate ESP32-P4-Nano plus DSI display kit is not supported by this profile
 | Flash / PSRAM | 32 MB flash / Hex PSRAM at 200 MHz |
 | Display / touch controller | JD9365 / GT9271 |
 | Navigation | Up to 12 pages |
-| Camera / sound | OV5647 light/presence sensing, off by default; ES8311/ES7210 audio for optional AI Assistant |
+| Camera / sound | OV5647 light/presence sensing, off by default. ES8311/ES7210 audio for optional AI Assistant |
 
 ## Firmware and revisions
 
-Use **v0.9.2-rc1 or newer** for this LCD-X assembly. Earlier `panel10` release images use the inherited
-Nano BSP and do not implement this profile.
-
-The current profile targets **ESP32-P4 Rev3.0 or later**. Check the chip revision
-before installation; older Rev1.x units require a different build and are not
-covered by this profile. The screen size alone does not identify compatible hardware.
-Use the `panel10` factory image when the release lists this LCD-X device and revision.
-Follow [Install and set up](../getting-started.md#2-flash-the-panel) for browser installation.
-
-The LCD-X board uses PWM backlight control. BETTA's brightness, night mode and
-wake-touch policy apply. Camera-based brightness/presence and AI Assistant are
-optional features, with their saved settings off by default.
+Check the chip revision before flashing. This profile requires **ESP32-P4 Rev3.0 or later**.
+Rev1.x needs a different build. Screen size alone cannot establish compatibility.
+Use a `panel10` factory image from **v0.9.2-rc1 or newer** listing this LCD-X device and revision.
+Earlier images use the inherited Nano BSP. Size optimization keeps camera and voice in existing OTA slots.
 
 ## Buttons and ports
 
-For flashing, connect a USB data cable to **USB TO UART (USB-C)** on the I/O
-board shown above. It is the upper of the two USB-C ports; the lower **USB OTG**
-port has a different role.
+For [browser installation](../getting-started.md#2-flash-the-panel), connect a USB data cable to
+**USB TO UART (USB-C)**, the upper port on the I/O board. The lower **USB OTG** port has a different role.
 
 ## Optional wired network
 
-The LCD-X board has no onboard Ethernet PHY or RJ45 port. Wi-Fi remains the
-default. An external IP101 RMII module can be enabled by a separate firmware
-build; see the [Ethernet build option](../development/build.md#panel10-ethernet).
-The module needs the specified clock, address, power and wiring; a USB Ethernet
-adapter is not supported by this driver.
+Wi-Fi is the default. LCD-X lacks an onboard Ethernet PHY and RJ45 port. An external IP101 RMII module
+requires a [separate build](../development/build.md#panel10-ethernet) and the specified clock, address,
+power and wiring. The driver cannot use USB Ethernet adapters.
 
-When enabled, Ethernet is preferred once it has a usable IPv4 address. The boot
-screen shows **Ethernet connected** when the panel starts on the wired network.
-Wi-Fi stays connected for fallback. Losing Ethernet link or its IP address selects usable
-Wi-Fi, and Home Assistant reconnects on interface or address changes. This is
-link/IP failover, not a test of Internet or Home Assistant reachability through
-each gateway. Settings and the connection popup report the active interface.
-The COM24 unit has no external PHY, so wired link and fallback are not yet
-hardware-qualified on it.
+With usable IPv4, Ethernet takes priority and the boot screen shows **Ethernet connected**.
+Wi-Fi stays connected for fallback on Ethernet link or IP loss. Home Assistant reconnects on interface
+or address changes. Failover checks link/IP only, without testing Internet or HA reachability through
+each gateway. Settings and the connection popup show the active interface. COM24 has no external PHY,
+so wired link and fallback remain unverified there.
 
 ## Camera and sound
 
-The built-in **OV5647** front camera supplies light and presence sensing under
-**Settings → Display**. **Adapt to room light** adjusts the backlight; **Wake on
-approach** wakes a dimmed display. Night wake is a separate option. Both camera
-options start off. **Test now** samples presence for at most 30 seconds; the
-panel owns the timeout even if the browser disconnects. Images stay on the
-panel; this feature records and streams nothing.
+[Display and brightness](../display.md) covers PWM backlight, night mode and wake-touch policy.
+Under **Settings → Display**, the front OV5647 supports **Adapt brightness to room light** and
+**Wake on approach** for a dimmed display. Both default to off. **Also wake at night** needs visible light.
+Sensitivity ranges from 1 to 10 (default 5). **Test now (30s)** samples presence for up to 30 seconds.
+The panel enforces the timeout even if the browser disconnects. Automation processes light and motion
+locally without recording or streaming images.
 
-[AI Assistant](../xiaozhi-ai.md) uses the **ES8311** speaker and **ES7210**
-microphone path. Notification and doorbell chimes remain disabled on this profile:
-the independent chime driver cannot share the assistant's persistent audio owner.
-See [Display and brightness](../display.md) and [audio ownership](peripherals.md#optional-chime-output).
+[Settings → Cameras](../cameras.md) separately offers manual JPEG/MJPEG output, adjustments, motion zones and
+saved IP/HA sources. The [COM24 output checks](../development/local-camera.md#checks) are separate from
+the automation trials below.
+
+[AI Assistant](../xiaozhi-ai.md) provides optional cloud-paired conversation via ES8311 speaker and ES7210
+microphone. It defaults to off and shares Common, KNX and User Only MCP tools with the
+[ETH-2RO profiles](panel86.md#ai-assistant-and-chimes). Notification and doorbell chimes stay disabled.
+The independent driver cannot share the assistant's persistent [audio ownership](peripherals.md#optional-chime-output).
 
 ## Validation status and next checks
 
-The current local [AI Assistant spectrum baseline](../development/assistant-spectrum-baseline.md)
-freezes COM24 source `dc55fb12`, accepted on 2026-11-07 for speech, interruption,
-echo suppression, reawakening, spectrum/quiet line, display and touch. It records
-CPU/memory/stack observations, remaining LVGL lock waits and HTTP latency peaks.
-The [f30122b record](../development/assistant-acceptance.md) retains the earlier
-farewell-intent, 30-second silence, countdown-renewal and clock-recovery evidence;
-those cases were not all repeated in the spectrum trial.
+### Voice on COM24
 
-The 2026-11-06 COM24 [Xiaozhi acceptance baseline](../development/xiaozhi-acceptance.md)
-records the exact tested `7ec2109d` image, bounded voice results and recovery steps.
-It does not extend acceptance to other panel10 units or long-duration operation.
+[AI Assistant](../xiaozhi-ai.md) has three acceptance records on this unit.
 
-Camera automation supports **Adapt brightness to room light**, **Wake on approach**,
-**Also wake at night**, sensitivity 1–10 (default 5), and **Test now (30s)** under
-**Settings → Display**. It processes light and movement locally, without recording
-or streaming images. Both automation switches default to off.
+- The [AI Assistant spectrum baseline](../development/assistant-spectrum-baseline.md) freezes `dc55fb12`,
+  accepted on 2026-11-07 for speech, interruption, echo suppression, reawakening, spectrum/quiet line,
+  display and touch. It records CPU, memory, stack, remaining LVGL lock waits and HTTP latency peaks.
+- The [f30122b record](../development/assistant-acceptance.md) covers farewell intent, 30-second silence,
+  countdown renewal and clock recovery. The spectrum trial did not repeat them all.
+- The 2026-11-06 [Xiaozhi acceptance baseline](../development/xiaozhi-acceptance.md) records image `7ec2109d`,
+  bounded voice results and recovery steps. Acceptance excludes other units and long-duration operation.
 
-[Settings → Cameras](../cameras.md) also provides manually enabled JPEG/MJPEG
-output, image adjustments, motion zones and saved IP/HA sources. These expanded
-features are separate from the device-tested automation below; hardware acceptance
-of the new output path is pending.
+### Camera automation
 
 On 2026-10-27, the v3.2 panel at `192.168.71.120` passed a bounded camera trial
 using source `2e48ed6f-dirty`, build stamp `21:53:56`, app SHA256
 `b3d261563ea7d2b8018f67f4af50becf8871e7c2174dfd1fb70a1809a09a15e2`.
-OTA reported `valid`; no new crash or unexpected restart was observed.
+OTA reported `valid` with no new crash or unexpected restart.
 
-- Covering the lens produced a 10% room-light factor and 8% backlight output;
-  uncovering it in room light produced 76–78% and 57–59%. The owner confirmed
-  the physical brightness change. These percentages are software readbacks,
-  not optical measurements.
-- The owner confirmed approach wake without touching the display. During a
-  forced night schedule, motion restored brightness from 10% to 75% with
-  night wake enabled. A repeat trial with night wake disabled detected motion
-  above the sensitivity-5 threshold while backlight output stayed at 10%; the
-  owner confirmed that movement without touching did not brighten the screen.
-- The 30-second test expired on the device. Repeating start and saving a
-  sensitivity change from 5 to 7 did not extend it.
-- Original settings and Xiaozhi preferences were restored, including sensitivity
-  5. Layout content was retained; two page-title edits made by the owner during
-  the trial were explicitly kept.
+- Covering the lens gave a 10% room-light factor and 8% backlight output. Uncovered in room light, these
+  rose to 76–78% and 57–59%. The owner saw the brightness change. Percentages are software readbacks only.
+- The owner confirmed touch-free approach wake. During forced night hours, motion restored brightness from
+  10% to 75% with night wake on. With it off, motion exceeded the sensitivity-5 threshold while output
+  stayed at 10%. The owner saw no brightening without touch. Xiaozhi was paused for these night tests.
+- The test expired on the device after 30 seconds. Repeating start and saving sensitivity from 5 to 7
+  did not extend it.
+- Original settings, sensitivity 5 and Xiaozhi preferences were restored. Layout content retained the
+  owner's two page-title edits made during the trial.
 
-Xiaozhi was paused for the isolated night tests and restored afterward.
-Wider lighting/distance calibration and long-term touch/audio coexistence remain
-untested. Night wake needs visible light; this camera does not add night vision.
+Wider lighting/distance calibration and long-term touch/audio coexistence remain untested. No night vision.
+
+### LCD-X startup and storage on COM24
 
 On 2026-10-21, the COM24 ESP32-P4 v3.2 unit (32 MB flash and 32 MB PSRAM)
 booted the LCD-X adaptation based on `3a77ecd0`. USB writes passed hash checks,
 the running ELF matched, and ESP-Hosted updated the C6 to 2.12.13. The panel
 joined Wi-Fi at `192.168.71.120`, reported a valid app and authenticated to HA.
 The owner confirmed correct setup-screen colors/orientation, a stable dashboard,
-accurate touch and normal local page switching. API navigation and a 1280 x 800
+accurate touch and normal local page switching. API navigation and a 1280 × 800
 screenshot passed. The complete original P4 flash was backed up locally.
 
-The owner subsequently confirmed that Live Display returns the mirrored screen
-in the web editor. Two earlier automated browser trials reported busy and logged
-display-lock timeouts; their cause and repeatability have not been established.
-Backlight optical measurements, remote-touch input and long-duration stability
-have not been verified.
+The owner confirmed Live Display mirroring. Two earlier automated browser trials reported busy and display-lock
+timeouts of unknown cause and repeatability. Optical backlight, remote touch and long-term stability remain unverified.
 
-On 2026-10-21, clean commit `0a551a2` was reflashed on the same COM24 unit
-using esptool 5.3.1 and the P4 flasher stub with GD25Q256 flash. In one stub
-session, application write/readback passed and pre/post-write MD5 checksums
-matched for metadata/NVS, the coredump partition and all 18.625 MiB of LittleFS
-through the 32 MiB boundary. Firmware remained stopped until comparison passed.
-After boot, the source stamp and valid OTA state matched; layout and saved
-settings were preserved (time, clock-valid status and RSSI are live values).
-Boot splash exit and touch initialization appeared in the log. The separate
-clean-build display trial also passed owner-confirmed screen stability, local
-touch alignment and Live Display following local page changes.
+On 2026-10-21, esptool 5.3.1 reflashed clean `0a551a2` on COM24 (GD25Q256). One P4 stub session verified
+application write/readback and matching pre/post-write MD5 for metadata/NVS, coredump and all 18.625 MiB
+of LittleFS through the 32 MiB boundary before boot. Source stamp and valid OTA state matched after boot.
+Layout and settings persisted apart from live time, clock-valid status and RSSI. Logs showed splash exit and
+touch initialization. In a separate clean-build trial the owner confirmed stable output, touch alignment
+and Live Display following local page changes.
 
-The earlier ROM-only storage digests are not valid full-filesystem evidence:
-ROM cannot address beyond 16 MiB. Use the [stub preservation procedure](../development/build.md#32-mib-p4-preservation-checks).
-This verifies bytes before boot; normal boot diagnostics may subsequently write NVS.
-
-[AI Assistant](../xiaozhi-ai.md) adds optional cloud-paired voice conversation using
-the onboard audio codecs. It defaults to off. The assistant's Common, KNX and
-User Only MCP tools are shared with the [ETH-2RO profiles](panel86.md#ai-assistant-and-chimes).
+ROM cannot address beyond 16 MiB, invalidating earlier ROM-only full-filesystem digests. Use the
+[stub preservation procedure](../development/build.md#32-mib-p4-preservation-checks) before boot.
+Normal boot diagnostics can subsequently write NVS.
 
 On 2026-10-24, the localization and overlay-lifetime build based on `af827c0`
-(with local changes; embedded ELF `329ee66bfab2f60a24f8f066def30d82eb3132e71a5ffe89d41de4d99982dfc1`)
-passed an app-only COM24 flash with the P4 stub. Metadata/NVS, crash storage and
-the complete LittleFS region matched before and after writing, before boot.
-The original HA credentials authenticated successfully. Three unchanged layout
-saves and simplified/traditional Chinese language switches passed; seven status
-samples over 61 seconds showed increasing uptime and no new crash reports.
-The owner confirmed no further reboots, clear Chinese text, stable display and
-normal touch. English was saved and read back afterward. Layout and settings
-were retained; only live clock/RSSI fields changed during final comparison.
-This trial kept Xiaozhi disabled and did not test cloud pairing or audio.
+(with local changes, embedded ELF `329ee66bfab2f60a24f8f066def30d82eb3132e71a5ffe89d41de4d99982dfc1`)
+passed an app-only COM24 P4 stub flash. Metadata/NVS, crash storage and full LittleFS matched before boot.
+Original HA credentials worked. Three unchanged layout saves and simplified/traditional Chinese switches passed.
+Seven samples over 61 seconds showed increasing uptime and no new crash. The owner confirmed no further reboots,
+clear Chinese, stable display and normal touch. English was saved and read back. Layout and settings persisted
+apart from live clock/RSSI. Xiaozhi stayed disabled, leaving cloud pairing and audio untested.
 
 ### COM24 application update, 2026-11-20
 
-The LCD-X Rev3.2 unit ran `panel10` built with ESP-IDF v6.1 from `dev`
-at `e3b91b80`. The `v0.9.2-rc2` image reported `e3b91b80-dirty` because
-the checkout contained staged documentation edits. Its API build stamp
-was `Nov 20 2026 09:48:02` China Standard Time and its ESP-IDF descriptor
-stamp was `09:42:34`. The 6,782,736-byte application left 33,008 bytes
-in the slot. Its SHA-256 is
+ESP-IDF v6.1 built `panel10` `v0.9.2-rc2` for LCD-X Rev3.2 from `dev` at `e3b91b80`.
+Staged docs caused the `e3b91b80-dirty` stamp. API time was `Nov 20 2026 09:48:02` China Standard Time,
+descriptor time `09:42:34`. The 6,782,736-byte app left 33,008 slot bytes free. SHA-256 was
 `64f53e8d8127381bdf95b8aa6f1e5a1320a1c88367d7ff9d3a7f1052aa7d37e8`.
 
-The P4 stub verified the original app-slot backup and wrote `ota_1` at
-`0x6A0000` once. Windows reported `Access is denied` on two verification
-attempts after the write. Reconnecting COM24 and saving each check
-separately completed verification before the new application booted.
-The full application readback and the build image shared MD5
-`6a98aff3c5dcd2202c250e75609cae61`. The metadata region, including the
-bootloader, partition table, NVS and OTA data, retained its pre-write
-digest. The coredump partition, all 18.625 MiB of LittleFS, the inactive
-app and the unused tail of `ota_1` also matched. [App-only preservation procedure](../development/build.md#32-mib-p4-preservation-checks)
+The P4 stub verified the original slot backup and wrote `ota_1` at `0x6A0000` once. Two verification attempts
+hit Windows `Access is denied`. Reconnecting COM24 and saving each check separately completed
+[app-only verification](../development/build.md#32-mib-p4-preservation-checks) before boot.
+Full readback and build MD5 matched (`6a98aff3c5dcd2202c250e75609cae61`). Pre-write digests held for metadata
+(bootloader, partition table, NVS and OTA data), coredump, all 18.625 MiB of LittleFS, inactive app and slot tail.
 
 The 225-second UART capture recorded one LVGL lock timeout 50 ms after `Boot splash shown`.
 It was followed at the same timestamp by the Wi-Fi recovery policy. ELF `3496adf70` and
@@ -199,21 +150,15 @@ UART reported ESP-Hosted 3.1.0 on both chips, GT9271 initialization and an 855 m
 from layout loaded to splash hidden. HTTP reported boot 230 and valid `ota_1` at 231 seconds
 of uptime, after COM24 closed. There were no new retained crash reports.
 
-The administrator signed in through the web form. Anonymous layout
-requests returned HTTP 401 and the served editor assets matched the image.
-Add Widget reported Home Assistant `ready`, and Live Display delivered a
-complete 1280 × 800 frame in view-only mode. The owner confirmed physical
-display, touch, page switching and a short voice exchange. The saved
-screensaver PNG at 588 seconds showed the centered 12-hour flip clock with
-seconds, weekday, date and AM. The version API reports this overlay as
-`weather`, its shared state for active non-page screensavers.
+Administrator login through the web form passed. Anonymous layout requests returned HTTP 401 and editor assets matched the image.
+Add Widget reported Home Assistant `ready`. View-only Live Display delivered a complete 1280 × 800 frame.
+The owner confirmed physical display, touch, page switching and a short voice exchange. At 588 seconds
+a screensaver PNG showed the centred 12-hour flip clock with seconds, weekday, date and AM. The version API
+uses `weather` for all active non-page screensavers, including this overlay.
 
-The nine pages, 36 saved widgets, themes, camera and KNX settings, and
-permanent license matched the backups. The editor export differed only
-in its creation timestamp. The settings response changed only in the
-live clock and the newly reported Home Assistant setup and timezone fields.
-Build, readback, UART, browser and PNG evidence is archived locally in
-`.local/validation/panel10-dev-com24-2026-11-20/`.
+Nine pages, 36 widgets, themes, camera and KNX settings and permanent license matched backups. Only export
+creation time, live clock and new HA setup and timezone response fields differed. Build, readback, UART,
+browser and PNG evidence is in `.local/validation/panel10-dev-com24-2026-11-20/`.
 
 ### Startup splash lock diagnosis, 2026-11-20
 
@@ -269,7 +214,8 @@ passed. The local build record is in `.local/validation/panel10-precommit-2026-1
 
 ESP-IDF v6.1 built `022efa0` in a clean worktree at `Nov 20 2026 16:06:35` China Standard Time (ELF `4d38d7ff0`).
 The full `ota_1` readback at `0x6A0000` verified every application byte and the unchanged unwritten tail.
-Metadata/NVS, coredump, all LittleFS and the inactive slot matched before boot. Boot 237 ran `022efa09` with OTA `valid` at 328 and 391 s.
+Metadata/NVS, coredump, all LittleFS and the inactive slot matched before boot.
+Boot 237 ran `022efa09` with OTA `valid` at 328 and 391 s.
 The 330.098-second UART capture logged zero LVGL lock timeouts, including handoff +0–8 s and reset +206–225 s.
 The owner confirmed the Wi-Fi prompt, dashboard handoff, flip saver, touch wake and page switching.
 Nine pages and 36 widgets matched. Administrator login and anonymous HTTP 401 passed. Only live local time differed in settings.
@@ -279,21 +225,22 @@ UART, readback and screenshots are in `.local/validation/panel10-022efa0-com24-2
 
 ## Technical notes
 
-The default profile rotates partial RGB565 buffers on the CPU. Retained COM24
-crash reports show PPA SRM completion timeouts during 270-degree partial updates;
-CPU rotation avoids that accelerator path while retaining the display watchdog.
-COM24 passed the bounded [CPU-rotation trial](../development/testing.md#panel10-cpu-rotation-regression),
-including owner-confirmed output and touch; all-day validation remains pending. Existing build
-directories must also unset `CONFIG_APP_DISPLAY_PPA` in their saved sdkconfig;
-changing defaults alone does not override a previously saved value.
+Retained COM24 reports show PPA SRM completion timeouts during 270-degree partial updates. Default CPU
+rotation of partial RGB565 buffers avoids PPA and retains the display watchdog. COM24 passed the bounded
+[CPU-rotation trial](../development/testing.md#panel10-cpu-rotation-regression) with owner-confirmed output and touch.
+All-day validation is pending. Unset `CONFIG_APP_DISPLAY_PPA` in existing build directories' saved sdkconfig.
+Changing defaults alone leaves saved values intact.
 
 Pin assignments, schematic checks, BSP versions and open points are in the [device technical notes](device-notes.md#panel10).
 
 ## Manufacturer references
 
-- **Documentation:** [Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-X#esp32-p4-wifi6-touch-lcd-101), including the LCD-X hardware diagram and 10.1-inch dimensions.
-- **Official source and examples:** [Waveshare ESP32-P4-WIFI6-Touch-LCD-X](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-X), including camera and audio identification.
-- **Flashing instructions:** [Waveshare LCD-X firmware flashing](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-X/Firmware-Flashing), including download-mode recovery.
+- [Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-X#esp32-p4-wifi6-touch-lcd-101),
+  including the LCD-X hardware diagram and 10.1-inch dimensions.
+- Official source and examples for [Waveshare ESP32-P4-WIFI6-Touch-LCD-X](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-X),
+  including camera and audio identification.
+- [Waveshare LCD-X firmware flashing](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-X/Firmware-Flashing),
+  including download-mode recovery.
 
 ## Related guides
 

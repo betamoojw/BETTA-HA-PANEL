@@ -1,103 +1,87 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 -->
 # KNX
 
-The shared main/knx service owns one UDP Routing handle and a bounded eight-entry
-command queue. A low-priority task follows the active Ethernet or Wi-Fi
-interface and retries failed starts after ten seconds. Optional
-[initial reads](knx-initial-sync.md) use idle worker turns after Routing starts.
-The component receive task only validates/updates the cache under the registry lock.
-Stopping the transport never holds that lock.
+`main/knx` owns one UDP Routing handle and an eight-command queue. A low-priority worker follows
+the active Ethernet or Wi-Fi interface, retries failed starts after ten seconds and uses idle turns
+for optional [initial reads](knx-initial-sync.md) once Routing starts. The receive task only validates
+and updates the cache under the registry lock. Transport shutdown never holds that lock.
 
-Disabled service opens no socket and sends no telegrams. Existing 32-socket
-configs retain spare capacity after the 12 HTTP sessions and prior reservations;
-legacy builds with fewer than 24 sockets refuse enablement.
+Disabled KNX opens no socket and sends no telegrams. The 32-socket configuration has spare capacity
+after 12 HTTP sessions and prior reservations. Builds with fewer than 24 sockets refuse enablement.
 
 ## Persistence
 
-NVS namespace knx, key enabled, stores the enable preference.
-The registry is /littlefs/interfaces/knxConfig.json.
-Saving uses the shared flash gate and atomic file helper; publish the registry
-only after rename succeeds. Missing files use an empty in-memory registry.
-Unreadable or invalid files are never overwritten or formatted at boot.
+NVS stores `enabled` in namespace `knx`. Save `/littlefs/interfaces/knxConfig.json` through the shared
+flash gate and atomic file helper. Publish only after a successful rename. A missing file starts an
+empty in-memory registry. Boot never overwrites or formats unreadable or invalid files.
 
-All boards accept up to 512 objects in a 256 KiB UTF-8 registry. The panel
-keeps the input order for exports and pagination. Each routing handle has one
-group listener installed before start. A sorted index of 16-bit object indices
-selects all matching aliases for each received group address.
-The pinned component's per-address registration API remains available to other
-handles. Its fixed registration entry is 28 bytes on the 32-bit ESP32-P4 ABI;
-512 entries would consume 14,336 bytes per handle. The project intentionally
-keeps that table at one entry because the shared listener dispatches through
-the registry index. Object capacity is not transport-callback capacity.
-Reconnects reuse the validated endpoint and individual address.
+All boards accept 512 objects in 256 KiB of UTF-8 and preserve input order for exports and pagination.
+Before start, each Routing handle installs one group listener. A sorted index of 16-bit object indices
+dispatches each address to all matching aliases. Other handles can still register per-address callbacks.
+Each fixed registration costs 28 bytes on the 32-bit ESP32-P4 ABI (14,336 bytes for 512 per handle).
+The project reserves one entry regardless of object count.
 
-Configuration and enable changes increment the configuration generation. Before
-sending, the worker checks the active configuration, routing epoch and current
-object permissions. A queued request expires when its connection ends.
-Incoming self-address telegrams are ignored; no optimistic state confirmation.
-Caches live only in RAM with monotonic last_update_ms timestamps.
+Reconnects reuse the validated endpoint and individual address. Registry and enable changes advance
+the configuration generation. Before sending, the worker checks the configuration, Routing epoch and
+object permissions. Requests expire with their connection. The service ignores self-address telegrams
+and never assumes confirmation. RAM-only caches use monotonic `last_update_ms` timestamps.
 
 ## Widget bindings
 
-A KNX widget stores stable object IDs in `binding.roles`. For example, a Slider saves
-`{"source":"knx","roles":{"brightness_command":"A","brightness_feedback":"B"}}` inside `binding`.
-Light additionally supports `switch_command` and `switch_feedback`. Sensor uses `value_feedback`,
-Gauge and Graph use `number_feedback`, Binary and Contact use `switch_feedback`, and Scene uses
-`action` with a string in `binding.value`. The objects API advertises `widget_roles` using the
-same DPT and permission predicate as the worker. Its `widget_types` field retains the single-object
-contract. Layout validation checks role names, shape and ID bounds independently of the registry,
-so a layout can be restored first. Legacy `binding.object_id` and HA `entity_id` remain valid.
+Store stable object IDs in `binding.roles`. A Slider's `binding` can be
+`{"source":"knx","roles":{"brightness_command":"A","brightness_feedback":"B"}}`.
+The objects API derives `widget_roles` from the worker's DPT and permission checks. `widget_types`
+retains the single-object contract. Layout validation checks role names, shape and ID bounds without
+the registry so layouts can be restored first. Legacy `binding.object_id` and HA `entity_id` remain valid.
 
-Cover, Climate, Fan and Select reuse the native HA widgets with role-based KNX adapters. Their
-bindings require `roles`; a single object does not unambiguously describe these devices.
-Cover accepts `move_command`, `stop_command`, `position_command` and `position_feedback`.
-Its optional boolean `position_open_at_100` defaults to false and only belongs to Cover.
-Climate uses `target_temperature_command`, `target_temperature_feedback`,
-`current_temperature_feedback`, `hvac_mode_command` and `hvac_mode_feedback`.
-Fan adds `fan_speed_command` and `fan_speed_feedback` alongside the existing switch roles.
-Select uses `preset_command` and `preset_feedback` for DPT 20.102. Slider accepts the
-existing DPT 5.001 brightness roles or the DPT 5.003 `angle_command`/`angle_feedback` pair.
-Mixing the two quantities in one slider is rejected. A feedback role may be omitted, null
-or an empty string. At least one object must still be assigned.
-The [user guide](../knx.md#cover) lists the exact subtype and command conventions.
+| Widget | Roles |
+| --- | --- |
+| Button in switch mode | `switch_command` and `switch_feedback` |
+| Slider | `brightness_command` / `brightness_feedback` (DPT 5.001) or `angle_command` / `angle_feedback` (5.003). Mixing fails. |
+| Light | Brightness roles plus `switch_command` and `switch_feedback` |
+| Sensor | `value_feedback` |
+| Gauge, Graph | `number_feedback` |
+| Binary, Contact | `switch_feedback` |
+| Scene | `action` with a string in `binding.value` |
+| Cover | `move_command`, `stop_command`, `position_command`, `position_feedback` |
+| Climate | `target_temperature_command`, `target_temperature_feedback`, `current_temperature_feedback`, `hvac_mode_command`, `hvac_mode_feedback` |
+| Fan | Switch roles plus `fan_speed_command` and `fan_speed_feedback` |
+| Select | `preset_command` and `preset_feedback` (DPT 20.102) |
 
-`knx_widget_model.cc` projects each role into the existing HA-shaped view. An assigned
-feedback ID selects only live, readable bus data, even if the ID no longer resolves.
-With no feedback ID, paired roles can display the last command. The worker publishes it
-after the transport accepts the write. Queue admission, failed sends and loopback leave
-both sources intact. External group writes update matching writable aliases. Group
-responses update readable feedback only. The objects API exposes `last_command`
-separately from `value` and `live_feedback`. An absent field means unknown.
-Queued commands carry the routing epoch. Disconnecting or replacing the registry
-invalidates both caches and pending work. The thermostat keeps its editing draft separate.
+Cover, Climate, Fan and Select adapt native HA widgets and require `roles` because a single object
+is ambiguous. Only Cover accepts the boolean `position_open_at_100` (default false). Feedback may
+be omitted, null or empty. Assign at least one object. See [subtypes and commands](../knx.md#cover).
 
-All control IDs are owned by the widget's PSRAM-preferred context and freed with it.
-The four additional role IDs cost 196 bytes per interactive KNX context. Ordinary HA
-contexts do not allocate this role table. Each registry object carries an eight-byte
-scalar and revision pair. Cached commands use RAM and never write layout or graph storage.
-Composite views track every bound object's revision, including aliases on a shared address;
-registry replacement also refreshes capabilities when IDs are removed or retyped.
-An external DPT 9 invalid marker (`0x7FFF`) or a complete DPT 20.102/20.105
-report containing a reserved code clears the reading on every readable alias.
-A truncated telegram preserves the last valid observation. Neither changes the
-last valid command.
+`knx_widget_model.cc` projects roles into the HA view. The thermostat keeps a separate editing draft.
+
+- An assigned feedback ID permits only live, readable bus data, even if the ID stops resolving.
+  Without a feedback ID, paired roles can show the last command after transport accepts the write.
+  Queue admission, failed sends and loopback leave both sources intact.
+- External writes update matching writable aliases. Responses update only readable feedback. The API
+  separates `last_command` from `value` and `live_feedback`. Missing fields mean unknown.
+  Disconnect or registry replacement invalidates both caches and pending commands tagged with the epoch.
+- External DPT 9 `0x7FFF` or a reserved code in a complete DPT 20.102/20.105 report clears every readable
+  alias. Truncation preserves the last observation. Both preserve the last valid command.
+
+Each PSRAM-preferred widget context owns and frees its control IDs. Four extra roles cost 196 bytes
+per interactive KNX context. HA contexts skip this table. Each registry object stores an eight-byte
+scalar/revision pair. Command caching never writes layout or graph storage. Composite views track
+every bound revision, including aliases. Registry replacement refreshes capabilities for removed
+or retyped IDs.
+
+The Routing callback decodes each external write or response once per address and publishes value,
+receive timestamp and revision to all readable aliases under the registry lock. The UI checks revisions
+each turn (20 ms delay), applies up to four changed views under the display lock and defers on either
+busy lock. Widgets on every page have individual cursors. Arrivals during a scan trigger another pass.
+Bus-to-LCD latency also depends on router transit, scheduling, rendering and scanout.
 
 The mapping follows the supplied [KNX DPT reference, v02.02.01](https://support.knx.org/hc/en-us/article_attachments/15392631105682),
 especially pages 26–32, 39 and 115–117, and the [HA KNX cover convention](https://www.home-assistant.io/integrations/knx/#cover).
-The reference defines DPT semantics; configured actuator capabilities and ETS parameters
-still determine which optional objects are appropriate for a particular installation.
-
-The routing callback decodes an external write or response once per group address. Under the
-registry lock it publishes the value, receive timestamp and revision to every readable alias.
-The UI task checks the revision on its normal loop (20 ms delay between turns), takes the display
-lock and applies up to four changed widget views per turn. A busy registry or display lock defers
-the work. Each widget has its own cursor, including widgets on other pages. A telegram arriving
-during a scan triggers another pass. These timings describe scheduling. Actual bus-to-LCD latency
-also includes router transit, scheduling, rendering and scanout.
+Actuator capabilities and ETS parameters determine which optional objects apply.
 
 ## API
 
-Every route uses the existing authentication, origin/content-type and rate guard.
+All routes use the existing authentication, origin, content-type and rate guards.
 
 | Route | Operation |
 | --- | --- |
@@ -108,59 +92,52 @@ Every route uses the existing authentication, origin/content-type and rate guard
 | GET /api/knx/objects | Directory pages by `offset`, or cached updates by `watch`, `since` and `offset` |
 | POST /api/knx/command | Exact object_id, action read/write, string value for writes |
 
-The picker restarts a directory read once if the service instance, registry, routing epoch or state changes.
-The [KNX Web preview](knx-web-preview.md) batches bound roles and tracks feedback and commands independently.
-Both modes return up to 20 entries per page. Incomplete allocation returns HTTP 500.
+Both object queries return up to 20 entries per page. Incomplete allocation returns HTTP 500.
+The picker retries the directory once if the service instance, registry, Routing epoch or state changes.
+The [KNX Web preview](knx-web-preview.md) batches bound roles and tracks feedback and commands separately.
 
-Commands return HTTP 202 with queued=true, completion=asynchronous and
-bus_confirmed=false. Queue/send rejection counts and transport errors appear in
-status. No raw APDU or arbitrary-address endpoint is exposed.
+HTTP 202 means `queued=true`, `completion=asynchronous` and `bus_confirmed=false`. Status reports
+queue/send rejection counts and transport errors. No route exposes raw APDUs or arbitrary addresses.
 Restore submits optional `knx.configuration` before `knx.enabled`, languages, themes or the dashboard.
 
 ## AI Assistant MCP {#xiaozhi-mcp}
 
-The existing WebSocket hello advertises MCP. JSON-RPC initialize, ping,
-tools/list and tools/call run on the assistant worker; commands enqueue without
-waiting for bus feedback. Metadata comes from the current registry.
-Tools under self.knx are get_status, list_objects, get_object, set_object, read
-and write. List responses are limited to five objects for bounded audio frames.
-No configuration-import or enable tool is exposed to the AI.
+The WebSocket hello advertises MCP. The assistant worker handles JSON-RPC `initialize`, `ping`,
+`tools/list` and `tools/call` using current registry metadata. Commands enqueue without waiting for
+feedback. `self.knx` offers `get_status`, `list_objects`, `get_object`, `set_object`, `read` and `write`.
+Lists return at most five objects to bound audio frames. AI cannot import configuration or enable KNX.
 
 ## Checks
 
-After fetching the dependency:
+Fetch the dependency first. Standalone checkouts can override `ESP_KNX_IP_DIR` and `CJSON_DIR`.
+Install Node before configuring CMake. CTest sets `BETTA_KNX_SERVICE_TEST` to the built worker for
+the registry import and slider tests. Standalone Node runs skip those two unless you set the same variable.
 
 ~~~sh
 cmake -S tests/knx -B .local/knx-host
 cmake --build .local/knx-host
 ctest --test-dir .local/knx-host --output-on-failure
-node --test tests/webui/knx.test.mjs
+node --test tests/webui/knx.test.mjs tests/webui/knx_widget_picker.test.mjs
 python tools/check_web.py
 scripts/build.sh panel10 build
 ~~~
 
-Override ESP_KNX_IP_DIR and CJSON_DIR for standalone host checkouts.
-Coverage includes wire packets, subtype/enum boundaries, JSON fields and limits,
-MCP argument/errors, import/edit/save/reload and permission-aware controls.
-The composite-widget cases also exercise command polarity, percentage inversion,
-temperature invalidation, reconnects, partial bindings and feedback independence.
-`tests/host/test_layout_compat.c` covers complete layout validation and serialization;
-the SDL controls suite exercises real Slider, Select, Cover, Climate and Fan event handlers with
-synthetic KNX adapters while Home Assistant is offline. Editor tests cover role changes,
-save/reload, all seven translations and real-cache previews without sample state.
-See [KNX datapoint coverage](knx-dpt-coverage.md) for registry capacity, fixture coverage and unsupported types.
+Host tests cover wire packets, subtype/enum boundaries, JSON fields and limits, MCP arguments and errors.
+Composite cases check polarity, percentage inversion, temperature invalidation, reconnects, partial
+bindings and independent feedback. `tests/host/test_layout_compat.c` checks complete layouts and serialization.
+SDL drives real Slider, Select, Cover, Climate and Fan handlers through synthetic KNX adapters with HA
+offline. Editor tests cover import, role changes, permission-aware controls, save/reload, all seven
+translations and real-cache previews without sample state. See [KNX datapoint coverage](knx-dpt-coverage.md)
+for capacity, fixtures and unsupported types.
 
-Real Routing reception, reconnect, voice-to-actuator operation and concurrent
-audio/display stability require a separate authorized device trial.
+Real Routing reception, reconnects, voice control and concurrent audio/display stability need authorized trials.
 
 ## Command and feedback validation, 2026-11-25
 
-Local Windows tests used the `dev` workspace based on `e24c81a0`, host C/C++, Node
-and the Panel10 SDL simulator with LVGL 9.6. The editor created a command-only
-slider, saved and reloaded it, then assigned a separate feedback object to the same
-slider and saved again. The actual KNX worker processed both layouts against a
-simulated routing transport. Its registry snapshots drove the editor, and its native
-projections drove two LVGL sliders. All 16 labels matched across eight observations.
+Windows tests used `dev` based on `e24c81a0`, host C/C++, Node and Panel10 SDL with LVGL 9.6.
+The editor created, saved and reloaded a command-only slider, then assigned independent feedback and
+saved again. The real KNX worker ran both layouts against simulated Routing. Its snapshots drove the
+editor and native projections drove two LVGL sliders. All 16 labels matched across eight observations.
 
 | Observation | Command only | Independent feedback |
 | --- | --- | --- |
@@ -171,130 +148,96 @@ projections drove two LVGL sliders. All 16 labels matched across eight observati
 | External command writes 20%, then the queue is full | 20% | 62% |
 | Registry is replaced | Unknown | Unknown |
 
-The KNX CTest suite passed 12/12, the full editor suite passed 685/685, and the
-Panel10 LVGL run with this trace passed 292 KNX assertions. The complete C layout
-validator also passed its save/reload and legacy-binding cases. To repeat the joint
-test, set `BETTA_KNX_SIMULATOR` to the built SDL executable when running CTest.
-For a standalone Node run also set `BETTA_KNX_SERVICE_TEST` to `knx_service_test`.
+KNX CTest passed 12/12, the editor passed 685/685 and Panel10 LVGL passed 292 KNX assertions on this trace.
+The C layout validator passed save/reload and legacy bindings. Repeat with `BETTA_KNX_SIMULATOR` pointing to
+the built SDL executable in CTest. For Node alone also set `BETTA_KNX_SERVICE_TEST` to `knx_service_test`.
 
-ESP-IDF 6.1.1 built the complete `panel10` v0.9.2 app, including the editor and
-the verified ESP32-C6 3.1.0 image. The panel build stamp is 23:36:56 and the IDF
-application descriptor records 23:22:53. The 6,812,512-byte image leaves
-3,232 bytes in the 6,815,744-byte OTA slot, using 5,168 bytes of the previous
-8,400-byte reserve. The application SHA-256 is
+ESP-IDF 6.1.1 built `panel10` v0.9.2 with the editor and verified ESP32-C6 3.1.0 image. The panel stamp
+was 23:36:56 and the IDF descriptor recorded 23:22:53. The 6,812,512-byte app left 3,232 bytes in the
+6,815,744-byte OTA slot, consuming 5,168 of the previous 8,400 spare bytes. Application SHA-256 was
 `dfd7244610e350a5d47a4f6f3386913ea7f9b65b99280aec8f7be7ce7d63f4ca`.
-Physical actuator feedback, multicast loopback timing and recovery after a real
-bus or router outage remain to be verified. This run used local fixtures throughout.
 
-The [Panel10 KNX feedback validation](panel10-knx-feedback-validation.md) records
-the follow-up on COM24 with an isolated simulated actuator.
+Local fixtures left physical feedback, multicast loopback timing and real bus/router outage recovery
+unverified. The [COM24 follow-up](panel10-knx-feedback-validation.md) used an isolated simulated actuator.
 
 ## Local validation, 2026-10-25
 
-Source: dev at f7084ce3 plus the uncommitted KNX implementation. No panel was
-flashed and no telegram was sent to a real KNX network in this trial.
+Tests on `dev` at `f7084ce3` with uncommitted KNX changes used no panel flash or real KNX traffic.
 
-- Six host suites passed: codecs, configuration, MCP, wire protocol, service
-  lifecycle and guarded HTTP routes. These exercise permission changes, stale
-  queued commands, disconnect/reconnect, startup failure, nested JSON rejection
-  and bounded MCP pagination.
-- Browser tests passed (337 tests); WebUI checks and the strict documentation
-  build passed. The seven catalogs include KNX controls and status text.
-- The synthetic local editor passed edit/save, enable/disable, retained
-  configuration, read-only controls and unknown cached values at 1280 px and
-  390 px. Captures remain local. These checks do not establish hardware behavior.
-- ESP-IDF 6.1 panel10 build passed with the existing partition table: application
-  6,724,224 bytes, 91,520 bytes remaining in the smallest OTA slot. Other board
-  manifests include the shared component but were not rebuilt in this trial.
-- OTA binary SHA256:
-  9788b23c6489b7d41fccb14c5942b5922277c1768b58cae95a8ecc3748358d53.
+- Six host suites passed (codecs, configuration, MCP, wire protocol, service lifecycle, guarded HTTP).
+  They covered permission changes, stale commands, disconnect/reconnect, startup failure, nested JSON
+  rejection and bounded MCP pagination.
+- All 337 browser tests, WebUI checks and strict documentation build passed. Seven catalogs included
+  KNX controls and status. At 1280 and 390 px the synthetic editor passed edit/save, enable/disable,
+  retained configuration, read-only controls and unknown cached values. Captures stayed local.
+- ESP-IDF 6.1 built panel10 with the existing table. The 6,724,224-byte app left 91,520 bytes in the
+  smallest OTA slot. Other manifests included the shared component but those boards were not rebuilt.
+  OTA SHA256 was `9788b23c6489b7d41fccb14c5942b5922277c1768b58cae95a8ecc3748358d53`.
 
-English, Classic Emoji, 180-degree rotation and all existing device settings and
-local backups were untouched. The pre-existing intermittent white-flash issue
-remains unresolved; this change makes no display-stability claim.
+English, Classic Emoji, 180-degree rotation, all other settings and local backups stayed untouched.
+These local checks establish no hardware or display-stability result.
 
 ## Panel10 device validation, 2026-10-25
 
-Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1, COM24, ESP-IDF 6.1; source
-f7084ce3-dirty with the KNX implementation, built at 21:45:09.
-The application-only update used the supported 32 MB flasher stub. Readback
-matched the application, and metadata/NVS, retained core dump and LittleFS
-checksums matched before and immediately after flashing. Startup ELF prefix
-9ce3b1273, the running source/build stamp and OTA valid state were checked.
-Application SHA256:
-95d49e8059eca4d8e2b1ba8901b09564f172f83b4575b3f0a237755a9d89e643.
+Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 on COM24 ran ESP-IDF 6.1 with KNX based on `f7084ce3-dirty`.
+Both app-only updates used the supported 32 MB stub. Readback verified each app. Metadata/NVS, retained
+core dump and LittleFS checksums matched across each flash before boot. Running stamps and ELF prefixes
+matched, with valid OTA state.
 
-- The owner's updated 30-object WLED registry passed the production parser and
-  was imported and saved through the device editor. Exported and saved JSON
-  matched the supplied file. A controlled restart retained the registry and
-  enabled state and reopened Routing.
-- Invalid configuration, unknown objects and commands while disabled were
-  rejected. Disabling preserved the registry; enabling restarted Routing.
-  These negative checks sent no telegrams.
-- A passive capture confirmed the panel's GroupValueRead for 2/0/1. That read
-  initially had no feedback; it was not treated as confirmed actuator state.
-- The authorized WLED power test wrote 1/0/1 and received fresh state on 2/0/1.
-  The lamp changed from off to on and back to off. WLED's read-only JSON state
-  independently confirmed both transitions and an exact full-state match after
-  restoration, including brightness, color and segment settings. Other objects
-  were not commanded. The editor displayed the valid received power value.
-- The first voice trial produced speech but sent no KNX command. Review found
-  that starting microphone capture discarded queued MCP handshake requests
-  together with stale speech. The purge now services MCP messages, bounded to
-  the queue's initial length; disconnect still discards the old session. The
-  six host suites passed, including interleaved speech/initialize/tools-list
-  envelopes. Method-only diagnostics expose handshake/call results without
-  recording tool arguments, credentials or session identifiers.
-- The repaired image was built at 22:23:55, application 6,724,640 bytes,
-  ELF prefix 1fd567ead, application SHA256
-  da54263e7c4b75b36e870ecc34be7fe7b3e0802aa4f3764c8dd951519ef7e088.
-  Its app-only stub update again passed readback and protected-storage checks;
-  the running image matched and OTA was valid.
-- The voice retest logged successful initialize, tools/list and tools/call
-  responses. Speech produced real power commands and fresh feedback; WLED's
-  independent state confirmed the lamp turned on. The owner confirmed spoken
-  on/off control, replies, idle auto-close and stable physical output.
-- The owner additionally exercised color/effect commands. On request, the panel
-  restored the pre-voice state through KNX: power off, brightness 51/255,
-  RGB 255/0/72 and effect 0. WLED's complete JSON state then exactly matched the
-  saved baseline, including every segment and other untouched field.
-- The bounded voice observation recorded 48 state changes over 269 seconds
-  without decreasing uptime. Final diagnostics at 383 seconds showed no
-  retained crash, 20 sent / 36 received / zero rejected KNX telegrams and the
-  assistant idle with local wake rearmed. This is not an all-day test or proof
-  that the previously reported intermittent white flashes are resolved.
+| Build | ELF prefix | Application SHA256 |
+| --- | --- | --- |
+| 21:45:09 | `9ce3b1273` | `95d49e8059eca4d8e2b1ba8901b09564f172f83b4575b3f0a237755a9d89e643` |
+| 22:23:55, repaired (6,724,640 bytes) | `1fd567ead` | `da54263e7c4b75b36e870ecc34be7fe7b3e0802aa4f3764c8dd951519ef7e088` |
 
-Final comparisons preserved all device settings (apart from live time/RSSI),
-layout, themes, assistant preferences and the transcript font's size/SHA256.
-English, Classic Emoji, 180-degree rotation and the original enabled local
-wake setting remained. The saved KNX registry still matched the owner's latest
-file and Routing remained enabled. Other DPTs and boards need separate trials.
+**Registry and power**
 
-Private configurations, flash backups, captures and test logs remain local and
-ignored by Git. The registry import is an intentional storage change after the
-flash checksum comparison.
+- The owner's updated 30-object WLED registry passed the production parser. Import and save through
+  the device editor intentionally changed storage after checksum comparison. Saved and exported JSON
+  matched the file. A controlled restart retained the registry and enabled state and reopened Routing.
+- Invalid configuration, unknown objects and commands while disabled were rejected without telegrams.
+  Disabling retained the registry and re-enabling restarted Routing.
+- Passive capture confirmed GroupValueRead for `2/0/1`. No initial feedback meant unknown actuator state.
+  The authorized power test wrote `1/0/1` and received fresh feedback on `2/0/1`. The editor showed
+  the value. WLED's read-only JSON confirmed off → on → off and complete restoration including
+  brightness, color and segments. No other objects were commanded in this test.
+
+**Voice control**
+
+First-trial speech sent no KNX command. Microphone startup discarded queued MCP handshakes with stale
+speech. The repaired purge handles MCP messages up to the initial queue length. Disconnect still drops
+the old session. All six host suites passed, including interleaved speech/initialize/tools-list envelopes.
+Method-only diagnostics show handshake and call results without arguments, credentials or session IDs.
+
+The retest logged successful `initialize`, `tools/list` and `tools/call` responses, real power commands
+and fresh feedback. WLED independently confirmed power on. The owner confirmed spoken on/off control,
+replies, idle auto-close and stable physical output, then exercised color and effect commands.
+On request the panel restored power off, brightness 51/255, RGB 255/0/72 and effect 0 through KNX.
+Complete WLED JSON matched the pre-voice baseline including every segment and untouched field.
+
+Across 48 state changes in 269 seconds uptime never decreased. At 383 seconds diagnostics showed
+no retained crash, 20 sent / 36 received / zero rejected telegrams and the assistant idle with local
+wake rearmed. This bounded trial leaves all-day stability, other DPTs and other boards unverified.
+
+Final settings (except live time/RSSI), layout, themes, assistant preferences and transcript font size
+and SHA256 matched. The panel kept English, Classic Emoji and 180-degree rotation with local wake enabled.
+Routing stayed enabled with the owner's latest registry. Private configurations, flash backups, captures
+and logs remain local and ignored by Git.
 
 ## Unresolved white flashes
 
-The owner reported intermittent full-screen white flashes on this Waveshare P4
-before the KNX implementation, including while idle and with Live Display closed.
-The f7084ce device trial still reproduced them. No root cause or verified fix has
-been established; the KNX and MCP changes do not address display scanout.
-
-The owner reported stable output during the bounded KNX voice trial above.
-That observation and the absence of a new crash do not close the white-flash
-issue. Keep it open for a separate display investigation; do not describe this
-firmware as a fix for the flashes.
+The owner saw intermittent full-screen white flashes before KNX on this Waveshare P4, even while idle
+with Live Display closed. The `f7084ce` trial reproduced them. Stable output and no new crash during
+the bounded voice trial leave the cause unresolved. KNX and MCP changes do not address scanout.
+Keep the issue open for separate display investigation.
 
 ## Provenance
 
-Reference: [xiaozhi-esp32 feat/knx_ip at 61fc9d0b](https://github.com/betamoojw/xiaozhi-esp32/tree/61fc9d0b619f39ed20356b8de2f9c0edd954472d/main/knx).
-Adapted codecs/validation retain its MIT terms in main/knx/LICENSE.xiaozhi.
-BETTA provides its own lifecycle, storage integration, guarded API and editor,
-and validates Routing media parameters instead of silently ignoring them.
+Codecs and validation adapted from
+[xiaozhi-esp32 feat/knx_ip at 61fc9d0b](https://github.com/betamoojw/xiaozhi-esp32/tree/61fc9d0b619f39ed20356b8de2f9c0edd954472d/main/knx)
+retain MIT terms in `main/knx/LICENSE.xiaozhi`. BETTA supplies lifecycle,
+storage integration, guarded API, editor and Routing media parameter validation.
 
-All manifests pin esp_knx_ip from
+All manifests pin `esp_knx_ip` from
 [esp32_knx_ip at 19059496](https://github.com/betamoojw/esp32_knx_ip/tree/19059496b9c8230cf7473f6b729d2176350d1eb6)
-(the reference's v1.0.0 tag). This dependency has no explicit license file at
-that revision; its terms are not replaced by the XiaoZhi MIT notice.
-Device formatting avoids the C++ stream/locale runtime to fit existing OTA slots.
+(the reference's v1.0.0 tag). That revision has no explicit license file. The XiaoZhi MIT notice
+does not replace its terms. Device formatting avoids C++ streams and locale to fit existing OTA slots.

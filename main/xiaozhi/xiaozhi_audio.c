@@ -40,13 +40,6 @@ static const audio_codec_gpio_if_t *gpio_if;
 static const audio_codec_ctrl_if_t *speaker_ctrl, *mic_ctrl;
 static const audio_codec_if_t *speaker_codec, *mic_codec;
 
-#if CONFIG_APP_PANEL_86_ETH_2RO
-/* Only the assistant worker changes the reservation. Requesting it interrupts
- * the chime between writes. Joining that writer prevents a late volume reset
- * or codec close from silencing a session. Neither path runs under LVGL. */
-static pthread_mutex_t chime_lock = PTHREAD_MUTEX_INITIALIZER;
-static atomic_bool reserved;
-
 /** @brief Stop an owned stream for codec reconfiguration, including after close.
  *
  * esp_codec_dev serializes format changes and calls disable unconditionally.
@@ -69,6 +62,13 @@ esp_err_t xiaozhi_codec_i2s_disable(i2s_chan_handle_t channel)
     }
     return i2s_channel_disable(channel);
 }
+
+#if CONFIG_APP_PANEL_86_ETH_2RO
+/* Only the assistant worker changes the reservation. Requesting it interrupts
+ * the chime between writes. Joining that writer prevents a late volume reset
+ * or codec close from silencing a session. Neither path runs under LVGL. */
+static pthread_mutex_t chime_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_bool reserved;
 
 static bool reserve_speaker(void)
 {

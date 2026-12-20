@@ -152,6 +152,35 @@ class Panel86Tests(unittest.TestCase):
         self.run_c("test_panel86_audio.c", units, flags=["-pthread", "-DCONFIG_APP_PANEL_86_ETH_2RO=1"],
                    files=["main/drivers/audio_out.c"])
 
+    def test_panel10_wake_dialog_codec_reopen(self):
+        # Function extraction alone would miss a board guard around the codec redirect.
+        cmake = (ROOT / "main/CMakeLists.txt").read_text(encoding="utf-8")
+        start = cmake.index("idf_component_optional_requires(PRIVATE 78__esp-opus")
+        end = cmake.index("idf_component_get_property(sr_dir", start)
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp, "codec.cmake")
+            script.write_text("""
+set(CONFIG_APP_PANEL_VARIANT_10INCH_1280 ON)
+set(CONFIG_APP_FEATURE_VOICE_ASSISTANT ON)
+function(idf_component_optional_requires)
+endfunction()
+function(idf_component_get_property var component property)
+    set(${var} ${component} PARENT_SCOPE)
+endfunction()
+function(target_compile_definitions target scope definition)
+    set(redirect "${target};${scope};${definition}" PARENT_SCOPE)
+endfunction()
+""" + cmake[start:end] + """
+if(NOT redirect STREQUAL "espressif__esp_codec_dev;PRIVATE;i2s_channel_disable=xiaozhi_codec_i2s_disable")
+    message(FATAL_ERROR "Panel10 codec stop guard missing or misdirected")
+endif()
+""", encoding="utf-8")
+            subprocess.run(["cmake", "-P", str(script)], check=True)
+        self.run_c("test_panel86_audio.c", [("xiaozhi/xiaozhi_audio.c", [
+            "xiaozhi_codec_i2s_disable", "open_speaker", "xiaozhi_audio_open", "xiaozhi_audio_mic",
+            "xiaozhi_audio_read", "xiaozhi_audio_output_audible", "xiaozhi_audio_close",
+        ])], flags=["-DCONFIG_APP_PANEL_VARIANT_10INCH_1280=1"])
+
     def test_lcd_probe_transfers(self):
         self.run_c("test_panel86_lcd_transport.c", [], flags=["-I", PANEL86_BSP + "/priv_include"],
                    stub_headers=["driver/gpio.h", "esp_lcd_panel_io_interface.h", "esp_log.h", "esp_timer.h", "freertos/FreeRTOS.h",

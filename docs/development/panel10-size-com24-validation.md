@@ -144,3 +144,156 @@ block had grown to 73,728 bytes, below the earlier 96,256 bytes. The test
 session was then signed out. A single session cannot establish a leak or
 long-term stability. Repeated voice cycles, all other expressions, mDNS name
 changes and another cold boot were outside this check.
+
+## Voice exit review at `f6e6831` (offline)
+
+### I²S reconfiguration
+
+The archived BIN embeds the matching ELF digest above. In that ELF,
+`_i2s_data_set_fmt` calls `_i2s_drv_enable`, which calls IDF's
+`i2s_channel_disable` directly at `0x48222410`. The wake event occurred at
+294.201 s. WakeNet loaded again at 321.808–321.832 s. Times below use the
+host's UART capture clock. The driver error omits the channel ID, so the
+channel assignments follow the adjacent format logs and the worker sequence.
+
+| Disable error (s) | Next format operation | Codec open succeeded (s) |
+| ---: | --- | ---: |
+| 294.823 | Reopen RX for dialog capture after stopping wake capture | 294.878 |
+| 321.843 | Reopen muted TX after closing both dialog streams | 321.889 |
+| 321.900 | Reopen TDM RX for wake detection | 321.978 |
+
+`esp_codec_dev` 1.6.2 requests a stop before each format change, even for a
+channel already stopped by `esp_codec_dev_close`. IDF 6.1.1 rejects a second
+stop in the ready state before touching DMA. The codec continues configuring
+the stream. The three errors are consistent with redundant stops. They do
+not establish failed playback or a retained DMA allocation.
+
+Panel10 now shares the Panel86 codec guard. Only the codec component uses
+it. An assistant-owned, disabled channel with configured DMA needs no second
+stop. Active channels still stop through IDF. The guard returns errors for
+unconfigured or unrelated handles, failed state queries and failed stops.
+The codec's format-change path itself ignores the stop result.
+
+### Internal memory
+
+The host polled voice status first, then requested task and heap data.
+These calls were separate. The transition sample cannot time an allocation
+relative to a particular UART line. The first eight samples span the return
+from page 7. The last one before wake was on the living room page.
+
+| Phase on `cce6c717` | Samples | Free internal bytes | Largest block (bytes) |
+| --- | ---: | ---: | ---: |
+| Otto, wake running before dialog | 8 | 142,171–142,699 | 96,256 |
+| Active dialog | 4 | 88,427–89,763 | 40,960 |
+| Dialog and wake inactive at the status poll (+321.747 s on the host) | 1 | 153,795 | 40,960 |
+| Otto, wake running again | 2 | 131,803 | 40,960 |
+| Classic restored, uptime 369–384 s | 4 | 131,783–132,299 | 40,960 |
+| Uptime 505 s | 1 | 131,199 | 73,728 |
+
+The largest block grew by 32,768 bytes while total free memory fell
+slightly. IDF sums free bytes across matching heaps and rounds the largest
+allocatable block down to a TLSF size class. Placement matters. The
+55,032-byte low water records historical minima and cannot recover on free.
+
+The task lists at 86 s, 348 s and all four restoration polls had the same
+33 names. The assistant worker remained, with no capture or playback task
+left over. Its minimum stack headroom went from 30,524 to 10,472 bytes.
+Disconnect waits for the two workers before releasing their queues. The
+receive, Opus encoder and decoder, PCM, encoded and duplex frame buffers
+all request PSRAM. Releasing them does not directly free a P4 internal block.
+Wake detection recreates its model on rearm. The audio interfaces and
+worker persist by design. Font instances grew from 33 to 38 between 86
+and 348 s, with zero internal allocations counted by LVGL. The snapshots
+do not identify which allocations split the free space. A single dialog
+cannot distinguish first-use costs from a recurring loss. Stack sizes,
+DMA geometry, caches and wake model lifetime are unchanged.
+
+### Regression and follow-up
+
+The host replay produced three invalid stops with the original driver path
+and zero on each of two guarded wake–dialog–wake cycles. Muted capture
+resumed. Restoring the old board condition failed the Panel10 build-rule
+test. The session fixture counted all six buffer releases on disconnect
+and none on repeated cleanup. Duplex tests covered delayed task exit,
+retry, allocation failure and partial startup. These tests model ownership
+and ordering, without reproducing the P4 allocator or the physical codec.
+
+The offline Panel10 build (`f6e6831e-dirty`, ESP-IDF 6.1.1) used the same
+effective sdkconfig, dependency lock, partition table and embedded C6 image
+as `cce6c717`. The new ELF routes the codec stop through the guard, which
+queries IDF and retains the real disable call. Only linked flash text grew
+(128 bytes). Static DRAM stayed at 137,751 bytes and the heap start was
+unchanged. The guard reserves 64 stack bytes (48 local and 16 for registers
+in `__riscv_save_0`), excluding callees. It makes no heap allocation.
+
+| Offline artifact | Result |
+| --- | --- |
+| BIN / free per slot | 6,653,872 / 161,872 bytes |
+| BIN SHA-256 | `b00867fba1f2c4d8be2f742d63521eeb3c61a7ca95d949164793e3c623689031` |
+| ELF SHA-256 | `0f5e5d892e3190e2853b48840c33e49fecb193f225eeefaa5df1d5df55b2543c` |
+
+## COM24 voice retest on `b00867fb` · 2026-12-20
+
+The 32 MiB backup passed device and disk verification. The original `ota_0`
+matched the full `cce6c717` slot above. The registry, layout, settings and
+Chinese font matched the preflight exports. At 3,135 s on boot 337, the
+old image still had a 73,728-byte largest block and 130,787 bytes free.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Preflight flash | `3a18777a197dd8facad18cd683f39e2089ff66c6808c00bf81d043792e0cbd05` |
+| Updated slot | `d758d212cc0aec6565767d3d5e68035b98d106e0455da6343111615288ea5d80` |
+
+Only `ota_0` at `0x20000` was written. Readback matched the BIN above,
+2,128 erased bytes and 159,744 untouched bytes. The other six partitions
+and the full flash matched the expected digests before reset. Boot 338
+loaded that offset and logged ELF `0f5e5d892` at descriptor time 08:23:04.
+The API reported v0.9.2, `f6e6831e-dirty`, build time 08:27:31, valid
+`ota_0`, updater idle and safe mode off. The web assets matched the build.
+
+### Physical and software observations
+
+The owner confirmed three hands-free wakes, Chinese counting from one to
+ten, continuous playback and exit. UART recorded wake events at 188.715,
+441.941 and 665.872 s from reset. The dialog counters advanced once per
+round, with 295, 147 and 75 received audio frames. The first exit was
+`peer_close`. The WebSocket client warned while waiting for TCP close,
+and the panel recorded a normal close without a status code. Only rounds
+2 and 3 reported local `farewell`. No connection errors or capture drops
+were counted. Wake-word detection was running at all three 5-second checks.
+
+In 885.333 s of UART, all 11 codec opens succeeded. The three earlier I²S
+disable errors did not recur. One full-duplex role switch and eight DMA
+alignment warnings remained. There were 15 unrelated HA energy preference
+failures. No I²C timeout, allocation failure or further boot was logged.
+
+### P4 memory after exit
+
+The test kept the original classic face, wake word, duplex mode and volume.
+The last idle `/api/version?tasks=1` responses arrived 1.81–2.86 s before
+the first polls reporting each wake. Exit time is the midpoint from the
+last active request start to the first inactive response for that dialog.
+The first 180 s request took 1.85 s with the screen dimmed (midpoint
+180.92 ± 1.24 s). The other eight midpoints fell within 0.02 s of target
+with ≤0.34 s uncertainty, including exit polling and HTTP time.
+
+| Free internal / largest block (bytes) | Before wake | +5 s | +60 s | +180 s |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 142,735 / 96,256 | 132,063 / 45,056 | 132,611 / 45,056 | 132,611 / 45,056 |
+| 2 | 132,615 / 45,056 | 131,859 / 52,224 | 132,363 / 52,224 | 132,103 / 52,224 |
+| 3 | 128,863 / 52,224 | 131,843 / 52,224 | 131,843 / 52,224 | 132,103 / 52,224 |
+
+The third baseline included a temporary `ping` task. All nine post-exit
+samples had the same 33 task names and a 64,664-byte internal low water.
+Neither `xz_capture` nor `xz_playback` remained. Minimum stack headroom
+was 6,300 and 3,312 bytes respectively, and 6,712 for the assistant worker.
+Font instances grew from 33 to 38 on first use and stayed there. Free bytes
+declined slightly at 5 and 60 s across rounds. At 180 s, rounds 2 and 3
+matched. The largest block grew after round 2 but remained 44,032 bytes
+below cold idle. Three calls cannot identify allocation owners or establish
+long-term stability.
+
+All 20 comparison checks passed after boot and at completion. Layout and
+KNX bytes, both graph bindings, settings, pairing, font and login protection
+were preserved. No stored history samples or retained crashes were present
+at preflight. The test session was signed out.

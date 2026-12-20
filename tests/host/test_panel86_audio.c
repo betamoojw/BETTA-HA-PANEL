@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
-/* Exercise the real ETH-2RO tone adapter and stream ownership with two host
- * threads. Codec operations and the DMA drain delay are simulated. */
+/* Exercise Panel10 wake/dialog transitions and ETH-2RO chime ownership.
+ * Codec operations and the DMA drain delay are simulated. */
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -20,15 +20,19 @@ typedef i2s_chan_info_t *i2s_chan_handle_t;
 static i2s_chan_info_t output_channel = {true, 512}, input_channel = {false, 1024};
 static i2s_chan_handle_t tx = &output_channel, rx = &input_channel;
 static bool opened, recording;
-static atomic_bool output_audible, reserved;
+static atomic_bool output_audible, writing;
+static bool unguarded_format;
+static int idle_stops;
+#if CONFIG_APP_PANEL_86_ETH_2RO
+static atomic_bool reserved;
 static pthread_mutex_t chime_lock = PTHREAD_MUTEX_INITIALIZER;
-
-enum error_point { NONE, INIT, OPEN, VOLUME, WRITE, GAIN, MUTE, CHANNEL_INFO, CHANNEL_STOP };
-static enum error_point fault;
 static int writes, samples_written, drains;
 static const int16_t tone[513] = {[0] = 123, [256] = -456, [512] = 789};
 static bool wait_for_assistant;
-static atomic_bool writing;
+#endif
+
+enum error_point { NONE, INIT, OPEN, VOLUME, WRITE, GAIN, MUTE, CHANNEL_INFO, CHANNEL_STOP };
+static enum error_point fault;
 
 esp_err_t xiaozhi_codec_i2s_disable(i2s_chan_handle_t channel);
 
@@ -43,7 +47,10 @@ static esp_err_t i2s_channel_get_info(i2s_chan_handle_t channel, i2s_chan_info_t
 static esp_err_t i2s_channel_disable(i2s_chan_handle_t channel)
 {
     if (!channel) return ESP_ERR_INVALID_ARG;
-    if (!channel->is_enabled) return ESP_ERR_INVALID_STATE;
+    if (!channel->is_enabled) {
+        ++idle_stops;
+        return ESP_ERR_INVALID_STATE;
+    }
     if (fault == CHANNEL_STOP) return ESP_FAIL;
     channel->is_enabled = false;
     return ESP_OK;
@@ -67,7 +74,8 @@ static int esp_codec_dev_open(codec_t *dev, const esp_codec_dev_sample_info_t *i
     /* esp_codec_dev 1.6.2 stops the channel again on every format change,
      * then can fail codec setup after enabling I2S and marking it open. */
     i2s_chan_handle_t channel = dev == speaker ? tx : rx;
-    assert(xiaozhi_codec_i2s_disable(channel) == ESP_OK);
+    if (unguarded_format) (void)i2s_channel_disable(channel);
+    else assert(xiaozhi_codec_i2s_disable(channel) == ESP_OK);
     assert(!channel->is_enabled);
     channel->is_enabled = true;
     dev->active = true;
@@ -108,6 +116,7 @@ static int esp_codec_dev_read(codec_t *dev, int16_t *pcm, int bytes)
     return ESP_OK;
 }
 
+#if CONFIG_APP_PANEL_86_ETH_2RO
 static int esp_codec_dev_write(codec_t *dev, int16_t *pcm, int bytes)
 {
     assert(dev == speaker && dev->active && dev->volume == 100);
@@ -129,6 +138,7 @@ static int esp_codec_dev_write(codec_t *dev, int16_t *pcm, int bytes)
 }
 
 static void vTaskDelay(int ticks) { assert(ticks >= 96); drains++; }
+#endif
 void xiaozhi_spectrum_init(void) {}
 void xiaozhi_spectrum_clear(xiaozhi_spectrum_source_t source) { (void)source; }
 
@@ -150,6 +160,7 @@ static void test_codec_stop(void)
     fault = NONE;
 }
 
+#if CONFIG_APP_PANEL_86_ETH_2RO
 static bool cancel_after_write(void) { return writes > 0; }
 
 static esp_err_t play(bool (*cancel)(void))
@@ -275,3 +286,28 @@ int main(void)
     test_wake_standby_and_session();
     return 0;
 }
+#else
+int main(void)
+{
+    test_codec_stop();
+    /* Panel10 starts both channels before opening the muted wake listener. */
+    rx->is_enabled = true;
+    assert(xiaozhi_audio_open(0) == ESP_OK && xiaozhi_audio_mic(true) == ESP_OK);
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        unguarded_format = cycle == 0; /* Replay the original codec calls once. */
+        idle_stops = 0;
+        assert(xiaozhi_audio_mic(false) == ESP_OK && tx->is_enabled && !rx->is_enabled);
+        assert(xiaozhi_audio_open(60) == ESP_OK && xiaozhi_audio_mic(true) == ESP_OK);
+        assert(xiaozhi_audio_output_audible() && idle_stops == (unguarded_format ? 1 : 0));
+        xiaozhi_audio_close();
+        assert(!tx->is_enabled && !rx->is_enabled);
+        assert(xiaozhi_audio_open(0) == ESP_OK && xiaozhi_audio_mic(true) == ESP_OK);
+        assert(idle_stops == (unguarded_format ? 3 : 0));
+        int16_t pcm[2];
+        assert(xiaozhi_audio_read(pcm, 1) == ESP_OK && !xiaozhi_audio_output_audible());
+    }
+    xiaozhi_audio_close();
+    assert(in.opens == in.closes && out.opens == out.closes);
+    return 0;
+}
+#endif

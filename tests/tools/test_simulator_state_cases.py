@@ -352,9 +352,11 @@ class CheckRunnerTest(unittest.TestCase):
         self.assertEqual(editor.returncode, 0)
         self.assertIn("editor unit tests", editor.stdout)
         self.assertNotIn("widget layout", editor.stdout)
-        otto = self.run_check(["--changed", "--list"], paths=["main/ui/assets/otto/neutral.gif"])
-        self.assertEqual(otto.returncode, 0, otto.stderr)
-        self.assertIn("tooling tests <-", otto.stdout)
+        for path in ("main/ui/assets/otto/neutral.gif", "main/CMakeLists.txt", "tests/host/test_xiaozhi_connection.c"):
+            with self.subTest(path=path):
+                result = self.run_check(["--changed", "--list"], paths=[path])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("tooling tests <-", result.stdout)
         knx = self.run_check(["--changed", "--list"], paths=["tests/knx/knxConfig.json"])
         self.assertIn("KNX host CTest", knx.stdout)
         self.assertIn("editor unit tests", knx.stdout)

@@ -587,12 +587,9 @@ if(CONFIG_APP_FEATURE_VOICE_ASSISTANT)
         "xiaozhi/xiaozhi_activity.c" "xiaozhi/xiaozhi_farewell.c" "xiaozhi/xiaozhi_tx.c")
     target_sources(${COMPONENT_LIB} PRIVATE "xiaozhi/xiaozhi_font_store.c" "xiaozhi/xiaozhi_font_api.c")
     idf_component_optional_requires(PRIVATE 78__esp-opus espressif__esp_codec_dev espressif__esp-sr)
-    if(CONFIG_APP_PANEL_86_ETH_2RO)
-        # esp_codec_dev 1.6.2 stops even idle channels on format changes.
-        # Redirect only codec calls, leaving IDF and other drivers untouched.
-        idf_component_get_property(codec_lib espressif__esp_codec_dev COMPONENT_LIB)
-        target_compile_definitions(${codec_lib} PRIVATE i2s_channel_disable=xiaozhi_codec_i2s_disable)
-    endif()
+    # Both voice boards reopen stopped channels when switching between wake and dialog.
+    idf_component_get_property(codec_lib espressif__esp_codec_dev COMPONENT_LIB)
+    target_compile_definitions(${codec_lib} PRIVATE i2s_channel_disable=xiaozhi_codec_i2s_disable)
     idf_component_get_property(sr_dir espressif__esp-sr COMPONENT_DIR)
     target_sources(${COMPONENT_LIB} PRIVATE "xiaozhi/xiaozhi_wake_model.c"
         "xiaozhi/xiaozhi_custom_wake.c" "xiaozhi/xiaozhi_custom_model_store.c" "xiaozhi/xiaozhi_custom_model_api.c")

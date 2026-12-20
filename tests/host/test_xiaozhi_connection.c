@@ -132,7 +132,15 @@ static void update_audio_status(void) {}
 static void vad_destroy(void *p) { assert(p); }
 static void xiaozhi_activity_end(uint32_t generation) { assert(generation == status.dialog_seq); }
 static void set_state(const char *s) { strlcpy(status.state, s, sizeof(status.state)); }
+static unsigned released;
+static void counted_free(void *p)
+{
+    if (p) ++released;
+    free(p);
+}
+#define free counted_free
 #include "xiaozhi_connection_functions.h"
+#undef free
 
 static void start(void)
 {
@@ -283,11 +291,20 @@ static void rewake(void)
 static void local_stop(void)
 {
     start(); late_error = true;
+    /* Supply all six per-dialog buffers, including rx allocated by start(). */
+    encoder = malloc(1);
+    decoder = malloc(1);
+    pcm = malloc(1);
+    encoded = malloc(1);
+    duplex_frame = malloc(1);
+    assert(encoder && decoder && pcm && encoded && duplex_frame);
+    released = 0;
     disconnect_session();
+    assert(released == 6 && !rx && !encoder && !decoder && !pcm && !encoded && !duplex_frame);
     assert(!ws && stop_calls == 1 && status.connection_errors == 1 && !status.normal_closes);
     assert(!strcmp(status.connection_end, "transport_error") && status.connection_tls_error == -0x7880);
     disconnect_session(); /* Cleanup without a live client cannot count twice. */
-    assert(stop_calls == 1 && status.connection_errors == 1);
+    assert(stop_calls == 1 && status.connection_errors == 1 && released == 6);
     start(); disconnect_session();
     assert(status.connection_errors == 1 && !status.normal_closes);
     assert(!strcmp(status.connection_end, "transport_error"));

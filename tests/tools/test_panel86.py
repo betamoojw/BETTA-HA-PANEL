@@ -117,25 +117,40 @@ class Panel86Tests(unittest.TestCase):
         start = cmake.index('if(_PV_SUFFIX MATCHES "^-86-v[13]$")', cmake.index("project(${_PROJECT_NAME})"))
         end = cmake.index("\nendif()", start) + len("\nendif()")
         common = ["APP_PANEL_86_ETH_2RO", "APP_PANEL_VARIANT_4INCH_720", "APP_ETHERNET_IP101",
-                  "SPIRAM_MODE_HEX", "ESPTOOLPY_FLASHSIZE_32MB"]
+                  "SPIRAM_MODE_HEX", "ESPTOOLPY_FLASHSIZE_32MB", "LWIP_SNTP_STARTUP_DELAY"]
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp, "panel86.cmake")
             script.write_text(cmake[start:end], encoding="utf-8")
             for rev, speed in ((1, 200), (3, 250)):
+                defaults = (ROOT / f"config/sdkconfig.defaults.panel86.v{rev}").read_text().splitlines()
+                for setting in ("LWIP_SNTP_MAXIMUM_STARTUP_DELAY=1000", "LWIP_DNS_MAX_HOST_IP=2"):
+                    self.assertIn("CONFIG_" + setting, defaults)
                 cmd = ["cmake", f"-D_PV_SUFFIX=-86-v{rev}", *(f"-DCONFIG_{key}=ON" for key in common),
                        f"-DCONFIG_ESP_REV_MIN_FULL={rev}00", f"-DCONFIG_ESP_REV_MAX_FULL={rev}99",
-                       f"-DCONFIG_SPIRAM_SPEED_{speed}M=ON"]
-                subprocess.run([*cmd, "-DCONFIG_LWIP_HOOK_DNS_EXT_RESOLVE_CUSTOM=ON", "-P", script], check=True)
-                stale = subprocess.run([*cmd, "-DCONFIG_LWIP_HOOK_DNS_EXT_RESOLVE_NONE=ON", "-P", script],
-                                       capture_output=True, text=True)
-                self.assertNotEqual(stale.returncode, 0)
-                self.assertIn("ETH-2RO", stale.stderr)
+                       f"-DCONFIG_SPIRAM_SPEED_{speed}M=ON", "-DCONFIG_LWIP_SNTP_MAX_SERVERS=1",
+                       "-DCONFIG_LWIP_SNTP_MAXIMUM_STARTUP_DELAY=1000", "-DCONFIG_LWIP_DNS_MAX_HOST_IP=2",
+                       "-DCONFIG_LWIP_HOOK_DNS_EXT_RESOLVE_CUSTOM=ON"]
+                subprocess.run([*cmd, "-P", script], check=True)
+                for option in ("HOOK_DNS_EXT_RESOLVE_CUSTOM=OFF", "SNTP_STARTUP_DELAY=OFF",
+                               "SNTP_MAXIMUM_STARTUP_DELAY=5000", "DNS_MAX_HOST_IP=1", "SNTP_MAX_SERVERS=2"):
+                    with self.subTest(rev=rev, stale=option):
+                        stale = subprocess.run([*cmd, "-DCONFIG_LWIP_" + option, "-P", script],
+                                               capture_output=True, text=True)
+                        self.assertNotEqual(stale.returncode, 0)
+                        self.assertIn("custom lwIP DNS hook" if option.startswith("HOOK") else "boot SNTP", stale.stderr)
 
     def test_sntp_route_and_boot_wait(self):
         units = [("net/net_mgr.c", ["net_mgr_connection_changed"]),
                  ("net/time_sync.c", ["time_sync_refresh_route", "time_sync_wait_for_sync"])]
-        self.run_c("test_time_sync.c", units, flags=("-Itests/knx/stubs/network",),
-                   stub_headers=("cJSON.h", "sdkconfig.h"))
+        for board in (0, 1):
+            self.run_c("test_time_sync.c", units, flags=("-Itests/knx/stubs/network", f"-DCONFIG_APP_PANEL_86_ETH_2RO={board}"),
+                       stub_headers=("cJSON.h", "sdkconfig.h"))
+
+    def test_sntp_boot_pool_failover(self):
+        self.run_c("test_panel86_sntp.c", [("net/time_sync.c", ["time_sync_wait_for_sync"])],
+                   flags=("-DCONFIG_APP_PANEL_86_ETH_2RO=1", "-DCONFIG_LWIP_SNTP_MAXIMUM_STARTUP_DELAY=1000"),
+                   stub_headers=("esp_log.h", "pthread.h", "lwip/apps/sntp.h", "lwip/dns.h", "lwip/sys.h",
+                                 "lwip/tcpip.h", "lwip/timeouts.h"))
 
     def test_device_identity_mac(self):
         units = [("net/net_mgr.c", ["net_mgr_active_netif"]),

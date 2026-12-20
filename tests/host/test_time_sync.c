@@ -11,6 +11,11 @@ static esp_netif_dns_info_t dns[2], s_time_dns[2];
 static net_mgr_snapshot_t s_time_route;
 static char s_ntp_server[] = "clock.test";
 static unsigned starts, stops, elapsed_ms, valid_at, warnings;
+#if CONFIG_APP_PANEL_86_ETH_2RO
+static unsigned schedules, cancellations;
+#define panel86_sntp_schedule_boot_check(name, lock) (++schedules)
+#define panel86_sntp_cancel_boot_check() (++cancellations)
+#endif
 
 esp_netif_t *net_mgr_active_netif(void) { return active; }
 esp_err_t esp_netif_get_ip_info(esp_netif_t *netif, esp_netif_ip_info_t *info)
@@ -77,4 +82,9 @@ int main(void)
     elapsed_ms = 0;
     assert(!time_sync_wait_for_sync(750));
     assert(elapsed_ms == 750 && warnings == 2 && esp_sntp_enabled());
+#if CONFIG_APP_PANEL_86_ETH_2RO
+    /* Two invalid 8 s starts, no scheduling on a valid clock or a shorter wait.
+     * The unchanged standby lease does not cancel a pending check. */
+    assert(schedules == 2 && cancellations == 5);
+#endif
 }

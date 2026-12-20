@@ -20,6 +20,9 @@
 #include "util/log_tags.h"
 
 #include "net/net_mgr.h"
+#if CONFIG_APP_PANEL_86_ETH_2RO
+#  include "net/panel86_sntp.h"
+#endif
 #include "net/timezone_catalog.h"
 #include "util/panel_date.h"
 static char s_timezone[APP_TIME_TZ_MAX_LEN];
@@ -122,6 +125,9 @@ void time_sync_refresh_route(void)
         (void) esp_netif_get_dns_info(s_time_route.netif, ESP_NETIF_DNS_BACKUP, &dns[1]);
         if (changed || !esp_sntp_enabled() || memcmp(dns, s_time_dns, sizeof(dns)))
         {
+#if CONFIG_APP_PANEL_86_ETH_2RO
+            panel86_sntp_cancel_boot_check();
+#endif
             if (esp_sntp_enabled())
             {
                 esp_sntp_stop();
@@ -134,6 +140,9 @@ void time_sync_refresh_route(void)
     }
     else if (esp_sntp_enabled())
     {
+#if CONFIG_APP_PANEL_86_ETH_2RO
+        panel86_sntp_cancel_boot_check();
+#endif
         esp_sntp_stop();
     }
     pthread_mutex_unlock(&s_sntp_lock);
@@ -157,6 +166,12 @@ bool time_sync_wait_for_sync(uint32_t timeout_ms)
             ESP_LOGW(TAG_TIME, "Time synchronization timeout");
             return false;
         }
+#if CONFIG_APP_PANEL_86_ETH_2RO
+        if (timeout_ms == 8000)
+        {
+            panel86_sntp_schedule_boot_check(s_ntp_server, &s_sntp_lock);
+        }
+#endif
         const uint32_t delay_ms = timeout_ms < 500 ? timeout_ms : 500;
         vTaskDelay(pdMS_TO_TICKS(delay_ms));
         timeout_ms -= delay_ms;

@@ -66,12 +66,8 @@ Layout, KNX registry and stored configuration were preserved. There were no loca
 
 ### COM27 startup and first settings read on `f5bcf8db`
 
-**Device evidence, 2026-12-20.** P4 v1.3, dual DHCP, ESP-IDF 6.1.1, source `1b6133ad`,
-v0.9.2 built at 18:06:20. The 6,609,824-byte application SHA-256 was
-`f5bcf8db6ee1a8f0a33359141d3bf8e91b098debc7b29c39499e18e46ac4cbc9`.
-The complete `ota_0` readback matched and both ranges outside the slot retained their digests.
-Boot 83 reported a valid image and no rollback. The owner confirmed startup, the flip clock,
-the wired address and touch close. This observation does not establish when the clock became valid.
+**Device evidence, 2026-12-20.** P4 v1.3, dual DHCP, ESP-IDF 6.1.1, source `1b6133ad`, v0.9.2 built at 18:06:20. The 6,609,824-byte application SHA-256 was `f5bcf8db6ee1a8f0a33359141d3bf8e91b098debc7b29c39499e18e46ac4cbc9`.
+The complete `ota_0` readback matched and both ranges outside the slot retained their digests. Boot 83 reported a valid image and no rollback. The owner confirmed startup, the flip clock, the wired address and touch close. This observation does not establish when the clock became valid.
 
 | Time basis | Observation |
 | --- | --- |
@@ -80,39 +76,22 @@ the wired address and touch close. This observation does not establish when the 
 | Original client, host time | After capture ended at 18:16:53, the first post-reset `GET /api/settings` failed with WinError 10054 while reading the HTTP status line. No concurrent UART sample. |
 | API uptime, same boot | Fresh reads succeeded. The clock was still invalid at 79 s. By 111 s it was valid and both interfaces were up. No new crash report. The interrupted process lost the pre-reset comparison, so settings equality remains unverified. |
 
-**Offline DNS replay.** IDF 6.1.1 clears global DNS when standby DHCP starts. Ethernet retains
-its servers, but an uncached SNTP lookup can precede the panel's route refresh. With simulated
-timers, the SDK queued no query in that gap, waited 15 s and scheduled a retry 15 s later.
-The Panel86 hook restored the active interface's servers and admitted the first query immediately.
-It preserves the cache, route, 0–4,999 ms jitter, retries and 8 s budget. It cannot recover lost replies.
+**Offline DNS replay.** IDF 6.1.1 clears global DNS when standby DHCP starts. Ethernet retains its servers, but an uncached SNTP lookup can precede the panel's route refresh. With simulated timers, the SDK queued no query in that gap, waited 15 s and scheduled a retry 15 s later.
+The Panel86 hook restored the active interface's servers and admitted the first query immediately. It preserves the cache, route, 0–4,999 ms jitter, retries and 8 s budget. It cannot recover lost replies.
 
-**Offline HTTP replay.** The local validation process retained its pre-reset HTTP/1.1 pool.
-The request's `Connection: close` header alone did not prevent reuse with a length-delimited response
-without a corresponding close header. A loopback server reset only sockets from a previous boot.
-All ten unchanged-boot controls passed. All ten reused sockets failed with 10054 after a simulated
-restart. Closing the pool at the reset boundary gave ten first-read successes without retrying.
-The repository's read-only network harness already opens a fresh connection per request.
+**Offline HTTP replay.** The local validation process retained its pre-reset HTTP/1.1 pool. The request's `Connection: close` header alone did not prevent reuse with a length-delimited response without a corresponding close header. A loopback server reset only sockets from a previous boot.
+All ten unchanged-boot controls passed. All ten reused sockets failed with 10054 after a simulated restart. Closing the pool at the reset boundary gave ten first-read successes without retrying.
+The HTTP server was unchanged. The repository's read-only network harness already opens a fresh connection per request.
 
-**Offline candidate.** ESP-IDF 6.1.1 linked the Panel86 DNS hook in `panel86-v1` built from
-`1b6133ad-dirty` at 18:39:12. BIN size 6,610,208 bytes (+384), 205,536 bytes free per slot,
-SHA-256 `ad30afbbfd1493504b5ed3fd2afbce635e13a66a1a4dda8ad6d24d1bb3adb391`.
-The partition table and unpacked editor assets matched the original. All 45 tests across
-`test_panel86`, `test_network_dvt` and `test_editor_local_network` passed before the bench run.
+**Offline candidate.** ESP-IDF 6.1.1 linked the Panel86 DNS hook in `panel86-v1` built from `1b6133ad-dirty` at 18:39:12. BIN size 6,610,208 bytes (+384), 205,536 bytes free per slot, SHA-256 `ad30afbbfd1493504b5ed3fd2afbce635e13a66a1a4dda8ad6d24d1bb3adb391`.
+The partition table and unpacked editor assets matched the original. All 45 tests across `test_panel86`, `test_network_dvt` and `test_editor_local_network` passed before the bench run.
 
-**Limits of the replay.** The DNS race on boot 83 remains unconfirmed without a packet capture. Delayed UDP replies
-or packet loss could also fit the clock samples. To isolate a recurrence, capture both leases,
-DNS and UDP 123 on both uplinks at a mirror port or gateway, plus client TCP SYN and RST metadata.
+**Limits of the replay.** The DNS race on boot 83 remains unconfirmed without a packet capture. Delayed UDP replies or packet loss could also fit the clock samples. To isolate a recurrence, capture both leases, DNS and UDP 123 on both uplinks at a mirror port or gateway, plus client TCP SYN and RST metadata.
 
 ### COM27 repeated starts on `ad30afbb`
 
-**Device evidence, 2026-12-20.** USB, chip and `f5bcf8db` on valid `ota_0` identified the Panel86 v1.3.
-Only the application at `0x20000` was written, without backup. Both outside digests were unchanged
-before reset. All 6,815,744 slot bytes matched, including the preserved tail. Slot SHA-256
-`a779ca118111bd5a8233bb85287d037990c0b2cc927412c04642e33e79868924`.
-
-The first start and three COM27 RTS/EN resets retained external power and dual DHCP.
-All four logged `POWERON`, started near zero and reached current time within the 8 s
-post-network clock check (500 ms polling).
+**2026-12-20, P4 v1.3.** USB, chip and `f5bcf8db` on valid `ota_0` identified the unit. The first start and three powered RTS/EN resets logged `POWERON`, started near zero and passed the 8 s clock check.
+All four loaded `0x20000` with ELF prefix `052b01ceb`, IDF descriptor time 18:34:17 and API build 18:39:12, v0.9.2 (`1b6133ad-dirty`). Slot SHA-256 `a779ca118111bd5a8233bb85287d037990c0b2cc927412c04642e33e79868924`.
 
 | Boot | Ethernet IP (s) | Wi-Fi IP (s) | Clock valid (s) | Approx. wait (s) | HTTP ready (s) | First settings GET |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -121,28 +100,58 @@ post-network clock check (500 ms polling).
 | 86, reset 2 | 11.53 | 17.96 | 15.16 | 1.50 | 15.17 | 200 in 121.59 ms |
 | 87, reset 3 | 11.53 | 17.94 | 15.16 | 1.50 | 15.17 | 200 in 140.61 ms |
 
-The host timestamped UART lines with a monotonic clock from reset initiation. The wait column
-uses the interval from `Wi-Fi power save disabled` just before SNTP startup to `Time synchronized`.
-It includes intervening startup work and serial delivery uncertainty. No packet capture established
-the exact SNTP response time or whether the DNS hook repaired an empty resolver table on these boots.
+All four first reads returned `clock_valid=true`, including boots 86 and 87 before Wi-Fi obtained its lease. After serial release boot 87 was still running at 47 s uptime with no crash reports.
 
-The HTTP server was unchanged. The client closed its pool before each reset and opened a fresh
-connection to `192.168.71.143` on each listening marker. Timings include connect through body receipt.
-All four distinct client ports yielded full `/api/settings` JSON with `clock_valid=true`, no retries
-and no WinError 10054. Boots 86 and 87 succeeded before Wi-Fi obtained its lease. All follow-ups
-showed dual DHCP, Wi-Fi at `192.168.71.149`, matching DNS servers and no pending network trial.
+**Offline follow-up.** IDF 6.1.1 retained a cached no-hook choice over the new defaults. The Panel86 build now rejects it. Use a fresh variant build directory.
+Archived `ad30afbb` and fresh v1 and v3 configurations passed. Panel4 kept its selection. All 46 tests in the three modules above passed, including the new build check. Runtime code was unchanged.
 
-All four boots loaded `0x20000` and logged the expected ELF prefix `052b01ceb`. The IDF
-descriptor time was 18:34:17. The separate API build stamp was 18:39:12, v0.9.2
-(`1b6133ad-dirty`). Each check showed valid `ota_0`, idle OTA and no rollback.
-After serial release boot 87 was still running at 47 s uptime with no crash reports.
-Layout, settings excluding live fields, KNX registry and switch, board I/O, assistant preferences
-and pairing status, login protection and both enabled DHCP modes matched the pre-flash checks.
+### COM27 repeated starts on `9804c3cc`
 
-**Offline follow-up.** IDF 6.1.1 retained a cached no-hook choice over the new defaults.
-The Panel86 build now rejects it. Use a fresh variant build directory. Archived `ad30afbb`
-and fresh v1 and v3 configurations passed. Panel4 kept its selection. All 46 tests in the
-three modules above passed, including the new build check. Runtime code was unchanged.
+**2026-12-20, same unit.** The first start passed. Of three subsequent powered RTS/EN resets, two met the 8 s clock check and all three returned HTTP 200 on the first settings request.
+USB, eFuse, the running `ad30afbb` image and valid `ota_0` selection matched. Boots 88–91 logged `POWERON`, loaded `0x20000` with ELF prefix `1dafd4580` and reported v0.9.2 (`7823af9e`, API build 19:45:33, IDF descriptor 19:37:37).
+The 6,610,208-byte BIN had SHA-256 `9804c3cc953faa531b5883d124515f289d38d38037de86ec5aad046209718666`.
+Slot SHA-256 `27330d35d4ee25b6c0385712e7f944f13644ca6f673f336fdea41cc27775cc5c`.
+
+| Boot | Ethernet IP (s) | Wi-Fi IP (s) | Clock event (s) | Approx. wait (s) | HTTP ready (s) | First GET | Clock valid |
+| --- | ---: | ---: | --- | ---: | ---: | --- | --- |
+| 88, first start | 11.53 | 17.95 | Valid at 15.16 | 1.50 | 15.17 | 200 in 46.66 ms | Yes |
+| 89, reset 1 | 15.94 | 21.83 | Valid at 20.54 | 3.00 | 20.55 | 200 in 97.80 ms | Yes |
+| 90, reset 2 | 11.53 | 17.94 | Valid at 16.16 | 2.50 | 16.17 | 200 in 154.88 ms | Yes |
+| 91, reset 3 | 11.54 | 17.95 | Timeout at 21.67 | 8.00 | 21.68 | 200 in 49.73 ms | No |
+
+**Boot 91.** Both DHCP leases were ready and DNS servers matched at the first GET. After HTTP readiness, `clock_valid` was false at 20.04 s and true at 35.11 s without intervention. After serial release the same boot was running at 65 s uptime with no new crash reports.
+
+**Method and limits for both runs.** The host timed UART markers from reset initiation with a monotonic clock. Approximate wait spans `Wi-Fi power save disabled` just before SNTP startup to synchronization or timeout, including startup work, 500 ms polling and serial delivery.
+The ELF contains the DNS hook. Neither a packet capture nor a runtime hook trace was available to confirm a DNS race, hook activity or exact SNTP reply timing.
+
+- Before each reset the client closed its pool. Each listening marker triggered one new TCP connection to Ethernet at `192.168.71.143`. All eight first `GET /api/settings` requests used distinct ports and returned complete JSON without retries or WinError 10054. Latency includes connect through body receipt.
+- Only `ota_0` was written, without backup. Both outside digests were unchanged before reset. All 6,815,744 slot bytes matched, including the preserved tail. Each boot reported valid `ota_0`, idle OTA and no rollback.
+- Follow-ups showed dual DHCP, Wi-Fi at `192.168.71.149`, matching DNS servers and no pending network trial. Layout, non-live settings, KNX registry and switch, board I/O, assistant preferences and pairing status, login protection and both enabled DHCP modes matched the pre-flash checks.
+
+**Boot 91 offline replay (2026-12-20).** The clock became valid about 28.05–43.12 s after the pre-SNTP marker. Jitter alone (0–4,999 ms) cannot explain this.
+
+- In IDF 6.1.1 an unanswered request or synchronous DNS error can take 15 s plus 15 s backoff before the next lookup. Asynchronous DNS failure starts the backoff at callback time. The trace cannot identify which path ran.
+- Panel86 keeps the 8 s wait and one configured server. Jitter is now 0–999 ms. DNS holds up to two addresses per host across the board. If resolved by 2 s and unanswered at 5 s, try one distinct address immediately available for the same name. A route or DNS change cancels the check. Switching drops late replies to the old socket. Regular retries use the configured name.
+- All 47 host and local network tests passed. A separate virtual clock replay used IDF SNTP functions, simulated DNS and UDP, eight scenarios and every initial jitter value (40,000 baseline and 8,000 candidate cases). With the first packet lost and a 200 ms second response, the latest sync moved from 35.199 to 6.199 s with two addresses. The wait observed it by 6.5 s. Single-address loss and immediate DNS failure still timed out at 8 s.
+- IDF 6.1.1 built `panel86-v1` from `7823af9e-dirty` with the DNS hook and alternate address path linked. The BIN is 6,611,424 bytes (+1,216), leaving 204,320 bytes per slot. Static `.dram1.bss` grew by 120 bytes, including 112 for DNS. SHA-256 `1d6589624b54791d24459aea75e4f2b1b98a9abc9fa44df145011393c92014ec`.
+
+### COM27 repeated starts on `1d658962`
+
+**2026-12-20, same P4 v1.3.** USB, eFuse, the running `9804c3cc` and valid `ota_0` matched. Only `ota_0` at `0x20000` was written, without backup. All 6,815,744 bytes matched on readback, including padding and the untouched tail. Both outside digests were unchanged before reset. Slot SHA-256 `e58e60b3d357964aa3b3e63a98f1ec957c6d034480d568581f8e3dc591395654`.
+All four starts reported `POWERON`, ELF prefix `609d3c663`, v0.9.2 (`7823af9e-dirty`, descriptor 20:34:00, API 20:39:18), valid `ota_0` and idle OTA without rollback. Times use the same host markers as above. Only the approximate wait is measured from the pre-SNTP marker.
+
+| Boot | Ethernet IP (s) | Wi-Fi IP (s) | Clock valid (s) | Approx. wait (s) | HTTP ready (s) | First settings GET |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 92, first start | 11.56 | 17.96 | 14.18 | 0.50 | 14.20 | 200 in 150.31 ms |
+| 93, reset 1 | 11.56 | 17.96 | 14.68 | 1.00 | 14.70 | 200 in 48.43 ms |
+| 94, reset 2 | 11.56 | 17.97 | 14.19 | 0.50 | 14.20 | 200 in 118.34 ms |
+| 95, reset 3 | 11.59 | 18.00 | 14.22 | 0.50 | 14.23 | 200 in 70.97 ms |
+
+- All three powered RTS/EN resets met the 8 s budget, up from two of three on `9804c3cc`. Each of the four fresh `GET /api/settings` connections returned complete JSON with `clock_valid=true` before the Wi-Fi lease, without retries or error 10054. UART and device logs each showed one sync per boot, zero timeouts and zero alternate attempts.
+- After serial release, boot 95 at 37 s had both DHCP leases (`192.168.71.143` Ethernet, `192.168.71.149` Wi-Fi), matching DNS and no new crash reports. Layout, stored settings, KNX registry and switch, board I/O, voice and pairing status, login protection and network profiles matched the pre-flash checks.
+- **Still open.** No hardware run on `1d658962` exercised alternate-address recovery or recovery after timeout. No packet capture confirmed a DNS race. If the fault recurs, correlate both leases, DNS answers and UDP 123 destinations and replies at a gateway or mirror port with UART and the first GET.
+
+**Post-bench review, offline only.** A host interleaving reproduced a route refresh queuing an operating-mode change during the alternate stop/start gap. It could reach lwIP after restart and trip its stopped-client assertion. The switch now takes the route mutex without waiting. If busy, it leaves the primary running. All 52 host, local network and CI checks passed, as did the timing replay above. The unflashed IDF 6.1.1 `panel86-v1` build is 6,611,552 bytes (+128), leaving 204,192 bytes per slot. SHA-256 `69deb6e07d29cd7337892186d56b30c16fe4729bf126d0981e904921f1b9b52d`.
 
 ## Device and image identity
 

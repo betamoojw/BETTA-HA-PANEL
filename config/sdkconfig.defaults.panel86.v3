@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 BetaMoojw
 # Waveshare post-v3 profile, layered after the common LCD-4B settings.
 CONFIG_APP_PANEL_86_ETH_2RO=y
+# Keep boot jitter and one other address from the configured time pool.
+CONFIG_LWIP_SNTP_MAXIMUM_STARTUP_DELAY=1000
+CONFIG_LWIP_DNS_MAX_HOST_IP=2
 # Voice models, dialogue animations and optional transcript fonts.
 # Use the same lossless asset packing as LCD-X to keep both OTA slots intact.
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y

@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 BetaMoojw
 # Layered after panel4, which selects P4 v1.x and 200 MHz Hex PSRAM.
 CONFIG_APP_PANEL_86_ETH_2RO=y
+# Keep boot jitter and one other address from the configured time pool.
+CONFIG_LWIP_SNTP_MAXIMUM_STARTUP_DELAY=1000
+CONFIG_LWIP_DNS_MAX_HOST_IP=2
 # The P4 ECDSA peripheral requires revision 3.0. Keep software TLS verification.
 # CONFIG_MBEDTLS_HARDWARE_ECDSA_VERIFY is not set
 # Voice models, dialogue animations and optional transcript fonts.

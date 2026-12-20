@@ -51,7 +51,7 @@ else()
 endif()
 
 if(CONFIG_APP_PANEL_86_ETH_2RO)
-    list(APPEND PANEL_DRIVER_SRCS "drivers/panel86_io.c" "api/api_panel86_io.c")
+    list(APPEND PANEL_DRIVER_SRCS "drivers/panel86_io.c" "api/api_panel86_io.c" "net/panel86_sntp.c")
 endif()
 
 # Report exactly which managed-component versions the build system actually

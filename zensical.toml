@@ -172,6 +172,7 @@ nav = [
       { "Panel10 KNX preview validation" = "development/panel10-knx-preview-validation.md" },
       { "Panel10 KNX switch and status card validation" = "development/panel10-knx-status-card-validation.md" },
       { "Panel10 Home Assistant switch validation" = "development/panel10-ha-toggle-validation.md" },
+      { "Home Assistant request recovery" = "development/ha-request-recovery-validation.md" },
       { "KNX datapoint coverage" = "development/knx-dpt-coverage.md" },
       { "AI Assistant resources" = "development/xiaozhi-resources.md" },
       { "Camera streaming" = "development/camera-streaming.md" },

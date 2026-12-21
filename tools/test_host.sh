@@ -181,6 +181,13 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main "${cjson_flags[@]}" \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_entity_search"
 "$out/test_entity_search"
 
+# HA worker and JSON sender with a deterministic clock and a fake WebSocket.
+python3 tests/host/generate_ha_request_fixture.py "$out/ha_request_fixture.h"
+cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I "$out" -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
+  tests/host/test_ha_requests.c main/ha/ha_requests.c main/ha/ha_service_request.c "${cjson_sources[@]}" "${cjson_libs[@]}" \
+  -pthread -lm -o "$out/test_ha_requests"
+"$out/test_ha_requests"
+
 # Keep the constrained profile covered by the ordinary P4 host/CI runs too.
 discovery_variants=("$variant")
 if [[ "$variant" != panels3* ]]; then discovery_variants+=(panels3); fi
@@ -435,6 +442,13 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main "${cjson_flags[@]}" \
   tests/host/test_energy_prefs.c main/ha/ha_energy_prefs.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_energy_prefs"
 "$out/test_energy_prefs"
+
+# Timeline registration changes while an admitted Recorder request is still waiting.
+cc -std=gnu11 -Wall -Wextra -Werror -g -I tests/host/request_stubs -I tests/host/week_stubs \
+  -I main -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
+  tests/host/test_ha_energy_timeline.c main/ha/energy_timeline_model.c \
+  "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_ha_energy_timeline"
+"$out/test_ha_energy_timeline"
 
 # Recorder statistics: metadata and hourly reply parsing, eligibility, windows and local-day sums across DST.
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main "${cjson_flags[@]}" \

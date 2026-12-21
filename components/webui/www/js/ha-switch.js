@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
 // The panel's epoch catches off/on in another window between polls. The local
 // revision rejects replies from searches started before that transition.
-const haAccess = { request: 0, applied: 0, revision: 0, saving: false, polling: false };
+const haAccess = { request: 0, applied: 0, revision: 0, diagnostics: 0, saving: false, polling: false };
 
 function haEnabled() { return editor.settings?.ha?.enabled !== false; }
 
@@ -22,7 +22,11 @@ function serviceStatus(service, name) {
   if (!service || typeof service.enabled !== "boolean") return "";
   if (!service.enabled) return t("settings.connection.off");
   if (name === "ha" && HA_AUTH_REASONS.includes(service.auth)) return t(`ha_auth.${service.auth}.title`);
-  if (service.connected) return t("settings.info.connected");
+  if (service.connected) {
+    const status = t("settings.info.connected");
+    const failure = name === "ha" && userIsAdmin() && editor.haDiagnostics.requestFailure;
+    return failure ? status + " · " + t(`ha_diagnostics.${failure}`) : status;
+  }
   if (service.configured === false) return t(`settings.${name}.setup_needed`);
   return t("network.state_disconnected");
 }
@@ -40,6 +44,10 @@ function haStateChanged(previous) {
   const ha = editor.settings?.ha;
   const changed = haEnabled() !== (previous?.enabled !== false) ||
     (previous?.epoch != null && ha?.epoch != null && previous.epoch !== ha.epoch);
+  if (changed || previous?.connected !== ha?.connected) {
+    ++haAccess.diagnostics;
+    editor.haDiagnostics.requestFailure = "";
+  }
   if (changed) {
     ++haAccess.revision;
     editor.entities = [];
@@ -47,6 +55,7 @@ function haStateChanged(previous) {
     editor.stateMeta.clear();
     editor.energySnapshot = null;
     editor.haDiagnostics.total = 0;
+    editor.haDiagnostics.names = [];
     renderHaDiagnosticsBanner();
     renderHaAuthBanner(ha?.auth);
     if (editor.editorStarted) {

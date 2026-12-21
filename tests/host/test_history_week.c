@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "cJSON.h"
+#include "ha_json_fault.h"
 #include "ha/ha_client.h"
 #include "ha/ha_history_week.h"
 
@@ -36,6 +37,8 @@ time_t history_test_time(time_t *out)
 
 typedef struct { pthread_mutex_t m; pthread_cond_t c; unsigned count; unsigned max; } sem_t_;
 typedef struct { pthread_mutex_t m; pthread_cond_t c; unsigned char *buf; unsigned len, size, head, count; } queue_t_;
+static enum { INIT_OK, FAIL_LOCK, FAIL_REPLY, FAIL_QUEUE, FAIL_TASK } init_failure;
+static int live_semaphores, live_queues, workers;
 
 static void abs_deadline(struct timespec *ts, TickType_t ms)
 {
@@ -47,17 +50,30 @@ static void abs_deadline(struct timespec *ts, TickType_t ms)
 
 SemaphoreHandle_t xSemaphoreCreateMutex(void)
 {
+    if (init_failure == FAIL_LOCK) return NULL;
     sem_t_ *s = calloc(1, sizeof(*s));
     pthread_mutex_init(&s->m, NULL); pthread_cond_init(&s->c, NULL);
     s->count = 1; s->max = 1;
+    live_semaphores++;
     return s;
 }
 SemaphoreHandle_t xSemaphoreCreateBinary(void)
 {
+    if (init_failure == FAIL_REPLY) return NULL;
     sem_t_ *s = calloc(1, sizeof(*s));
     pthread_mutex_init(&s->m, NULL); pthread_cond_init(&s->c, NULL);
     s->count = 0; s->max = 1;
+    live_semaphores++;
     return s;
+}
+void vSemaphoreDelete(SemaphoreHandle_t h)
+{
+    sem_t_ *s = h;
+    assert(s && live_semaphores > 0);
+    pthread_cond_destroy(&s->c);
+    pthread_mutex_destroy(&s->m);
+    free(s);
+    live_semaphores--;
 }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t h, TickType_t ticks)
 {
@@ -84,10 +100,22 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t h)
 }
 QueueHandle_t xQueueCreate(unsigned length, unsigned item_size)
 {
+    if (init_failure == FAIL_QUEUE) return NULL;
     queue_t_ *q = calloc(1, sizeof(*q));
     pthread_mutex_init(&q->m, NULL); pthread_cond_init(&q->c, NULL);
     q->buf = calloc(length, item_size); q->len = length; q->size = item_size;
+    live_queues++;
     return q;
+}
+void vQueueDelete(QueueHandle_t h)
+{
+    queue_t_ *q = h;
+    assert(q && live_queues > 0 && !q->count);
+    pthread_cond_destroy(&q->c);
+    pthread_mutex_destroy(&q->m);
+    free(q->buf);
+    free(q);
+    live_queues--;
 }
 BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t ticks)
 {
@@ -127,10 +155,12 @@ BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char *name, uint32_
                                    TaskHandle_t *handle, int core)
 {
     (void)name; (void)stack; (void)priority; (void)handle; (void)core;
+    if (init_failure == FAIL_TASK) return pdFALSE;
     thread_arg_t *a = malloc(sizeof(*a));
     a->fn = fn; a->arg = arg;
     pthread_t t;
-    if (pthread_create(&t, NULL, thread_main, a) != 0) return pdFALSE;
+    if (pthread_create(&t, NULL, thread_main, a) != 0) { free(a); return pdFALSE; }
+    workers++;
     pthread_detach(t);
     return pdPASS;
 }
@@ -208,11 +238,15 @@ static struct {
     int source_count;
     reply_mode_t meta_mode;
     int meta_busy;                 /* the first N metadata sends are refused by the gate */
+    bool sync_send_failure;        /* an accepted request can also fail synchronously during send */
+    cJSON *probe_metadata;         /* borrowed synchronous reply while testing command allocation */
     int stats_busy;                /* likewise for a statistics send */
     int late_ms;
     int commands;                  /* sends that reached the transport (refused ones too) */
     int refused;
     int cancels;
+    ha_client_response_cb_t last_cb;
+    void *last_user;
     char last_stats_cmd[1024];
     char last_meta_cmd[512];
     char all_units[8][64];
@@ -224,7 +258,12 @@ static pthread_mutex_t g_ws_m = PTHREAD_MUTEX_INITIALIZER;
 bool ha_client_is_connected(void) { return true; }
 bool ha_client_active(void) { return true; }
 uint32_t ha_client_epoch(void) { return 1; }
-void ha_client_cancel_pending_responses_for_user(void *user) { (void)user; pthread_mutex_lock(&g_ws_m); g_ws.cancels++; pthread_mutex_unlock(&g_ws_m); }
+void ha_client_cancel_pending_response(ha_client_response_cb_t cb, void *user)
+{
+    pthread_mutex_lock(&g_ws_m);
+    if (cb == g_ws.last_cb && user == g_ws.last_user) g_ws.cancels++;
+    pthread_mutex_unlock(&g_ws_m);
+}
 
 typedef struct { ha_client_response_cb_t cb; void *user; cJSON *reply; bool success; int delay_ms; } reply_job_t;
 static void *reply_thread(void *p)
@@ -261,12 +300,26 @@ static time_t parse_iso(const char *iso)
 esp_err_t ha_client_send_command_for_epoch(cJSON *cmd, ha_client_response_cb_t cb, void *user, uint32_t epoch)
 {
     if (epoch != ha_client_epoch()) { cJSON_Delete(cmd); return ESP_ERR_INVALID_STATE; }
+    if (g_ws.probe_metadata) {
+        assert(ha_json_calls < ha_json_fail_index); /* never submit a partial command */
+        g_ws.commands++;
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "type"));
+        bool metadata = type && strcmp(type, "recorder/get_statistics_metadata") == 0;
+        cJSON_Delete(cmd);
+        if (!metadata) return ESP_FAIL;
+        cb(true, g_ws.probe_metadata, user);
+        return ESP_OK;
+    }
     const char *type = cJSON_GetObjectItemCaseSensitive(cmd, "type")->valuestring;
     const bool meta = strcmp(type, "recorder/get_statistics_metadata") == 0;
     const cJSON *ids = cJSON_GetObjectItemCaseSensitive(cmd, "statistic_ids");
     char *printed = cJSON_PrintUnformatted(cmd);
     pthread_mutex_lock(&g_ws_m);
     g_ws.commands++;
+    g_ws.last_cb = cb;
+    g_ws.last_user = user;
+    const bool sync_failure = g_ws.sync_send_failure;
+    g_ws.sync_send_failure = false;
     if (meta) snprintf(g_ws.last_meta_cmd, sizeof(g_ws.last_meta_cmd), "%s", printed);
     else snprintf(g_ws.last_stats_cmd, sizeof(g_ws.last_stats_cmd), "%s", printed);
     const cJSON *units = cJSON_GetObjectItemCaseSensitive(cmd, "units");
@@ -278,6 +331,11 @@ esp_err_t ha_client_send_command_for_epoch(cJSON *cmd, ha_client_response_cb_t c
     const int late_ms = g_ws.late_ms;
     pthread_mutex_unlock(&g_ws_m);
     free(printed);
+    if (sync_failure) {
+        cJSON_Delete(cmd);
+        cb(false, NULL, user);
+        return ESP_ERR_INVALID_STATE;
+    }
     if (refuse) { cJSON_Delete(cmd); return ESP_ERR_INVALID_STATE; } /* the heavy gate: the caller retries */
 
     cJSON *reply = NULL;
@@ -433,6 +491,15 @@ static esp_err_t check(const char *id, const char *unit, ha_stats_state_class_t 
     return ha_history_check_week(id, unit, sc, 7, on_check);
 }
 
+static void test_worker_start_failures(void)
+{
+    for (init_failure = FAIL_LOCK; init_failure <= FAIL_TASK; init_failure++) {
+        CHECK(check("sensor.temp", "C", HA_STATS_SC_MEASUREMENT) == ESP_ERR_NO_MEM);
+        CHECK(!live_semaphores && !live_queues && !workers && !g_ws.commands && !g_cb_count);
+    }
+    init_failure = INIT_OK;
+}
+
 static void test_check(void)
 {
     ws_reset(); cb_reset();
@@ -478,6 +545,16 @@ static void test_check_failures(void)
     CHECK(wait_callbacks(1, 3000));
     CHECK(g_check.status == ESP_OK && g_check.result.kind == HA_STATS_KIND_MEASUREMENT);
     CHECK(g_ws.refused == 3 && g_ws.commands == 4);
+
+    /* A failed send can wake the worker before returning. Its wakeup must not satisfy the retry. */
+    ws_reset(); cb_reset();
+    fresh.id = "sensor.temp_retry";
+    ws_add(&fresh);
+    g_ws.sync_send_failure = true;
+    CHECK(check(fresh.id, "\xC2\xB0" "C", HA_STATS_SC_MEASUREMENT) == ESP_OK);
+    CHECK(wait_callbacks(1, 3000));
+    CHECK(g_check.status == ESP_OK && g_check.result.kind == HA_STATS_KIND_MEASUREMENT);
+    CHECK(g_ws.commands == 2 && g_cb_count == 1);
 
     /* the gate stays shut for longer than the wait: no answer, no selector, and the retries are bounded */
     ws_reset(); cb_reset();
@@ -627,6 +704,33 @@ static void test_late_reply(void)
 
 static esp_err_t days(const char *const *ids, size_t n) { return ha_history_request_days(ids, n, 11, on_days); }
 
+/* Run before any asynchronous WS reply threads. Only the worker allocates JSON until its callback. */
+static void test_command_allocations(void)
+{
+    const char *ids[] = {"sensor.water", "sensor.unknown"};
+    cJSON *metadata = cJSON_Parse("[{\"statistic_id\":\"sensor.water\",\"has_sum\":true,"
+                                  "\"statistics_unit_of_measurement\":\"L\",\"unit_class\":\"volume\"}]");
+    assert(metadata);
+    for (int daily = 0; daily <= 1; daily++) {
+        for (int nth = 1; ; nth++) {
+            ws_reset(); cb_reset();
+            g_ws.probe_metadata = metadata;
+            ha_json_fail_at(nth);
+            esp_err_t queued = daily ? days(ids, 2) : week("sensor.temp", "F", true, "temperature");
+            assert(queued == ESP_OK && wait_callbacks(1, 3000));
+            esp_err_t status = daily ? g_days->status : g_week->status;
+            if (!ha_json_faulted()) {
+                CHECK(status == ESP_FAIL && g_ws.commands == (daily ? 2 : 1));
+                printf("History %s: %d allocation failures blocked before send\n", daily ? "metadata/change" : "mean/units", nth - 1);
+                break;
+            }
+            CHECK(status == ESP_ERR_NO_MEM && g_ws.commands <= daily);
+        }
+    }
+    cJSON_Delete(metadata);
+    ws_reset(); cb_reset();
+}
+
 static void test_days(void)
 {
     /* two sources of the same unit are summed */
@@ -771,6 +875,8 @@ int main(void)
 {
     setenv("TZ", "Europe/Berlin", 1);
     tzset();
+    test_worker_start_failures();
+    test_command_allocations();
     test_check();
     test_check_failures();
     test_week();
@@ -779,6 +885,7 @@ int main(void)
     test_range();
     test_queue_overflow();
     test_no_allocation_left_behind();
+    CHECK(live_semaphores == 2 && live_queues == 1 && workers == 1);
     printf("%s: %d checks, %d failed\n", g_failed == 0 ? "PASS history worker" : "FAIL history worker", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

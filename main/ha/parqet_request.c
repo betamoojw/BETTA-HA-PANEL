@@ -22,7 +22,6 @@
 #define PQ_QUEUE            8
 #define PQ_CACHE            4
 #define PQ_CACHE_US         (5LL * 60LL * 1000000LL)
-#define PQ_REPLY_TIMEOUT_MS 20000
 #define PQ_RETRY_MS         2000
 #define PQ_RETRIES          10 /* about 20 s of waiting for the heavy-request gate */
 #define PQ_DISPATCH_LOCK_MS 2000
@@ -56,13 +55,14 @@ static pq_wait_t s_wait[PQ_QUEUE];
 static size_t s_wait_count;
 static pq_wait_t s_current;
 static bool s_inflight;
-static uint32_t s_generation = 0x70000000U; /* separate from the statistics worker's response tokens */
+static uint32_t s_generation;
 static int s_retries;
 static lv_timer_t *s_timer; /* retry for the gate, or the reply timeout */
 static pq_cache_t s_cache[PQ_CACHE];
 static uint32_t s_epoch;
 
 static void pump(void);
+static void reply_cb(bool success, cJSON *result, void *user);
 
 static pq_cache_t *cache_find(const char *portfolio_id, const char *interval)
 {
@@ -167,7 +167,7 @@ static void fail_current(esp_err_t status)
 {
     stop_timer();
     s_inflight = false;
-    ha_client_cancel_pending_responses_for_user((void *) (uintptr_t) s_generation);
+    ha_client_cancel_pending_response(reply_cb, (void *) (uintptr_t) s_generation);
     s_generation++; /* a late reply is dropped */
     char portfolio[APP_MAX_ENTITY_ID_LEN], interval[8];
     strlcpy(portfolio, s_current.portfolio_id, sizeof(portfolio));
@@ -239,15 +239,15 @@ static void retry_cb(lv_timer_t *timer)
 static void send_current(void)
 {
     cJSON *cmd = cJSON_CreateObject();
-    if (cmd == NULL)
+    if (!cmd || !cJSON_AddStringToObject(cmd, "type", "parqet/get_performance") ||
+        !cJSON_AddStringToObject(cmd, "entry_id", s_current.entry_id) ||
+        !cJSON_AddStringToObject(cmd, "portfolio_id", s_current.portfolio_id) ||
+        !cJSON_AddStringToObject(cmd, "interval", s_current.interval))
     {
+        cJSON_Delete(cmd);
         fail_current(ESP_ERR_NO_MEM);
         return;
     }
-    cJSON_AddStringToObject(cmd, "type", "parqet/get_performance");
-    cJSON_AddStringToObject(cmd, "entry_id", s_current.entry_id);
-    cJSON_AddStringToObject(cmd, "portfolio_id", s_current.portfolio_id);
-    cJSON_AddStringToObject(cmd, "interval", s_current.interval);
     const esp_err_t err = ha_client_send_command_for_epoch(cmd, reply_cb, (void *) (uintptr_t) s_generation, s_epoch);
     stop_timer();
     if (err == ESP_ERR_INVALID_STATE && s_retries < PQ_RETRIES)
@@ -259,6 +259,7 @@ static void send_current(void)
             fail_current(ESP_ERR_NO_MEM);
             return;
         }
+        ++s_generation; /* A send failure may already have queued its callback on LVGL. */
         lv_timer_set_repeat_count(s_timer, 1);
         return;
     }
@@ -267,7 +268,7 @@ static void send_current(void)
         fail_current(err == ESP_ERR_INVALID_STATE ? ESP_ERR_TIMEOUT : ESP_FAIL);
         return;
     }
-    s_timer = lv_timer_create(timer_cb, PQ_REPLY_TIMEOUT_MS, NULL);
+    s_timer = lv_timer_create(timer_cb, HA_REQUEST_TIMEOUT_MS, NULL);
     if (s_timer == NULL)
     {
         fail_current(ESP_ERR_NO_MEM);

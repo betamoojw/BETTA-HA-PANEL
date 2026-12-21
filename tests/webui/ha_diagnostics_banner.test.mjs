@@ -38,3 +38,75 @@ test("dismissing the missing-entity banner hides it across reloads until the set
   await reloaded("loadHaDiagnostics()");
   assert.equal(reloaded("el.haDiagnosticsBanner.hidden"), false);
 });
+
+test("HA request problems appear only while degraded and preserve missing-entity and auth status", async () => {
+  const run = setup();
+  run(`
+    el.settingsHaInfo = node();
+    editor.settings = {ha:{enabled:true, connected:true}};
+    globalThis.requests = {degraded:true, last_failure:"timeout"};
+    apiGet = async () => ({requests, missing_entities:missing, missing_total:missing.length});
+    renderHaSwitch();
+  `);
+  const status = () => run("el.settingsHaInfo.textContent");
+  const connected = status();
+  await run("loadHaDiagnostics()");
+  assert.match(status(), /Connected.*timed out.*stale/i);
+  assert.equal(run("el.haDiagnosticsBanner.hidden"), false);
+  run("el.haDiagnosticsDismiss.onclick()");
+  for (const reason of ["timeout", "rejected", "send"]) {
+    await run(`requests.last_failure = "${reason}"; loadHaDiagnostics()`);
+    for (const language of ["en","de","es","fr","pl","zh-cn","zh-tw"]) {
+      const catalog = run(`editor.i18nMap = WEB_I18N_BUILTIN["${language}"]`);
+      run("renderHaSwitch()");
+      const issue = catalog[`ha_diagnostics.${reason}`];
+      assert.ok(issue && status().includes(issue), language);
+    }
+  }
+  assert.equal(run("el.haDiagnosticsBanner.hidden"), true);
+  run("editor.i18nMap = WEB_I18N_BUILTIN.en; editor.settings.ha.auth = HA_AUTH_REASONS[0]; renderHaSwitch()");
+  assert.equal(status(), run('t("ha_auth." + HA_AUTH_REASONS[0] + ".title")'));
+  await run("editor.settings.ha.auth = ''; requests.degraded = false; loadHaDiagnostics()");
+  assert.equal(status(), connected);
+  await run("requests = {degraded:true, last_failure:'untrusted text'}; loadHaDiagnostics()");
+  assert.equal(status(), connected);
+  await run("requests = undefined; loadHaDiagnostics()");
+  assert.equal(status(), connected);
+});
+
+test("late HA diagnostics cannot restore a warning after recovery or a switch cycle", async () => {
+  const run = setup();
+  run(`
+    el.settingsHaInfo = node();
+    editor.settings = {ha:{enabled:true, connected:true, epoch:1}};
+    renderHaSwitch();
+    let finish;
+    function delayed() {
+      apiGet = () => new Promise(resolve => { finish = () => resolve({
+        requests:{degraded:true, last_failure:"timeout"}, missing_total:1, missing_entities:["old"]
+      }); });
+      return loadHaDiagnostics();
+    }
+  `);
+  const connected = run("el.settingsHaInfo.textContent");
+  const first = run("delayed()");
+  await run("apiGet = async () => ({requests:{degraded:false}}); loadHaDiagnostics()");
+  run("finish()");
+  await first;
+  assert.equal(run("el.settingsHaInfo.textContent"), connected);
+  assert.equal(run("el.haDiagnosticsBanner.hidden"), true);
+  const second = run("delayed()");
+  run(`
+    receiveHaStatus({ha_enabled:false, ha_epoch:2}, 1);
+    receiveHaStatus({ha_enabled:true, ha_connected:true, ha_epoch:3}, 2);
+    finish();
+  `);
+  await second;
+  assert.equal(run("el.settingsHaInfo.textContent"), connected);
+  assert.equal(run("el.haDiagnosticsBanner.hidden"), true);
+  const last = run("delayed()");
+  run("userAccess.authenticated = false; finish()");
+  await last;
+  assert.equal(run("el.settingsHaInfo.textContent"), connected);
+  assert.equal(run("editor.haDiagnostics.names.length"), 0);
+});

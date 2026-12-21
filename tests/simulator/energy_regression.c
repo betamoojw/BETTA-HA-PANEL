@@ -98,18 +98,17 @@ static lv_obj_t *make_page(const char *energy_json, ui_energy_page_instance_t *i
 }
 
 /* Node centres in page coordinates (ui_energy_page.c): gas above and water below the home column. */
-#define GAS_X 560
-#define GAS_Y_TOP 100
-#define SOLAR_X 360
-#define WATER_X 560
+#define GAS_X (APP_VIEW_WIDTH <= 480 ? 405 : 560)
+#define WATER_X GAS_X
+#define SOLAR_X (APP_VIEW_WIDTH <= 480 ? 242 : 360)
+#define GAS_Y (APP_VIEW_WIDTH <= 480 ? 80 : APP_VIEW_CONTENT_HEIGHT == 720 ? 102 : 100)
+#define WATER_Y (APP_VIEW_WIDTH <= 480 ? 278 : APP_VIEW_CONTENT_HEIGHT == 720 ? 462 : 500)
 
 /* Bytes the process keeps after `cycles` pages (after a warm-up of 30): the page is built and deleted, alternately as popup and
  * as right-hand panel; with `taps` Gas, Water and Solar are tapped on the way and every popup is closed. */
 static size_t energy_cycles(bool taps, int cycles)
 {
     lv_obj_t *top = lv_layer_top();
-    const int water_y = APP_VIEW_CONTENT_HEIGHT == 720 ? 462 : 500;
-    const int gas_y = APP_VIEW_CONTENT_HEIGHT == 720 ? 102 : GAS_Y_TOP;
     for (int round = 0; round < 2; round++) {
         const int n = round == 0 ? 30 : cycles;
         const size_t before = heap_in_use();
@@ -119,7 +118,7 @@ static size_t energy_cycles(bool taps, int cycles)
                                                      : "{\"energy\":{\"source\":\"ha_energy\"}}", &inst);
             if (taps) {
                 const int xs[3] = {GAS_X, WATER_X, SOLAR_X};
-                const int ys[3] = {gas_y, water_y, gas_y};
+                const int ys[3] = {GAS_Y, WATER_Y, GAS_Y};
                 for (int t = 0; t < 3; t++) {
                     tap(page, xs[t], ys[t]);
                     if (lv_obj_get_child_count(top) > 0) { lv_obj_delete(lv_obj_get_child(top, 0)); advance(); }
@@ -171,22 +170,20 @@ int sim_energy_regression(void)
 {
     daily_labels();
     lv_obj_t *top = lv_layer_top();
-    const int water_y = APP_VIEW_CONTENT_HEIGHT == 720 ? 462 : 500; /* the Tab5 sits its nodes closer together */
-    const int gas_y = APP_VIEW_CONTENT_HEIGHT == 720 ? 102 : GAS_Y_TOP;
 
     /* popup choice (the default): a tap opens the popup, another node replaces it */
     ui_energy_page_instance_t popup_page = {0};
     lv_obj_t *page = make_page("{\"energy\":{\"source\":\"ha_energy\"}}", &popup_page);
     CHECK(lv_obj_get_child_count(top) == 0);
-    tap(page, GAS_X, gas_y);
+    tap(page, GAS_X, GAS_Y);
     CHECK(lv_obj_get_child_count(top) == 1);
     CHECK(label(top, "Gas") != NULL);
     CHECK(label_starting(top, "Last 7 days") != NULL);
-    tap(page, WATER_X, water_y);   /* the backdrop is on top: closing first is what a user does */
+    tap(page, WATER_X, WATER_Y);   /* the backdrop is on top: closing first is what a user does */
     lv_obj_delete(lv_obj_get_child(top, 0));
     advance();
     CHECK(lv_obj_get_child_count(top) == 0);
-    tap(page, WATER_X, water_y);
+    tap(page, WATER_X, WATER_Y);
     CHECK(lv_obj_get_child_count(top) == 1 && label(top, "Water") != NULL);
     lv_obj_delete(lv_obj_get_child(top, 0));
     advance();
@@ -196,7 +193,7 @@ int sim_energy_regression(void)
     /* a deleted page with a popup still open must not leave a dangling reference */
     ui_energy_page_instance_t second = {0};
     page = make_page("{\"energy\":{\"source\":\"ha_energy\"}}", &second);
-    tap(page, GAS_X, gas_y);
+    tap(page, GAS_X, GAS_Y);
     CHECK(lv_obj_get_child_count(top) == 1);
     lv_obj_delete(page);
     advance();
@@ -207,13 +204,13 @@ int sim_energy_regression(void)
     /* manual source: Gas and Water follow their entities, a node without one stays informational */
     ui_energy_page_instance_t manual = {0};
     page = make_page("{\"energy\":{\"source\":\"manual_live\",\"gas_entity_id\":\"sensor.gas_meter\"}}", &manual);
-    tap(page, WATER_X, water_y);
+    tap(page, WATER_X, WATER_Y);
     CHECK(lv_obj_get_child_count(top) == 0);          /* no water entity configured */
-    tap(page, GAS_X, gas_y);
+    tap(page, GAS_X, GAS_Y);
     CHECK(lv_obj_get_child_count(top) == 1);
     lv_obj_delete(lv_obj_get_child(top, 0));
     advance();
-    tap(page, SOLAR_X, APP_VIEW_CONTENT_HEIGHT == 720 ? 102 : 100); /* a manual Solar is a power sensor: no history */
+    tap(page, SOLAR_X, GAS_Y); /* a manual Solar is a power sensor: no history */
     CHECK(lv_obj_get_child_count(top) == 0);
     lv_obj_delete(page);
     advance();
@@ -226,22 +223,22 @@ int sim_energy_regression(void)
         CHECK(wide);                                      /* the 10-inch and the Tab5 landscape page have room at the standard text size */
     }
     if (wide) {
-        tap(page, GAS_X, gas_y);
+        tap(page, GAS_X, GAS_Y);
         CHECK(lv_obj_get_child_count(top) == 0);       /* no duplicate popup */
         CHECK(label(page, "Select Gas, Water or Solar") == NULL);
         CHECK(label_starting(page, "Last 7 days") != NULL);
-        tap(page, WATER_X, water_y);                     /* a new selection replaces the old one */
+        tap(page, WATER_X, WATER_Y);                     /* a new selection replaces the old one */
         CHECK(label_starting(page, "Last 7 days") != NULL);
         unsigned bars = 0;
         for (uint32_t i = 0; i < lv_obj_get_child_count(page); i++) bars++;
         CHECK(bars > 0);
-        tap(page, SOLAR_X, gas_y);
+        tap(page, SOLAR_X, GAS_Y);
         CHECK(lv_obj_get_child_count(top) == 0);
         lv_obj_delete(page);                              /* with a selection shown */
         advance();
     } else {
         CHECK(!wide);                                     /* narrow page: the popup stays */
-        tap(page, GAS_X, gas_y);
+        tap(page, GAS_X, GAS_Y);
         CHECK(lv_obj_get_child_count(top) == 1);
         lv_obj_delete(lv_obj_get_child(top, 0));
         advance();

@@ -158,7 +158,7 @@ const editor = {
   appBuildDate: "",
   appBuildTime: "",
   appGitCommit: "",
-  haDiagnostics: { total: 0, listed: 0, updatedUnixMs: 0, names: [] },
+  haDiagnostics: { total: 0, listed: 0, updatedUnixMs: 0, names: [], requestFailure: "" },
   wifiScanItems: [],
   wifiScanHasRun: false,
   wifiScanInProgress: false,

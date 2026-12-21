@@ -26,16 +26,15 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 
 #include "app_config.h"
 #include "drivers/display_init.h"
 #include "ha/ha_client.h"
+#include "ha_widget_request.h"
 #include "ui/fonts/app_symbols.h"
-#include "ui/theme/ui_typography.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/ui_style.h"
+#include "ui/theme/ui_typography.h"
 #include "ui/ui_i18n.h"
 
 #define W_TODO_TAG "w_todo"
@@ -86,24 +85,22 @@ typedef struct w_todo_ctx
     size_t display_item_count;
     bool unavailable;
     bool fetching;
-    int64_t fetch_started_unix_ms;
     int64_t last_fetch_unix_ms;
     int64_t next_fetch_unix_ms;
     char last_entity_state[APP_MAX_STATE_LEN];
     int64_t last_entity_state_changed_unix_ms;
 
-    /* Staging slot filled by the WS response callback, drained by the
-     * refresh timer which runs in LVGL task context. */
-    SemaphoreHandle_t staging_mutex;
-    w_todo_item_t pending_items[W_TODO_MAX_ITEMS];
+    /* Transfer ownership of the parsed buffer to the UI timer. */
+    ha_widget_request_t request;
+    w_todo_item_t *pending_items;
     size_t pending_item_count;
-    bool pending_valid;
     bool pending_failure;
 
     lv_timer_t *tick_timer;
     bool scrolling;
-    bool destroyed;
 } w_todo_ctx_t;
+
+static ha_widget_requests_t s_requests = HA_WIDGET_REQUESTS_INIT;
 
 static int64_t w_todo_now_ms(void)
 {
@@ -159,28 +156,32 @@ static void w_todo_reset_row_bindings(w_todo_ctx_t *ctx)
     }
 }
 
-/* ----- Response callback (runs on HA WS RX task!) ----------------------- */
+/* Only borrow the widget under the token lock. Parsing can outlive the card. */
 static void w_todo_response_cb(bool success, cJSON *result, void *user)
 {
-    w_todo_ctx_t *ctx = (w_todo_ctx_t *) user;
-    if (ctx == NULL || ctx->staging_mutex == NULL)
+    char entity_id[APP_MAX_ENTITY_ID_LEN];
+    w_todo_item_t *parsed = NULL;
+    if (success && result)
     {
-        return;
-    }
-
-    /* Keep the scratch buffer off the WS RX task stack — with
-     * W_TODO_MAX_ITEMS=48 and ~180 bytes per entry we would otherwise
-     * burn ~9 KB of stack every response. */
-    w_todo_item_t *parsed = w_todo_calloc(W_TODO_MAX_ITEMS, sizeof(*parsed));
-    if (parsed == NULL)
-    {
-        ESP_LOGW(W_TODO_TAG, "get_items: out of memory staging %d items", (int) W_TODO_MAX_ITEMS);
-        return;
+        HA_WIDGET_LOCK(s_requests);
+        w_todo_ctx_t *ctx = ha_widget_request_owner_locked(&s_requests, user, false);
+        if (!ctx)
+        {
+            HA_WIDGET_UNLOCK(s_requests);
+            return;
+        }
+        memcpy(entity_id, ctx->entity_id, sizeof(entity_id));
+        HA_WIDGET_UNLOCK(s_requests);
+        parsed = w_todo_calloc(W_TODO_MAX_ITEMS, sizeof(*parsed));
+        if (!parsed)
+        {
+            ESP_LOGW(W_TODO_TAG, "get_items: out of memory staging %d items", (int) W_TODO_MAX_ITEMS);
+        }
     }
     size_t parsed_count = 0;
     bool any_items_found = false;
 
-    if (success && result != NULL)
+    if (parsed)
     {
         /* Response shape: { "response": { "<entity_id>": { "items": [...] } } } */
         cJSON *response = cJSON_GetObjectItemCaseSensitive(result, "response");
@@ -188,7 +189,7 @@ static void w_todo_response_cb(bool success, cJSON *result, void *user)
         if (cJSON_IsObject(response))
         {
             /* Try exact entity_id key first, then first child. */
-            entity_obj = cJSON_GetObjectItemCaseSensitive(response, ctx->entity_id);
+            entity_obj = cJSON_GetObjectItemCaseSensitive(response, entity_id);
             if (entity_obj == NULL || !cJSON_IsObject(entity_obj))
             {
                 entity_obj = response->child;
@@ -224,7 +225,7 @@ static void w_todo_response_cb(bool success, cJSON *result, void *user)
         {
             any_items_found = true;
             int n = cJSON_GetArraySize(items);
-            ESP_LOGI(W_TODO_TAG, "get_items ok: %d items for %s", n, ctx->entity_id);
+            ESP_LOGI(W_TODO_TAG, "get_items ok: %d items for %s", n, entity_id);
             /* Two-pass parse: collect open (needs_action) items first, then
              * fill the remaining slots with completed items.  HA commonly
              * returns completed items before open ones, so a single pass
@@ -268,24 +269,29 @@ static void w_todo_response_cb(bool success, cJSON *result, void *user)
             }
         }
     }
-    else
+    HA_WIDGET_LOCK(s_requests);
+    w_todo_ctx_t *ctx = ha_widget_request_owner_locked(&s_requests, user, true);
+    if (ctx)
     {
-        ESP_LOGW(W_TODO_TAG, "get_items callback: success=%d result=%p", (int) success, (void *) result);
-    }
-
-    xSemaphoreTake(ctx->staging_mutex, portMAX_DELAY);
-    if (!ctx->destroyed)
-    {
-        if (parsed_count > 0)
+        if (any_items_found)
         {
-            memcpy(ctx->pending_items, parsed, sizeof(ctx->pending_items[0]) * parsed_count);
+            ctx->pending_items = parsed;
+            parsed = NULL;
         }
         ctx->pending_item_count = parsed_count;
-        ctx->pending_valid = success && any_items_found;
-        ctx->pending_failure = !success;
+        ctx->pending_failure = !any_items_found;
     }
-    xSemaphoreGive(ctx->staging_mutex);
+    HA_WIDGET_UNLOCK(s_requests);
     free(parsed);
+}
+
+static void w_todo_cancel_request(w_todo_ctx_t *ctx)
+{
+    ha_widget_request_cancel(&s_requests, &ctx->request, w_todo_response_cb);
+    free(ctx->pending_items);
+    ctx->pending_items = NULL;
+    ctx->pending_failure = false;
+    ctx->fetching = false;
 }
 
 /* ----- UI rendering (LVGL context only) -------------------------------- */
@@ -894,52 +900,34 @@ static void w_todo_update_status_label(w_todo_ctx_t *ctx)
 
 static void w_todo_drain_pending(w_todo_ctx_t *ctx)
 {
-    if (ctx == NULL || ctx->staging_mutex == NULL)
+    bool connected, synced;
+    if (!ctx->fetching || !ha_client_try_ui_status(&connected, &synced))
     {
         return;
     }
-    bool have_update = false;
-    bool failure = false;
-    size_t snapshot_count = 0;
-    bool had_fetch_before = ctx->last_fetch_unix_ms > 0;
-    bool was_unavailable = ctx->unavailable;
-    bool changed = false;
 
-    xSemaphoreTake(ctx->staging_mutex, portMAX_DELAY);
-    if (ctx->pending_valid || ctx->pending_failure)
-    {
-        snapshot_count = ctx->pending_item_count;
-        have_update = ctx->pending_valid;
-        failure = ctx->pending_failure;
-        if (have_update && !failure)
-        {
-            changed = was_unavailable || !had_fetch_before || ctx->display_item_count != snapshot_count;
-            if (!changed && snapshot_count > 0)
-            {
-                changed = !w_todo_items_equal(ctx->display_items, ctx->pending_items, snapshot_count);
-            }
-            if (changed)
-            {
-                if (snapshot_count > 0)
-                {
-                    memcpy(ctx->display_items, ctx->pending_items, sizeof(ctx->display_items[0]) * snapshot_count);
-                }
-                ctx->display_item_count = snapshot_count;
-            }
-        }
-        ctx->pending_valid = false;
-        ctx->pending_failure = false;
-        ctx->pending_item_count = 0;
-    }
-    xSemaphoreGive(ctx->staging_mutex);
-
-    if (!have_update && !failure)
+    HA_WIDGET_LOCK(s_requests);
+    w_todo_item_t *items = ctx->pending_items;
+    size_t count = ctx->pending_item_count;
+    bool failure = ctx->pending_failure;
+    ctx->pending_items = NULL;
+    ctx->pending_failure = false;
+    HA_WIDGET_UNLOCK(s_requests);
+    if (!items && !failure)
     {
         return;
     }
 
     ctx->fetching = false;
-    ctx->fetch_started_unix_ms = 0;
+    failure = failure || ctx->request.epoch != ha_client_epoch() || !connected;
+    bool changed = !failure && (ctx->unavailable || !ctx->last_fetch_unix_ms || count != ctx->display_item_count ||
+                                !w_todo_items_equal(ctx->display_items, items, count));
+    if (changed)
+    {
+        memcpy(ctx->display_items, items, sizeof(*items) * count);
+        ctx->display_item_count = count;
+    }
+    free(items);
     ctx->last_fetch_unix_ms = w_todo_now_ms();
 
     if (failure)
@@ -985,7 +973,12 @@ static void w_todo_request_items(w_todo_ctx_t *ctx)
      * subscribe burst — that's what triggers the TLS BAD_INPUT_DATA on WS.
      * Wait until the client reports initial sync done, then add a small
      * grace so the follow-up state_changed bursts have drained too. */
-    if (!ha_client_is_connected() || !ha_client_is_initial_sync_done())
+    bool connected, synced;
+    if (!ha_client_try_ui_status(&connected, &synced))
+    {
+        return;
+    }
+    if (!connected || !synced)
     {
         ctx->next_fetch_unix_ms = w_todo_now_ms() + 1500;
         /* Surface this once per widget so a forever-loading tile is
@@ -994,25 +987,20 @@ static void w_todo_request_items(w_todo_ctx_t *ctx)
         if (!s_logged_gate)
         {
             s_logged_gate = true;
-            ESP_LOGI(W_TODO_TAG,
-                     "waiting for HA: connected=%d initial_sync_done=%d (%s)",
-                     (int) ha_client_is_connected(),
-                     (int) ha_client_is_initial_sync_done(),
-                     ctx->entity_id);
+            ESP_LOGI(W_TODO_TAG, "waiting for HA: connected=%d initial_sync_done=%d (%s)", (int) connected, (int) synced, ctx->entity_id);
         }
         return;
     }
 
     ctx->fetching = true;
-    ctx->fetch_started_unix_ms = w_todo_now_ms();
     ctx->next_fetch_unix_ms = w_todo_now_ms() + W_TODO_REFRESH_PERIOD_MS;
 
     ESP_LOGI(W_TODO_TAG, "Requesting todo.get_items for %s", ctx->entity_id);
-    esp_err_t err = ha_client_call_service_with_response("todo", "get_items", ctx->entity_id, NULL, w_todo_response_cb, ctx);
+    void *user = ha_widget_request_begin(&s_requests, &ctx->request, ctx);
+    esp_err_t err = ha_client_call_service_with_response("todo", "get_items", ctx->entity_id, NULL, w_todo_response_cb, user);
     if (err != ESP_OK)
     {
-        ctx->fetching = false;
-        ctx->fetch_started_unix_ms = 0;
+        w_todo_cancel_request(ctx);
         if (err == ESP_ERR_INVALID_STATE)
         {
             /* WS not connected yet, or heavy send gate currently closed.
@@ -1097,49 +1085,15 @@ static void w_todo_tick_cb(lv_timer_t *timer)
         return;
     }
     w_todo_ctx_t *ctx = (w_todo_ctx_t *) lv_timer_get_user_data(timer);
-    if (ctx == NULL || ctx->destroyed)
+    if (ctx == NULL || ctx->scrolling || !w_todo_is_visible(ctx))
     {
-        return;
-    }
-
-    int64_t now = w_todo_now_ms();
-    if (!w_todo_is_visible(ctx))
-    {
-        if (ctx->fetching && ctx->fetch_started_unix_ms > 0 && (now - ctx->fetch_started_unix_ms) > 15000)
-        {
-            ctx->fetching = false;
-            ctx->fetch_started_unix_ms = 0;
-            ctx->next_fetch_unix_ms = now + W_TODO_RETRY_AFTER_FAILURE_MS;
-        }
-        return;
-    }
-
-    if (ctx->scrolling)
-    {
-        if (ctx->fetching && ctx->fetch_started_unix_ms > 0 && (now - ctx->fetch_started_unix_ms) > 15000)
-        {
-            ctx->fetching = false;
-            ctx->fetch_started_unix_ms = 0;
-            ctx->next_fetch_unix_ms = now + W_TODO_RETRY_AFTER_FAILURE_MS;
-        }
         return;
     }
 
     w_todo_drain_pending(ctx);
-
-    if (!ctx->fetching && now >= ctx->next_fetch_unix_ms)
+    if (!ctx->fetching && w_todo_now_ms() >= ctx->next_fetch_unix_ms)
     {
         w_todo_request_items(ctx);
-    }
-
-    /* If a fetch has been outstanding for >12 s, clear the flag so the next
-     * tick can retry.  The registry itself times out at 15 s. */
-    if (ctx->fetching && ctx->fetch_started_unix_ms > 0 && (now - ctx->fetch_started_unix_ms) > 15000)
-    {
-        ctx->fetching = false;
-        ctx->fetch_started_unix_ms = 0;
-        ctx->next_fetch_unix_ms = now + W_TODO_RETRY_AFTER_FAILURE_MS;
-        ESP_LOGW(W_TODO_TAG, "get_items timed out for %s, retry in %d ms", ctx->entity_id, W_TODO_RETRY_AFTER_FAILURE_MS);
     }
 }
 
@@ -1208,26 +1162,10 @@ static void w_todo_event_cb(lv_event_t *event)
     lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_DELETE)
     {
-        /* Unregister any pending HA response callback that still points at
-         * this ctx.  MUST happen before the ctx is freed, otherwise the WS
-         * RX task may invoke w_todo_response_cb on a dangling pointer when
-         * the WS later disconnects (expire_all path) or a late response
-         * arrives. */
-        ha_client_cancel_pending_responses_for_user(ctx);
-
+        w_todo_cancel_request(ctx);
         if (ctx->tick_timer != NULL)
         {
             lv_timer_del(ctx->tick_timer);
-            ctx->tick_timer = NULL;
-        }
-        /* Mark destroyed so any late response callback becomes a no-op. */
-        if (ctx->staging_mutex != NULL)
-        {
-            xSemaphoreTake(ctx->staging_mutex, portMAX_DELAY);
-            ctx->destroyed = true;
-            xSemaphoreGive(ctx->staging_mutex);
-            vSemaphoreDelete(ctx->staging_mutex);
-            ctx->staging_mutex = NULL;
         }
         free(ctx);
     }
@@ -1295,14 +1233,6 @@ esp_err_t w_todo_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widget_
     ctx->status_label = status;
     ctx->list_container = list;
     snprintf(ctx->entity_id, sizeof(ctx->entity_id), "%s", def->entity_id);
-    ctx->staging_mutex = xSemaphoreCreateMutex();
-    if (ctx->staging_mutex == NULL)
-    {
-        free(ctx);
-        lv_obj_del(card);
-        return ESP_ERR_NO_MEM;
-    }
-
     lv_obj_add_event_cb(card, w_todo_event_cb, LV_EVENT_DELETE, ctx);
     lv_obj_add_event_cb(list, w_todo_list_event_cb, LV_EVENT_SIZE_CHANGED, ctx);
     lv_obj_add_event_cb(list, w_todo_list_event_cb, LV_EVENT_SCROLL, ctx);
@@ -1377,6 +1307,11 @@ void w_todo_mark_unavailable(ui_widget_instance_t *instance)
         return;
     }
     w_todo_ctx_t *ctx = (w_todo_ctx_t *) instance->ctx;
+    if (ctx->fetching)
+    {
+        w_todo_cancel_request(ctx);
+        ctx->next_fetch_unix_ms = w_todo_now_ms() + W_TODO_RETRY_AFTER_FAILURE_MS;
+    }
     ctx->unavailable = true;
     ctx->display_item_count = 0;
     if (w_todo_is_visible(ctx))

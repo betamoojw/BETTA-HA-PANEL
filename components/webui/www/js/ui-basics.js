@@ -455,9 +455,11 @@ async function loadAppVersion() {
 }
 
 async function loadHaDiagnostics() {
-  if (!haEnabled()) return;
+  if (!haEnabled() || !userAccess.authenticated || !userIsAdmin()) return;
+  const request = ++haAccess.diagnostics;
   try {
     const payload = await apiGet("/api/ha/diagnostics");
+    if (request !== haAccess.diagnostics || !userAccess.authenticated || !userIsAdmin()) return;
     if (!payload || typeof payload !== "object") return;
     const names = Array.isArray(payload.missing_entities)
       ? payload.missing_entities.filter((n) => typeof n === "string")
@@ -466,6 +468,10 @@ async function loadHaDiagnostics() {
     editor.haDiagnostics.listed = Number(payload.missing_listed) || names.length;
     editor.haDiagnostics.updatedUnixMs = Number(payload.updated_unix_ms) || 0;
     editor.haDiagnostics.names = names;
+    const requests = payload.requests;
+    editor.haDiagnostics.requestFailure = requests?.degraded === true &&
+      ["timeout", "rejected", "send"].includes(requests.last_failure) ? requests.last_failure : "";
+    renderHaSwitch();
   } catch (_) {
     /* keep previous state */
   }

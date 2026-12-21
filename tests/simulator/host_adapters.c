@@ -159,6 +159,11 @@ bool ha_client_is_connected(void)
 }
 
 bool ha_client_is_initial_sync_done(void) { return ha_client_is_connected(); }
+bool ha_client_try_ui_status(bool *connected, bool *initial_sync_done)
+{
+    *connected = *initial_sync_done = ha_client_is_connected();
+    return true;
+}
 bool ha_client_reconnect_available(void)
 {
     return ha_client_active() && (!s_online || ha_auth_state_blocked()) && ha_auth_state_retry_available(esp_timer_get_time() / 1000);
@@ -197,11 +202,17 @@ void sim_host_response_mode(bool capture, bool synchronous_failure)
     s_response_capture = capture;
     s_response_sync_failure = synchronous_failure;
 }
-void sim_host_response_deliver(bool success, cJSON *result)
+ha_client_response_cb_t sim_host_response_detach(void **user)
 {
     ha_client_response_cb_t cb = s_response_cb;
-    void *user = s_response_user;
+    *user = s_response_user;
     s_response_cb = NULL; s_response_user = NULL;
+    return cb;
+}
+void sim_host_response_deliver(bool success, cJSON *result)
+{
+    void *user;
+    ha_client_response_cb_t cb = sim_host_response_detach(&user);
     if (cb) cb(success, result, user);
 }
 
@@ -221,9 +232,11 @@ esp_err_t ha_client_call_service_with_response(const char *domain, const char *s
     return ESP_FAIL;
 }
 
-void ha_client_cancel_pending_responses_for_user(void *user)
+void ha_client_cancel_pending_response(ha_client_response_cb_t cb, void *user)
 {
-    (void)user;
+    if (cb == s_response_cb && user == s_response_user) {
+        s_response_cb = NULL; s_response_user = NULL;
+    }
 }
 
 /* "file:<path>" pictures come from a local PNG (the gallery's fake doorbell camera), scaled to the

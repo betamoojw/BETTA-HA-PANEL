@@ -16,6 +16,8 @@
 #define W_RR_POSITION_REFRESH_ACTIVE_MS 4000
 #define W_RR_POSITION_RETRY_MS          12000
 
+static ha_widget_requests_t s_positions = HA_WIDGET_REQUESTS_INIT;
+
 static void w_rr_format_coord(double value, char *buf, size_t buf_len)
 {
     if (buf == NULL || buf_len == 0)
@@ -105,35 +107,22 @@ static bool w_rr_parse_position_result(cJSON *result, w_rr_position_t *out)
 
 static void w_rr_position_response_cb(bool success, cJSON *result, void *user)
 {
-    w_rr_ctx_t *ctx = (w_rr_ctx_t *) user;
-    if (ctx == NULL || ctx->staging_mutex == NULL)
-    {
-        return;
-    }
-
     w_rr_position_t parsed = {0};
     bool parse_ok = success && w_rr_parse_position_result(result, &parsed);
     const int64_t now = w_rr_now_ms();
-    uint32_t request_seq = 0;
-    int64_t request_ms = 0;
-    bool destroyed = false;
-
-    xSemaphoreTake(ctx->staging_mutex, portMAX_DELAY);
-    destroyed = ctx->destroyed;
-    request_seq = ctx->position_request_seq;
-    request_ms = ctx->last_position_request_ms;
-    if (!ctx->destroyed)
+    HA_WIDGET_LOCK(s_positions);
+    w_rr_ctx_t *ctx = ha_widget_request_owner_locked(&s_positions, user, true);
+    if (!ctx)
     {
-        ctx->pending_robot_position = parsed;
-        ctx->pending_position_failure = !parse_ok;
-        ctx->pending_position_ready = true;
-    }
-    xSemaphoreGive(ctx->staging_mutex);
-
-    if (destroyed)
-    {
+        HA_WIDGET_UNLOCK(s_positions);
         return;
     }
+    const uint32_t request_seq = ctx->position_request_seq;
+    const int64_t request_ms = ctx->last_position_request_ms;
+    ctx->pending_robot_position = parsed;
+    ctx->pending_position_failure = !parse_ok;
+    ctx->pending_position_ready = true;
+    HA_WIDGET_UNLOCK(s_positions);
 
     const long long latency_ms = request_ms > 0 ? (long long) (now - request_ms) : -1LL;
     if (parse_ok)
@@ -150,6 +139,13 @@ static void w_rr_position_response_cb(bool success, cJSON *result, void *user)
         ESP_LOGW(W_RR_TAG, "get_vacuum_current_position[%u] failed: success=%d has_result=%d latency=%lld ms", (unsigned) request_seq,
                  success ? 1 : 0, result != NULL ? 1 : 0, latency_ms);
     }
+}
+
+void w_rr_cancel_position(w_rr_ctx_t *ctx)
+{
+    ha_widget_request_cancel(&s_positions, &ctx->position_request, w_rr_position_response_cb);
+    ctx->position_fetching = false;
+    ctx->pending_position_ready = false;
 }
 
 static void w_rr_push_robot_position(w_rr_ctx_t *ctx, const w_rr_position_t *pos)
@@ -180,7 +176,8 @@ static void w_rr_push_robot_position(w_rr_ctx_t *ctx, const w_rr_position_t *pos
 
 void w_rr_drain_pending_position(w_rr_ctx_t *ctx)
 {
-    if (ctx == NULL || ctx->staging_mutex == NULL)
+    bool connected, synced;
+    if (ctx == NULL || !ctx->position_fetching || !ha_client_try_ui_status(&connected, &synced))
     {
         return;
     }
@@ -189,7 +186,7 @@ void w_rr_drain_pending_position(w_rr_ctx_t *ctx)
     bool failed = false;
     w_rr_position_t staged = {0};
 
-    xSemaphoreTake(ctx->staging_mutex, portMAX_DELAY);
+    HA_WIDGET_LOCK(s_positions);
     ready = ctx->pending_position_ready;
     if (ready)
     {
@@ -199,7 +196,7 @@ void w_rr_drain_pending_position(w_rr_ctx_t *ctx)
         ctx->pending_position_ready = false;
         ctx->pending_position_failure = false;
     }
-    xSemaphoreGive(ctx->staging_mutex);
+    HA_WIDGET_UNLOCK(s_positions);
 
     if (!ready)
     {
@@ -207,6 +204,7 @@ void w_rr_drain_pending_position(w_rr_ctx_t *ctx)
     }
 
     ctx->position_fetching = false;
+    failed = failed || ctx->position_request.epoch != ha_client_epoch() || !connected;
     ctx->position_failed = failed;
     if (!failed && staged.valid)
     {
@@ -222,7 +220,8 @@ static void w_rr_request_position(w_rr_ctx_t *ctx)
     {
         return;
     }
-    if (!ha_client_is_connected() || !ha_client_is_initial_sync_done())
+    bool connected, synced;
+    if (!ha_client_try_ui_status(&connected, &synced) || !connected || !synced)
     {
         return;
     }
@@ -237,11 +236,12 @@ static void w_rr_request_position(w_rr_ctx_t *ctx)
              (unsigned) request_seq,
              ctx->entity_id,
              previous_request_ms > 0 ? (long long) (now - previous_request_ms) : -1LL);
+    void *user = ha_widget_request_begin(&s_positions, &ctx->position_request, ctx);
     esp_err_t err = ha_client_call_service_with_response("roborock", "get_vacuum_current_position", ctx->entity_id, NULL,
-                                                         w_rr_position_response_cb, ctx);
+                                                         w_rr_position_response_cb, user);
     if (err != ESP_OK)
     {
-        ctx->position_fetching = false;
+        w_rr_cancel_position(ctx);
         if (err != ESP_ERR_INVALID_STATE)
         {
             ctx->position_failed = true;

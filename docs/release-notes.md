@@ -9,6 +9,8 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2-rc2](#v092-rc2); the earlier development features below remain available.
 
+- [Home Assistant](home-assistant.md#connected-but-readings-have-stopped-updating) releases stalled
+  requests so other widgets can refresh. Settings distinguishes timeouts, send failures and rejected requests.
 - [mDNS](editor.md#network-settings) gives new and upgraded panels a local editor address such as
   `http://betta-55a9a8.local/`, based on the factory MAC. Rename or clear it without restarting the panel.
 - [Network settings](editor.md#network-settings) now offer independent DHCP/static IPv4 profiles for Wi-Fi and supported Ethernet,

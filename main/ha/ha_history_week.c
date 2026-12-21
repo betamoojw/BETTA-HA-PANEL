@@ -29,7 +29,7 @@
 #define WEEK_TASK_STACK 6144
 /* The waits are compile-time overridable so the host test can run the real worker with short ones. */
 #ifndef WEEK_REPLY_TIMEOUT_MS
-#  define WEEK_REPLY_TIMEOUT_MS 20000
+#  define WEEK_REPLY_TIMEOUT_MS HA_REQUEST_TIMEOUT_MS
 #endif
 #ifndef WEEK_GATE_POLL_MS
 #  define WEEK_GATE_POLL_MS 250
@@ -193,8 +193,8 @@ static void reply_cb(bool success, cJSON *result, void *user)
             s_op_ok = s_op_outcome != HA_STATS_OUTCOME_INVALID;
         }
     }
-    xSemaphoreGive(s_lock);
     xSemaphoreGive(s_reply);
+    xSemaphoreGive(s_lock);
 }
 
 static bool iso_time(int64_t epoch, char *out, size_t out_len)
@@ -210,19 +210,28 @@ static bool iso_time(int64_t epoch, char *out, size_t out_len)
 static esp_err_t send_op(const op_t *op, uint32_t op_id)
 {
     cJSON *cmd = cJSON_CreateObject();
-    cJSON *ids = cJSON_CreateArray();
-    if (cmd == NULL || ids == NULL)
+    if (!cmd)
     {
-        cJSON_Delete(cmd);
-        cJSON_Delete(ids);
         return ESP_ERR_NO_MEM;
     }
+    cJSON *ids = cJSON_AddArrayToObject(cmd, "statistic_ids");
+    if (!ids)
+    {
+        goto no_mem;
+    }
     for (uint8_t i = 0; i < op->id_count; i++)
-        cJSON_AddItemToArray(ids, cJSON_CreateString(op->ids[i]));
+    {
+        if (!cJSON_AddItemToArray(ids, cJSON_CreateString(op->ids[i])))
+        {
+            goto no_mem;
+        }
+    }
     if (op->kind == OP_METADATA)
     {
-        cJSON_AddStringToObject(cmd, "type", "recorder/get_statistics_metadata");
-        cJSON_AddItemToObject(cmd, "statistic_ids", ids);
+        if (!cJSON_AddStringToObject(cmd, "type", "recorder/get_statistics_metadata"))
+        {
+            goto no_mem;
+        }
     }
     else
     {
@@ -230,42 +239,42 @@ static esp_err_t send_op(const op_t *op, uint32_t op_id)
         if (!iso_time(op->window->start_epoch, start_iso, sizeof(start_iso)) || !iso_time(op->window->end_epoch, end_iso, sizeof(end_iso)))
         {
             cJSON_Delete(cmd);
-            cJSON_Delete(ids);
             return ESP_FAIL;
         }
-        cJSON_AddStringToObject(cmd, "type", "recorder/statistics_during_period");
-        cJSON_AddStringToObject(cmd, "start_time", start_iso);
-        cJSON_AddStringToObject(cmd, "end_time", end_iso);
-        cJSON_AddStringToObject(cmd, "period", op->kind == OP_PERIOD && op->period != NULL ? op->period : "hour");
-        cJSON_AddItemToObject(cmd, "statistic_ids", ids);
+        const char *period = op->kind == OP_PERIOD && op->period != NULL ? op->period : "hour";
         cJSON *types = cJSON_AddArrayToObject(cmd, "types");
-        if (types == NULL)
+        if (!types || !cJSON_AddStringToObject(cmd, "type", "recorder/statistics_during_period") ||
+            !cJSON_AddStringToObject(cmd, "start_time", start_iso) || !cJSON_AddStringToObject(cmd, "end_time", end_iso) ||
+            !cJSON_AddStringToObject(cmd, "period", period))
         {
-            cJSON_Delete(cmd);
-            return ESP_ERR_NO_MEM;
+            goto no_mem;
         }
         if (op->kind == OP_MEAN || op->kind == OP_PERIOD)
         {
-            cJSON_AddItemToArray(types, cJSON_CreateString("mean"));
-            cJSON_AddItemToArray(types, cJSON_CreateString("min"));
-            cJSON_AddItemToArray(types, cJSON_CreateString("max"));
+            if (!cJSON_AddItemToArray(types, cJSON_CreateString("mean")) || !cJSON_AddItemToArray(types, cJSON_CreateString("min")) ||
+                !cJSON_AddItemToArray(types, cJSON_CreateString("max")))
+            {
+                goto no_mem;
+            }
         }
-        else
+        else if (!cJSON_AddItemToArray(types, cJSON_CreateString("change")))
         {
-            cJSON_AddItemToArray(types, cJSON_CreateString("change"));
+            goto no_mem;
         }
         if (op->units_class != NULL && op->units_class[0] != '\0')
         {
             cJSON *units = cJSON_AddObjectToObject(cmd, "units");
-            if (units == NULL)
+            if (!units || !cJSON_AddStringToObject(units, op->units_class, op->units_target))
             {
-                cJSON_Delete(cmd);
-                return ESP_ERR_NO_MEM;
+                goto no_mem;
             }
-            cJSON_AddStringToObject(units, op->units_class, op->units_target);
         }
     }
     return ha_client_send_command_for_epoch(cmd, reply_cb, (void *) (uintptr_t) op_id, s_work_epoch);
+
+no_mem:
+    cJSON_Delete(cmd);
+    return ESP_ERR_NO_MEM;
 }
 
 /* Runs one operation: waits for the heavy gate for a bounded time, then for the reply. */
@@ -283,9 +292,7 @@ static esp_err_t run_op(const op_t *op)
     s_op_range_kind = op->range_kind;
     s_op_outcome = HA_STATS_OUTCOME_INVALID;
     s_op_ok = false;
-    uint32_t op_id = ++s_op;
     xSemaphoreGive(s_lock);
-    xSemaphoreTake(s_reply, 0);
 
     int waited_ms = 0;
     esp_err_t err;
@@ -293,33 +300,42 @@ static esp_err_t run_op(const op_t *op)
     {
         if (!ha_request_current(s_work_epoch))
         {
-            return ESP_ERR_INVALID_STATE;
-        }
-        err = send_op(op, op_id);
-        if (err != ESP_ERR_INVALID_STATE || waited_ms >= op->gate_wait_ms || !ha_client_is_connected())
+            err = ESP_ERR_INVALID_STATE;
             break;
+        }
+        /* A failed send can already have signalled a reply. Give each retry its own token and wakeup. */
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        uint32_t op_id = ++s_op;
+        xSemaphoreTake(s_reply, 0);
+        xSemaphoreGive(s_lock);
+        err = send_op(op, op_id);
+        if (err == ESP_OK)
+        {
+            if (xSemaphoreTake(s_reply, pdMS_TO_TICKS(WEEK_REPLY_TIMEOUT_MS)) != pdTRUE)
+            {
+                ha_client_cancel_pending_response(reply_cb, (void *) (uintptr_t) op_id);
+                err = ESP_ERR_TIMEOUT;
+            }
+            break;
+        }
+        if (err != ESP_ERR_INVALID_STATE || waited_ms >= op->gate_wait_ms || !ha_client_is_connected())
+        {
+            break;
+        }
         vTaskDelay(pdMS_TO_TICKS(WEEK_GATE_POLL_MS));
         waited_ms += WEEK_GATE_POLL_MS;
     }
-    if (err != ESP_OK)
-        return err;
-    if (xSemaphoreTake(s_reply, pdMS_TO_TICKS(WEEK_REPLY_TIMEOUT_MS)) != pdTRUE)
-    {
-        xSemaphoreTake(s_lock, portMAX_DELAY);
-        s_op++; /* a late reply is ignored; waiting for s_lock lets a running callback finish first */
-        s_op_series = NULL;
-        s_op_range = NULL;
-        s_op_window = NULL;
-        xSemaphoreGive(s_lock);
-        ha_client_cancel_pending_responses_for_user((void *) (uintptr_t) op_id);
-        return ESP_ERR_TIMEOUT;
-    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    ++s_op; /* A callback already taken for dispatch must no longer touch this operation's buffers. */
     bool ok = s_op_ok;
     s_op_series = NULL;
     s_op_range = NULL;
     s_op_window = NULL;
     xSemaphoreGive(s_lock);
+    if (err != ESP_OK)
+    {
+        return err;
+    }
     return ok ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 
@@ -671,8 +687,7 @@ static esp_err_t ensure_worker(void)
     s_queue = xQueueCreate(2, sizeof(week_request_t)); /* two items can wait, no more */
     if (s_lock == NULL || s_reply == NULL || s_queue == NULL)
     {
-        s_queue = NULL;
-        return ESP_ERR_NO_MEM;
+        goto failed;
     }
     BaseType_t created;
 #if CONFIG_SPIRAM && CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
@@ -680,13 +695,28 @@ static esp_err_t ensure_worker(void)
 #else
     created = xTaskCreatePinnedToCore(week_task, "ha_week", WEEK_TASK_STACK, NULL, 4, NULL, 1);
 #endif
-    if (created != pdPASS)
+    if (created == pdPASS)
     {
-        ESP_LOGW(TAG, "worker not created");
-        s_queue = NULL;
-        return ESP_ERR_NO_MEM;
+        return ESP_OK;
     }
-    return ESP_OK;
+    ESP_LOGW(TAG, "worker not created");
+failed:
+    if (s_queue)
+    {
+        vQueueDelete(s_queue);
+    }
+    if (s_reply)
+    {
+        vSemaphoreDelete(s_reply);
+    }
+    if (s_lock)
+    {
+        vSemaphoreDelete(s_lock);
+    }
+    s_queue = NULL;
+    s_reply = NULL;
+    s_lock = NULL;
+    return ESP_ERR_NO_MEM;
 }
 
 static bool entity_id_ok(const char *id)

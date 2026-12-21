@@ -8,6 +8,7 @@
 #include "cJSON.h"
 #include "host_adapters.h"
 #include "ui/ui_widget_factory.h"
+#include "ui/widgets/vacuum_internal.h"
 #include "ui/ui_i18n.h"
 #include "util/panel_date.h"
 #include "ui/theme/ui_style.h"
@@ -23,6 +24,8 @@ void w_light_tile_set_visible(ui_widget_instance_t *, bool);
 esp_err_t w_slider_create(const ui_widget_def_t *, lv_obj_t *, ui_widget_instance_t *);
 void w_slider_apply_state(ui_widget_instance_t *, const ha_state_t *);
 void w_slider_mark_unavailable(ui_widget_instance_t *);
+esp_err_t w_todo_create(const ui_widget_def_t *, lv_obj_t *, ui_widget_instance_t *);
+void w_todo_mark_unavailable(ui_widget_instance_t *);
 esp_err_t w_vacuum_create(const ui_widget_def_t *, lv_obj_t *, ui_widget_instance_t *);
 void w_vacuum_apply_state(ui_widget_instance_t *, const ha_state_t *);
 void w_vacuum_mark_unavailable(ui_widget_instance_t *);
@@ -393,6 +396,90 @@ static void light_test(void)
     advance();
     CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
 }
+static void reply_delay(uint32_t ms)
+{
+    sim_virtual_delay(ms);
+    weather_delay(ms);
+}
+
+static void widget_reply_test(void)
+{
+    const time_t saved = sim_clock_fixed() ? sim_time(NULL) : 0;
+    sim_clock_set(1760000000);
+    ui_widget_def_t def = {.w = 300, .h = 280, .entity_id = "todo.test"};
+    ui_widget_instance_t widget = {0};
+    sim_host_response_mode(true, false);
+    CHECK(w_todo_create(&def, lv_screen_active(), &widget) == ESP_OK);
+    lv_obj_update_layout(widget.obj);
+    CHECK(lv_obj_is_visible(widget.obj) && ha_client_is_connected());
+    reply_delay(5100);
+    void *old;
+    ha_client_response_cb_t stale = sim_host_response_detach(&old);
+    CHECK(stale != NULL);
+    lv_obj_delete(widget.obj);
+
+    /* An early rejection and a synchronous send failure must both allow retry. */
+    sim_host_response_mode(false, false);
+    CHECK(w_todo_create(&def, lv_screen_active(), &widget) == ESP_OK);
+    lv_obj_update_layout(widget.obj);
+    reply_delay(5100);
+    sim_host_response_mode(false, true);
+    reply_delay(5100);
+    sim_host_response_mode(true, false);
+    reply_delay(5100);
+    cJSON *items = cJSON_Parse("{\"items\":[{\"uid\":\"1\",\"summary\":\"Fresh\"}]}");
+    CHECK(items != NULL);
+    stale(true, items, old);
+    reply_delay(1100);
+    CHECK(!label(widget.obj, "Fresh"));
+    sim_host_response_deliver(false, NULL); /* Client timeout. */
+    reply_delay(1100);
+    reply_delay(30100);
+    sim_host_response_deliver(true, items);
+    sim_ha_set(false, true);
+    sim_ha_set(true, true);
+    reply_delay(1100);
+    CHECK(!label(widget.obj, "Fresh"));
+    reply_delay(30100);
+    sim_host_response_deliver(true, items);
+    cJSON_Delete(items);
+    reply_delay(1100);
+    lv_obj_t *fresh = label(widget.obj, "Fresh");
+    CHECK(fresh && lv_obj_is_visible(fresh));
+    reply_delay(300100);
+    w_todo_mark_unavailable(&widget);
+    CHECK(!lv_obj_is_visible(fresh));
+    CHECK(sim_host_response_detach(&old) == NULL);
+    reply_delay(30100);
+    lv_obj_delete(widget.obj);
+    CHECK(sim_host_response_detach(&old) == NULL);
+
+    /* Reuse the exact same storage for a new position request after cancellation. */
+    w_rr_ctx_t vacuum = {.entity_id = "vacuum.test", .active_clean = true, .calibration_count = 3};
+    vacuum.popup_map_dsc.data = (const uint8_t *)"map";
+    w_rr_refresh_position(&vacuum, w_rr_now_ms());
+    stale = sim_host_response_detach(&old);
+    CHECK(stale != NULL);
+    w_rr_cancel_position(&vacuum);
+    w_rr_refresh_position(&vacuum, w_rr_now_ms() + 5000);
+    cJSON *pos = cJSON_Parse("{\"x\":12,\"y\":34}");
+    CHECK(pos != NULL);
+    stale(true, pos, old);
+    w_rr_drain_pending_position(&vacuum);
+    CHECK(vacuum.position_fetching && !vacuum.robot_position.valid);
+    sim_host_response_deliver(false, NULL);
+    w_rr_drain_pending_position(&vacuum);
+    CHECK(vacuum.position_failed && !vacuum.position_fetching);
+    w_rr_refresh_position(&vacuum, w_rr_now_ms() + 12001);
+    sim_host_response_deliver(true, pos);
+    cJSON_Delete(pos);
+    w_rr_drain_pending_position(&vacuum);
+    CHECK(vacuum.robot_position.valid && vacuum.robot_position.x == 12 && vacuum.robot_position.y == 34);
+    sim_host_response_mode(false, false);
+    sim_clock_set(saved);
+    puts("HA todo/vacuum: timeout recovery, detached replies, epoch change and cancellation passed");
+}
+
 static void vacuum_test(void)
 {
     ui_widget_def_t def = {.w = 240, .h = 220};
@@ -651,6 +738,7 @@ int sim_controls_regression(void)
     phase = "KNX cover/climate/fan"; sim_knx_controls_regression(weather_delay);
     void sim_alarm_panel_regression(void (*delay)(uint32_t));
     phase = "alarm panel"; sim_alarm_panel_regression(weather_delay);
+    phase = "HA widget replies"; widget_reply_test();
     /* A fixture can contain more entities than widget slots. Keep the firmware model's capacity. */
     ha_state_t capacity_state = {0};
     snprintf(capacity_state.state, sizeof(capacity_state.state), "1");

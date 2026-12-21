@@ -17,7 +17,7 @@ cJSON *ha_service_request_create(uint32_t id, const char *domain, const char *se
         return NULL;
     }
     cJSON *root = cJSON_CreateObject();
-    if (!root || !cJSON_AddNumberToObject(root, "id", id) || !cJSON_AddStringToObject(root, "type", "call_service") ||
+    if (!root || (id && !cJSON_AddNumberToObject(root, "id", id)) || !cJSON_AddStringToObject(root, "type", "call_service") ||
         !cJSON_AddStringToObject(root, "domain", domain) || !cJSON_AddStringToObject(root, "service", service) ||
         !cJSON_AddItemToObject(root, "service_data", data))
     {

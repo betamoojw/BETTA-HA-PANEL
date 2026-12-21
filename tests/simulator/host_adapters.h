@@ -3,6 +3,7 @@
  */
 #pragma once
 
+#include "ha/ha_client.h"
 #include "ha/ha_model.h"
 #include "cJSON.h"
 #include "net/network_info.h"
@@ -43,6 +44,7 @@ const sim_service_calls_t *sim_host_service_calls(void);
 unsigned sim_host_slider_sets(void);
 int sim_host_slider_last(void);
 
-/* Script weather detail replies for popup ownership/error-path regressions. */
+/* Script HA replies and deliver them even after the pending slot was detached. */
 void sim_host_response_mode(bool capture, bool synchronous_failure);
+ha_client_response_cb_t sim_host_response_detach(void **user);
 void sim_host_response_deliver(bool success, cJSON *result);

@@ -6,12 +6,13 @@
 #include <string.h>
 #include "esp_heap_caps.h"
 #include "../../main/ha/parqet_request.c"
+#include "ha_json_fault.h"
 
 struct lv_timer_t { lv_timer_cb_t cb; };
 static bool fail_timer;
 static esp_err_t send_status;
 static unsigned sends, cancelled, delivered, timers;
-static void *pending_user;
+static void *pending_user, *last_attempt;
 static ha_client_response_cb_t pending_cb;
 static esp_err_t delivered_status;
 
@@ -36,11 +37,16 @@ uint32_t ha_client_epoch(void) { return epoch; }
 esp_err_t ha_client_send_command_for_epoch(cJSON *cmd, ha_client_response_cb_t cb, void *user, uint32_t original) {
     assert(ha_request_current(original));
     cJSON_Delete(cmd); sends++;
+    last_attempt = user;
     if (send_status == ESP_OK) { pending_cb = cb; pending_user = user; }
     return send_status;
 }
-void ha_client_cancel_pending_responses_for_user(void *user) {
-    if (pending_user == user) { pending_cb = NULL; pending_user = NULL; cancelled++; }
+void ha_client_cancel_pending_response(ha_client_response_cb_t cb, void *user) {
+    if (pending_cb == cb && pending_user == user) { pending_cb = NULL; pending_user = NULL; cancelled++; }
+}
+static void foreign_reply(bool success, cJSON *payload, void *user) {
+    (void)success; (void)payload; (void)user;
+    abort(); /* this test never delivers a foreign response */
 }
 static void received(void *user, esp_err_t status, const parqet_perf_t *perf) {
     (void)user; delivered++; delivered_status = status;
@@ -63,10 +69,17 @@ int main(void) {
     request(&first, "no-timer");
     assert(delivered == 1 && delivered_status == ESP_ERR_NO_MEM && !s_inflight && cancelled == 1);
     send_status = ESP_ERR_INVALID_STATE;
+    /* Another consumer owns the gate with the very same numeric token. */
+    pending_cb = foreign_reply;
+    pending_user = (void *)(uintptr_t)(s_generation + 1);
     request(&first, "no-retry-timer");
     assert(delivered == 2 && delivered_status == ESP_ERR_NO_MEM && !s_inflight);
+    assert(pending_cb == foreign_reply && cancelled == 1);
+    pending_cb = NULL; pending_user = NULL;
     fail_timer = false;
     request(&first, "busy");
+    reply_cb(false, NULL, last_attempt); /* failure queued on LVGL before the send returned */
+    assert(s_inflight && s_timer && delivered == 2);
     while (s_timer) fire_timer();
     assert(delivered == 3 && delivered_status == ESP_ERR_TIMEOUT && !s_inflight);
     send_status = ESP_OK;
@@ -101,6 +114,21 @@ int main(void) {
     epoch += 2; /* The original retry cannot transfer to the new session. */
     fire_timer();
     assert(!s_inflight && !timers && sends == before && delivered == 9);
+    send_status = ESP_OK;
+    for (int nth = 1; ; nth++) {
+        unsigned prior = delivered;
+        ha_json_fail_at(nth);
+        request(&first, "allocation");
+        if (!ha_json_faulted()) {
+            assert(sends == before + 1 && s_inflight && delivered == prior);
+            reply();
+            assert(delivered == prior + 1 && delivered_status == ESP_OK && !s_inflight && !timers);
+            printf("Parqet request recovered after %d allocation failures\n", nth - 1);
+            break;
+        }
+        assert(sends == before && delivered == prior + 1 && delivered_status == ESP_ERR_NO_MEM);
+        assert(!s_inflight && !s_wait_count && !timers && !pending_cb);
+    }
     puts("Parqet requests: 11 fault-path scenarios passed");
     return 0;
 }

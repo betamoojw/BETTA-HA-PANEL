@@ -16,7 +16,7 @@ static void set_json_headers(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
 }
 
-/** @brief Return cached missing-entity diagnostics, including the total and the bounded list size. */
+/** @brief Return bounded, local request health alongside the existing missing-entity snapshot. */
 esp_err_t api_ha_diagnostics_get_handler(httpd_req_t *req)
 {
     ha_client_diagnostics_t diag;
@@ -40,6 +40,29 @@ esp_err_t api_ha_diagnostics_get_handler(httpd_req_t *req)
         cJSON_AddItemToArray(missing, cJSON_CreateString(diag.names[i]));
     }
     cJSON_AddItemToObject(root, "missing_entities", missing);
+    cJSON *requests = cJSON_AddObjectToObject(root, "requests");
+    if (requests == NULL)
+    {
+        cJSON_Delete(root);
+        return httpd_resp_send_500(req);
+    }
+    cJSON_AddNumberToObject(requests, "timeouts", diag.requests.timeouts);
+    cJSON_AddNumberToObject(requests, "rejected", diag.requests.rejected);
+    cJSON_AddNumberToObject(requests, "send_failures", diag.requests.send_failures);
+    cJSON_AddNumberToObject(requests, "rx_drops", diag.rx_drops);
+    cJSON_AddNumberToObject(requests, "recoveries", diag.requests.recoveries);
+    cJSON_AddNumberToObject(requests, "busy_ms", (double) diag.busy_ms);
+    if (diag.last_success_age_ms < 0)
+    {
+        cJSON_AddNullToObject(requests, "last_success_age_ms");
+    }
+    else
+    {
+        cJSON_AddNumberToObject(requests, "last_success_age_ms", (double) diag.last_success_age_ms);
+    }
+    cJSON_AddBoolToObject(requests, "degraded", diag.requests.degraded);
+    cJSON_AddStringToObject(requests, "last_failure", ha_request_failure_name(diag.requests.last_failure));
+    cJSON_AddStringToObject(requests, "failed_request", ha_request_kind_name(diag.requests.failed_request));
 
     char *payload = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

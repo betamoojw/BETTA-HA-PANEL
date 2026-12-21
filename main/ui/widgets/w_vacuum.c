@@ -65,7 +65,7 @@ static void w_rr_tick_cb(lv_timer_t *timer)
         return;
     }
     w_rr_ctx_t *ctx = (w_rr_ctx_t *) lv_timer_get_user_data(timer);
-    if (ctx == NULL || ctx->destroyed)
+    if (ctx == NULL)
     {
         return;
     }
@@ -116,21 +116,13 @@ static void w_rr_card_event_cb(lv_event_t *event)
         return;
     }
 
-    ha_client_cancel_pending_responses_for_user(ctx);
+    w_rr_cancel_position(ctx);
     ha_cover_fetcher_cancel(ctx);
     w_rr_close_pickers(ctx);
     if (ctx->tick_timer != NULL)
     {
         lv_timer_del(ctx->tick_timer);
         ctx->tick_timer = NULL;
-    }
-    if (ctx->staging_mutex != NULL)
-    {
-        xSemaphoreTake(ctx->staging_mutex, portMAX_DELAY);
-        ctx->destroyed = true;
-        xSemaphoreGive(ctx->staging_mutex);
-        vSemaphoreDelete(ctx->staging_mutex);
-        ctx->staging_mutex = NULL;
     }
     w_rr_release_popup_map(ctx);
     free(ctx);
@@ -167,14 +159,6 @@ esp_err_t w_vacuum_create(const ui_widget_def_t *def, lv_obj_t *parent, ui_widge
     strlcpy(ctx->title, def->title[0] != '\0' ? def->title : def->entity_id, sizeof(ctx->title));
     ctx->battery_pct = -1;
     snprintf(ctx->state_text, sizeof(ctx->state_text), "%s", ui_i18n_get("roborock.ready", "Ready"));
-
-    ctx->staging_mutex = xSemaphoreCreateMutex();
-    if (ctx->staging_mutex == NULL)
-    {
-        free(ctx);
-        lv_obj_del(card);
-        return ESP_ERR_NO_MEM;
-    }
 
     ctx->card = card;
 
@@ -327,6 +311,7 @@ void w_vacuum_mark_unavailable(ui_widget_instance_t *instance)
     }
     w_rr_ctx_t *ctx = (w_rr_ctx_t *) instance->ctx;
     ctx->unavailable = true;
+    w_rr_cancel_position(ctx);
     w_rr_close_pickers(ctx);
     ctx->active_clean = false;
     ctx->paused = false;
@@ -345,11 +330,6 @@ void w_vacuum_set_visible(ui_widget_instance_t *instance, bool visible)
         return;
     }
     w_rr_ctx_t *ctx = (w_rr_ctx_t *) instance->ctx;
-    if (ctx->destroyed)
-    {
-        return;
-    }
-
     ctx->visible = visible;
     if (!visible)
     {

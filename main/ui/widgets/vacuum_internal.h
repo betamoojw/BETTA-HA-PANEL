@@ -7,9 +7,8 @@
  */
 #pragma once
 
-#include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "ha/ha_control_options.h"
+#include "ha_widget_request.h"
 #include "ui/ui_widget_factory.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -39,7 +38,7 @@ typedef struct
     bool valid;
 } w_rr_position_t;
 
-/** Per-card state. The UI task drains HA position updates under staging_mutex. */
+/** Per-card state. The UI task drains staged HA positions. */
 typedef struct w_rr_ctx
 {
     char entity_id[APP_MAX_ENTITY_ID_LEN];
@@ -84,7 +83,7 @@ typedef struct w_rr_ctx
     lv_obj_t *stop_label;
 
     lv_timer_t *tick_timer;
-    SemaphoreHandle_t staging_mutex;
+    ha_widget_request_t position_request;
 
     bool unavailable;
     bool error;
@@ -145,7 +144,6 @@ typedef struct w_rr_ctx
     lv_obj_t *mode_popup;
 
     bool visible;
-    bool destroyed;
 } w_rr_ctx_t;
 
 /** Monotonic clock shared by refresh, retry and command notice deadlines. */
@@ -188,5 +186,7 @@ void w_rr_request_popup_map(w_rr_ctx_t *ctx);
 
 /** Consume the staged position or failure on the UI task. */
 void w_rr_drain_pending_position(w_rr_ctx_t *ctx);
+/** Discard any position request before the widget is destroyed or goes offline. */
+void w_rr_cancel_position(w_rr_ctx_t *ctx);
 /** Poll for position only when an active vacuum has a calibrated map. */
 void w_rr_refresh_position(w_rr_ctx_t *ctx, int64_t now);

@@ -309,11 +309,14 @@ enable_testing()
 set(SIM_FIXED_CLOCK_EXEC
     "import subprocess, sys; sys.path.insert(0, sys.argv[1]); from generate_simulator_gallery import use_fixed_clock; use_fixed_clock(); sys.exit(subprocess.call(sys.argv[2:]))")
 if(SIM_VARIANT MATCHES "^panels3(-ws4)?$")
-    # The other CI variants run the controls regression via simulator.sh.
+    # The other CI variants run these regressions via simulator.sh.
     add_test(NAME knx-layout-and-controls COMMAND ${Python3_EXECUTABLE} -c "${SIM_FIXED_CLOCK_EXEC}"
         "${REPO_ROOT}/tools" "$<TARGET_FILE:betta-widget-sim>" --regression controls
         WORKING_DIRECTORY "${REPO_ROOT}")
-    set_tests_properties(knx-layout-and-controls PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+    add_test(NAME energy-480x480 COMMAND ${Python3_EXECUTABLE} -c "${SIM_FIXED_CLOCK_EXEC}"
+        "${REPO_ROOT}/tools" "$<TARGET_FILE:betta-widget-sim>" --regression energy
+        WORKING_DIRECTORY "${REPO_ROOT}")
+    set_tests_properties(knx-layout-and-controls energy-480x480 PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 endif()
 add_test(NAME license-warning-lifecycle-and-layout
     COMMAND betta-widget-sim --regression license-warning --fixture "${CMAKE_CURRENT_LIST_DIR}/screen_settings.json")

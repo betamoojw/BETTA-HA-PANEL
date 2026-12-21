@@ -49,6 +49,16 @@ HA's Lovelace dashboards and custom cards are not imported. MQTT is only needed 
     off the entity search. To lift a ban, remove the panel's address from
     `/config/ip_bans.yaml` and restart Home Assistant.
 
+## Connected but readings have stopped updating
+
+Check **Settings → Home Assistant & MQTT** as an administrator. A timeout or send failure
+means some readings may be stale. The panel frees a stalled request after 20 seconds
+and allows the next large request after a short pause. A rejected request means Home
+Assistant replied. Check its logs and the integration's permissions.
+
+The warning clears on the next successful large request. Each widget refreshes on its
+own schedule. Check the actual device state before repeating a control action.
+
 ## What a feature needs
 
 Each widget guide lists its own requirements at the top; this is the overview.

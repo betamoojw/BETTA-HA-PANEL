@@ -16,13 +16,7 @@
 
 #include "app_config.h"
 
-/** @brief Receive a command result or failure notification.
- *
- * A reply runs on the receive path. A send failure can invoke the callback
- * synchronously in the caller's task. The result tree is borrowed only for
- * the callback. Do not reenter the client or call LVGL without display ownership.
- */
-typedef void (*ha_client_response_cb_t)(bool success, cJSON *result_payload, void *user);
+#include "ha/ha_requests.h"
 
 typedef struct
 {
@@ -82,12 +76,11 @@ esp_err_t ha_client_call_service_with_response(const char *domain,
 esp_err_t ha_client_send_command_with_response(cJSON *command, ha_client_response_cb_t cb, void *user);
 /** @brief As ha_client_send_command_with_response(), using the epoch captured when work was queued. */
 esp_err_t ha_client_send_command_for_epoch(cJSON *command, ha_client_response_cb_t cb, void *user, uint32_t epoch);
-/** @brief Remove pending response registrations matching user without invoking them.
- *
- * Cancel before destroying the callback context. This does not wait for a
- * callback already taken for dispatch.
+/** @brief Best-effort early release of a matching callback and token.
+ * Revoke the consumer token independently. UI teardown cannot wait for a
+ * busy mutex or a callback already taken for dispatch.
  */
-void ha_client_cancel_pending_responses_for_user(void *user);
+void ha_client_cancel_pending_response(ha_client_response_cb_t cb, void *user);
 
 /* The statistic IDs behind the sources of Home Assistant's Energy dashboard, as the client read them from
  * energy/get_prefs. Empty until the preferences are loaded or when the dashboard has no such source. */
@@ -158,10 +151,14 @@ bool ha_client_heavy_gate_is_busy(void);
 typedef struct
 {
     int64_t updated_unix_ms;
+    ha_request_health_t requests;
+    int64_t busy_ms;
+    int64_t last_success_age_ms;
+    uint32_t rx_drops;
     uint16_t total;  /* Total missing count (may exceed `listed`). */
     uint16_t listed; /* Number of entries actually populated in `names`. */
     char names[HA_DIAGNOSTICS_MISSING_ENTITIES_CAP][APP_MAX_ENTITY_ID_LEN];
 } ha_client_diagnostics_t;
 
-/** @brief Copy initial-sync diagnostics under the client mutex; do not hold the display lock. */
+/** @brief Copy initial-sync and request diagnostics under the client mutex. Do not hold the display lock. */
 void ha_client_get_diagnostics(ha_client_diagnostics_t *out);

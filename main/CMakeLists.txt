@@ -270,6 +270,7 @@ idf_component_register(
         "ui/display_geometry.c"
         "layout/layout_orientation.c"
         "ha/ha_client.c"
+        "ha/ha_requests.c"
         "ha/ha_service_request.c"
         "ha/ha_attr_serialize.c"
         "ha/ha_layout_entities.c"

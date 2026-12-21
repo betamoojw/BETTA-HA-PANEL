@@ -18,7 +18,7 @@ def declaration(source, pattern):
 
 
 def function(source, name):
-    header = declaration(source, rf'(?:static\s+)?(?:bool|void)\s+{name}\s*\([^();{{}}]*\)\s*\{{')
+    header = declaration(source, rf'(?:static\s+)?\w+\s+{name}\s*\([^();{{}}]*\)\s*\{{')
     depth = 1
     # Ignore braces in comments and literals while preserving the original function text.
     tokens = re.compile(r'''//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[{}]''', re.S)

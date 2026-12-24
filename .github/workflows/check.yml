@@ -60,26 +60,31 @@ jobs:
         run: |
           uv tool install cmake==4.4.4
           echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
-      # Python discovery and native voice tests share one disposable source tree.
-      - name: Fetch locked components and ESP-IDF test sources
+      - name: Install locked check dependencies
+        run: |
+          groups=(--only-group checks)
+          if [[ "$CHECK_GROUP" == web ]]; then groups+=(--only-group screenshots); fi
+          uv sync --locked "${groups[@]}"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      # The tooling suite launches Chromium during unittest discovery.
+      - name: Prepare Web test sources and Chromium
         if: matrix.group == 'web'
-        run: uv run --locked --only-group checks python tools/ci_regressions.py prepare
-      - run: uv run --locked --only-group checks scripts/check.sh --group "$CHECK_GROUP"
+        run: |
+          python tools/ci_regressions.py prepare
+          python -m playwright install --only-shell chromium
+      - run: scripts/check.sh --group "$CHECK_GROUP"
         env:
           BETTA_CHECK_LOG_DIR: ${{ runner.temp }}/betta-check
           BETTA_IDF_SOURCE: ${{ github.workspace }}/build/ci-idf
       - name: Verify native voice, Python and editor test results
         if: matrix.group == 'web'
         run: |
-          uv run --locked --only-group checks bash tools/test_voice_host.sh | tee "$RUNNER_TEMP/voice.log"
-          uv run --locked --only-group checks python tools/ci_regressions.py verify "$RUNNER_TEMP/voice.log" "$RUNNER_TEMP/betta-check/tooling-tests.log" "$RUNNER_TEMP/betta-check/editor-unit-tests.log"
+          bash tools/test_voice_host.sh | tee "$RUNNER_TEMP/voice.log"
+          python tools/ci_regressions.py verify "$RUNNER_TEMP/voice.log" "$RUNNER_TEMP/betta-check/tooling-tests.log" "$RUNNER_TEMP/betta-check/editor-unit-tests.log"
         shell: bash
       - name: Exercise camera, clock, page animation and network editors in Chromium
         if: matrix.group == 'web'
         run: |
-          uv sync --locked --only-group checks --only-group screenshots
-          source .venv/bin/activate
-          python -m playwright install --only-shell chromium
           python tools/check_camera_editor.py
           python tools/check_clock_editor.py
           python tools/check_page_animation_editor.py
@@ -87,7 +92,7 @@ jobs:
           BETTA_PLAYWRIGHT="$BETTA_PLAYWRIGHT" node tools/check_network_editor.cjs --out "$RUNNER_TEMP/network"
       - name: Compare KNX slider values across the editor, native worker and LVGL
         if: matrix.group == 'sim-panel4'
-        run: uv run --locked --only-group checks python tools/test_knx_host.py --slider-simulator build/simulator/panel4/betta-widget-sim
+        run: python tools/test_knx_host.py --slider-simulator build/simulator/panel4/betta-widget-sim
       # ESP-IDF v6.1.1 components/mbedtls/mbedtls gitlink.
       - name: Fetch the SDK's PSA implementation
         if: matrix.group == 'host'

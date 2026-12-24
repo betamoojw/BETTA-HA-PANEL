@@ -285,8 +285,9 @@ for compact in panels3 panels3-ws4; do
     tests/host/test_panels3.c main/layout/widget_types.c main/ui/nav_layout.c main/ui/text_scale.c main/net/update_check_parse.c \
     "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_panels3"
   "$out/test_panels3"
-  cc -std=gnu11 -Wall -Wextra -Werror "${s3_flags[@]}" -I tests/host/ws4_stubs -I tests/host/storage_stubs \
-    -I tests/host/user_auth_stubs -I tests/host/stubs -I main -I components/webui tests/host/test_ws4_assets.c -o "$out/test_ws4_assets"
+  cc -std=gnu11 -Wall -Wextra -Werror "${s3_flags[@]}" "${cjson_flags[@]}" -I tests/host/ws4_stubs -I tests/host/storage_stubs \
+    -I tests/host/user_auth_stubs -I tests/host/stubs -I main -I components/webui \
+    tests/host/test_ws4_assets.c main/net/setup_portal_protocol.c -o "$out/test_ws4_assets"
   "$out/test_ws4_assets"
 done
 cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/ws4_stubs -I tests/host/stubs \

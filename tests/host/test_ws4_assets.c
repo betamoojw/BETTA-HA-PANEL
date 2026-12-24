@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "freertos/queue.h"
 #include "esp_heap_caps.h"
+#include "lwip/sockets.h"
 
 #define CONFIG_LWIP_MAX_SOCKETS             32
 #define CONFIG_LWIP_TCP_SND_BUF_DEFAULT     8192
@@ -21,6 +22,39 @@ static char warning[160];
 int shutdown(int fd, int how);
 void vQueueDelete(QueueHandle_t);
 BaseType_t xTaskCreateWithCaps(void (*fn)(void *), const char *, unsigned, void *, unsigned, void *, unsigned);
+
+/* The HTTP server shares its 404 handler between the station and setup AP. */
+#define INET_ADDRSTRLEN 16
+enum { STA_FD = 20, AP_FD = 21 };
+static bool provisioning;
+static httpd_err_handler_func_t not_found;
+
+bool network_service_provisioning_required(void)
+{
+    return provisioning;
+}
+
+esp_err_t wifi_mgr_get_ap_ip(char *out, size_t len)
+{
+    snprintf(out, len, "192.168.4.1");
+    return ESP_OK;
+}
+
+static int inet_pton(int family, const char *ip, void *out)
+{
+    assert(family == AF_INET && !strcmp(ip, "192.168.4.1"));
+    ((struct in_addr *) out)->s_addr = AP_FD;
+    return 1;
+}
+
+static int getsockname(int fd, struct sockaddr *addr, socklen_t *len)
+{
+    assert((fd == STA_FD || fd == AP_FD) && *len >= sizeof(struct sockaddr_in));
+    struct sockaddr_in local = {.sin_family = AF_INET, .sin_addr.s_addr = fd};
+    memcpy(addr, &local, sizeof(local));
+    *len = sizeof(local);
+    return 0;
+}
 
 #include "api/http_server.c"
 
@@ -139,6 +173,10 @@ esp_err_t httpd_req_async_handler_complete(httpd_req_t *r)
 
 int httpd_req_to_sockfd(httpd_req_t *r)
 {
+    if (r->fd == STA_FD || r->fd == AP_FD)
+    {
+        return r->fd;
+    }
     assert(r->owned);
     current = r;
     return r->fd;
@@ -200,6 +238,10 @@ esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *k, const char *v)
     {
         r->retry = !strcmp(v, "1");
     }
+    if (!strcmp(k, "Location"))
+    {
+        r->setup_location = !strcmp(v, "http://192.168.4.1/");
+    }
     return ESP_OK;
 }
 
@@ -218,6 +260,11 @@ esp_err_t httpd_resp_send_404(httpd_req_t *r)
 
 esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s)
 {
+    if (r->status == 303)
+    {
+        assert(r->fd == AP_FD && r->setup_location && *s && !strcmp(r->cache, "no-store"));
+        return ESP_OK;
+    }
     assert(*s && r->status == 503 && r->retry && !strcmp(r->cache, "no-store"));
     return ESP_OK;
 }
@@ -279,6 +326,13 @@ esp_err_t httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u)
     return ESP_OK;
 }
 
+esp_err_t httpd_register_err_handler(httpd_handle_t h, httpd_err_code_t code, httpd_err_handler_func_t handler)
+{
+    assert(h == jobs && code == HTTPD_404_NOT_FOUND && handler);
+    not_found = handler;
+    return ESP_OK;
+}
+
 esp_err_t api_routes_register(httpd_handle_t h)
 {
     assert(h == jobs);
@@ -298,9 +352,20 @@ static int fetch(int i)
     return r.status;
 }
 
+static void check_probe(int fd, bool setup, int status)
+{
+    provisioning = setup;
+    httpd_req_t request = {.method = HTTP_GET, .uri = "/generate_204", .fd = fd};
+    assert(not_found(&request, HTTPD_404_NOT_FOUND) == (status == 303 ? ESP_OK : ESP_FAIL));
+    assert(request.status == status && request.setup_location == (status == 303));
+}
+
 int main(void)
 {
-    assert(http_server_start() == ESP_OK && routes == 6);
+    assert(http_server_start() == ESP_OK && routes == 6 && not_found);
+    check_probe(STA_FD, true, 404);
+    check_probe(AP_FD, true, 303);
+    check_probe(AP_FD, false, 404);
     httpd_req_t r = {.user_ctx = (void *) webui_assets};
     denied = true;
     assert(guarded_asset_get_handler(&r) == ESP_FAIL && !started && !sent);

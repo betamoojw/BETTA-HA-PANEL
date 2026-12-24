@@ -9,9 +9,11 @@ typedef void *httpd_handle_t;
 typedef struct
 {
     void *user_ctx;
+    const char *uri;
+    int method;
     int fd, content_len, status;
     const char *type, *cache;
-    bool guarded, gzip, vary, csp, retry, owned;
+    bool guarded, gzip, vary, csp, retry, owned, setup_location;
 } httpd_req_t;
 
 typedef struct
@@ -31,6 +33,10 @@ typedef struct
 #define HTTPD_DEFAULT_CONFIG() ((httpd_config_t) {0})
 #define HTTP_GET               1
 #define HTTPD_400_BAD_REQUEST  400
+#define HTTPD_404_NOT_FOUND    404
+typedef int httpd_err_code_t;
+typedef esp_err_t (*httpd_err_handler_func_t)(httpd_req_t *, httpd_err_code_t);
+esp_err_t httpd_register_err_handler(httpd_handle_t, httpd_err_code_t, httpd_err_handler_func_t);
 esp_err_t httpd_start(httpd_handle_t *, const httpd_config_t *);
 esp_err_t httpd_stop(httpd_handle_t);
 esp_err_t httpd_register_uri_handler(httpd_handle_t, const httpd_uri_t *);

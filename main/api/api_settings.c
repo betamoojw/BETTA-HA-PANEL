@@ -261,7 +261,7 @@ static bool normalize_ui_language(char *language, size_t language_len)
 
 /* Brightness, night mode and the camera features take effect without a reboot
  * (PUT with "reboot": false, used by the editor's live sliders). */
-/* Signature of everything that needs the UI to be rebuilt when it changes. */
+/* Keep the existing bounded UI signature. Compare alarm subscriptions and the time zone separately. */
 static void ui_settings_signature(const runtime_settings_t *s, char *out, size_t out_len)
 {
     snprintf(out, out_len, "%s|%s|%s|%s|%s|%d|%s|%s|%d|%d", s->ui_language, s->ui_style, s->topbar_left_slots[0], s->topbar_left_slots[1],
@@ -522,6 +522,10 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
     cJSON_AddItemToObject(topbar, "left_slots", topbar_left_slots);
     cJSON_AddStringToObject(topbar, "weather_entity_id", settings->topbar_weather_entity_id);
     cJSON_AddStringToObject(topbar, "stock_entity_id", settings->topbar_stock_entity_id);
+    cJSON_AddBoolToObject(topbar, "sonos_alarm_visible", settings->topbar_sonos_alarm_visible);
+    cJSON_AddBoolToObject(topbar, "sonos_alarm_wake", settings->topbar_sonos_alarm_wake);
+    cJSON_AddStringToObject(topbar, "sonos_alarm_entity", settings->topbar_sonos_alarm_entity);
+    cJSON_AddStringToObject(topbar, "sonos_alarm_player", settings->topbar_sonos_alarm_player);
     cJSON_AddItemToObject(root, "topbar", topbar);
 
     cJSON_AddNumberToObject(hardware, "active_brightness", settings->hardware_active_brightness_percent);
@@ -768,14 +772,18 @@ static esp_err_t commit_settings(const runtime_settings_t *settings, uint32_t re
             app_event_t protection_event = {.type = EV_DISPLAY_PROTECTION_UPDATED};
             (void) app_events_publish(&protection_event, pdMS_TO_TICKS(20));
         }
-        if (saver_source_changed)
+        const bool alarm_subscription_changed = settings->topbar_sonos_alarm_visible != before->topbar_sonos_alarm_visible ||
+                                                strcmp(settings->topbar_sonos_alarm_entity, before->topbar_sonos_alarm_entity) != 0 ||
+                                                strcmp(settings->topbar_sonos_alarm_player, before->topbar_sonos_alarm_player) != 0;
+        if (saver_source_changed || alarm_subscription_changed)
         {
             (void) ha_client_notify_layout_updated();
         }
         char before_signature[512], after_signature[512];
         ui_settings_signature(before, before_signature, sizeof(before_signature));
         ui_settings_signature(settings, after_signature, sizeof(after_signature));
-        if (strcmp(before_signature, after_signature) != 0 || strcmp(settings->time_tz, before->time_tz) != 0)
+        if (alarm_subscription_changed || settings->topbar_sonos_alarm_wake != before->topbar_sonos_alarm_wake ||
+            strcmp(before_signature, after_signature) != 0 || strcmp(settings->time_tz, before->time_tz) != 0)
         {
             app_event_t event = {.type = EV_LAYOUT_UPDATED};
             (void) app_events_publish(&event, pdMS_TO_TICKS(20));
@@ -1204,6 +1212,12 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
                                      sizeof(settings->topbar_weather_entity_id), &invalid_type, &too_long);
         (void) update_string_setting(topbar, "stock_entity_id", settings->topbar_stock_entity_id, sizeof(settings->topbar_stock_entity_id),
                                      &invalid_type, &too_long);
+        (void) update_bool_setting(topbar, "sonos_alarm_visible", &settings->topbar_sonos_alarm_visible, &invalid_type);
+        (void) update_bool_setting(topbar, "sonos_alarm_wake", &settings->topbar_sonos_alarm_wake, &invalid_type);
+        (void) update_string_setting(topbar, "sonos_alarm_entity", settings->topbar_sonos_alarm_entity,
+                                     sizeof(settings->topbar_sonos_alarm_entity), &invalid_type, &too_long);
+        (void) update_string_setting(topbar, "sonos_alarm_player", settings->topbar_sonos_alarm_player,
+                                     sizeof(settings->topbar_sonos_alarm_player), &invalid_type, &too_long);
     }
     if (cJSON_IsObject(topbar))
     {
@@ -1394,6 +1408,16 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
         free(settings);
         return send_json_error(req, "400 Bad Request",
                                "entity ids must look like domain.object_id (lowercase letters, digits, underscore)");
+    }
+    const char *alarm_entity = settings->topbar_sonos_alarm_entity;
+    const char *alarm_player = settings->topbar_sonos_alarm_player;
+    if (((alarm_entity[0] || settings->topbar_sonos_alarm_visible) &&
+         (!entity_id_valid(alarm_entity) || strncmp(alarm_entity, "switch.", 7) != 0)) ||
+        ((alarm_player[0] || settings->topbar_sonos_alarm_visible) &&
+         (!entity_id_valid(alarm_player) || strncmp(alarm_player, "media_player.", 13) != 0)))
+    {
+        free(settings);
+        return send_json_error(req, "400 Bad Request", "Choose a Sonos alarm switch and a media player");
     }
     if (!has_ws_scheme(settings->ha_ws_url))
     {

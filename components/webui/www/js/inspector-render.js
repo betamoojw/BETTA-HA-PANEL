@@ -58,6 +58,7 @@ function renderInspector() {
   renderEnergyTimelineColors(selectedWidget());
   updateInspectorPanels();
   const widget = selectedWidget();
+  vacuumInspectorSelection(widget);
   if (!widget) {
     renderReadabilityInspector(null);
     el.fTitle.value = "";
@@ -191,6 +192,7 @@ function renderInspector() {
       el.fSolarForecastDay6,
       el.fSolarForecastDay7,
       el.fSolarForecastBarMax,
+      el.fSolarForecastBaseline,
     ]) {
       if (input) input.value = "";
     }
@@ -232,6 +234,7 @@ function renderInspector() {
   }
   if (el.fRoomControls) el.fRoomControls.checked = widget.type === "room_tile" && widget.room_controls === true;
   if (el.fSolarForecastBarMax) el.fSolarForecastBarMax.value = widget.solar_forecast_bar_max_kwh > 0 ? String(widget.solar_forecast_bar_max_kwh) : "";
+  if (el.fSolarForecastBaseline) el.fSolarForecastBaseline.value = widget.solar_forecast_baseline_kwh > 0 ? String(widget.solar_forecast_baseline_kwh) : "";
   if (el.fSolarForecastBarOrientation) {
     el.fSolarForecastBarOrientation.value = normalizeSolarForecastBarOrientation(widget.solar_forecast_bar_orientation);
   }

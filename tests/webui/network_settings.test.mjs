@@ -884,12 +884,21 @@ test("setup and settings distinguish failed, empty and successful Wi-Fi scans wi
     assert.equal(select.hidden, false);
     assert.match(options.at(-1).textContent, /No networks found/);
     assert.equal(ui.info.hidden, true);
-    s.response(() => ({ ok: true, json: async () => ({ items: [{ ssid: "Studio", bssid: "02:00:00:00:00:02" }] }) }));
+    ui.countryInput.value = "AT";
+    s.response(() => ({ ok: true, json: async () => ({ items: [
+      { ssid: "Studio", bssid: "02:00:00:00:00:01", rssi: -72, connected: true },
+      { ssid: "Studio", bssid: "02:00:00:00:00:02", rssi: -42 },
+      { ssid: "" }
+    ] }) }));
+    options.length = 0;
     await ui.scanButton.onclick();
+    assert.equal(s.requests.at(-1).path, "/api/wifi/scan?country=AT");
+    assert.equal(options.filter(option => option.dataset.ssid).length, 1);
+    assert.match(options.at(-1).textContent, /Studio .*?-42 dBm.*connected/);
     select.selectedOptions = [options.at(-1)];
     select.onchange();
     assert.equal(ui.ssidInput.value, "Studio");
-    if (scope === "settings") assert.equal(s.run("el.settingsWifiBssid.value"), "02:00:00:00:00:02");
+    if (scope === "settings") assert.equal(s.run("el.settingsWifiBssid.value"), "", "choosing an SSID permits roaming");
     assert.equal(ui.info.hidden, true);
   }
 });
@@ -903,10 +912,14 @@ test("refreshing scan labels keeps the chosen access point and a new SSID drops 
       { ssid: "Studio", bssid: "02:00:00:00:00:02" },
       { ssid: "Guest" }
     ];`);
-  scan.selectedOptions = [{ dataset: s.run("editor.wifiScanItems[1]") }];
+  scan.selectedOptions = [{ dataset: { ssid: "Studio" } }];
   scan.onchange();
+  const choices = s.run("el.settingsWifiAccessPoints.children");
+  assert.deepEqual(Array.from(choices, option => option.value), ["02:00:00:00:00:01", "02:00:00:00:00:02"]);
+  s.run("el.settingsWifiBssid.value = el.settingsWifiAccessPoints.children[1].value; el.settingsWifiBssid.oninput()");
   s.run("editor.i18nMap = WEB_I18N_BUILTIN.de; renderWifiScanResults()");
-  assert.equal(scan.value, "02:00:00:00:00:02");
+  scan.onchange();
+  assert.equal(s.run("el.settingsWifiBssid.value"), "02:00:00:00:00:02");
   scan.selectedOptions = [{ dataset: s.run("editor.wifiScanItems[2]") }];
   scan.onchange();
   assert.equal(s.run("el.settingsWifiBssid.value"), "");

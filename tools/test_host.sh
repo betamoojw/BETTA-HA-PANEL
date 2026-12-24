@@ -168,6 +168,16 @@ cc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Dtime=host_test_time 
   main/net/update_check_parse.c "${cjson_sources[@]}" \
   "${cjson_libs[@]}" -lm -o "$out/test_host"
 
+# Navigation bar: the shown tab of a compact bar keeps its title.
+cc -std=gnu11 -Wall -Wextra -Werror -g -I main tests/host/test_nav_layout.c main/ui/nav_layout.c -o "$out/test_nav_layout"
+"$out/test_nav_layout"
+
+# Theme contrast: text roles and state colours as text, per built-in theme (palette sources, no LVGL).
+cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/simulator/stubs -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
+  tests/host/test_theme_contrast.c main/ui/theme/color_contrast.c main/ui/theme/theme_palette.c main/ui/theme/theme_store.c \
+  main/util/atomic_file.c tests/host/flash_gate_stub.c "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_theme_contrast"
+"$out/test_theme_contrast"
+
 # Room air: pure evaluation and every named subscription, without HA or LVGL.
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
   tests/host/test_room_air.c main/ui/widgets/room_air_model.c main/layout/room_air_slots.c \
@@ -176,8 +186,8 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${variant_fl
 "$out/test_room_air"
 
 # Entity picker discovery: bounded production queries and capability metadata.
-cc -std=gnu11 -Wall -Wextra -Werror -g -I main "${cjson_flags[@]}" \
-  tests/host/test_entity_search.c main/ha/ha_entity_source.c main/ha/ha_discovery_domains.c \
+cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
+  tests/host/test_entity_search.c main/ha/ha_entity_source.c main/ha/ha_discovery_domains.c main/ha/ha_registry_discovery.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_entity_search"
 "$out/test_entity_search"
 
@@ -205,7 +215,7 @@ for discovery_variant in "${discovery_variants[@]}"; do
   "$out/test_ha_http_session"
   cc -std=gnu11 -Wall -Wextra -Werror -DESP_PLATFORM -I tests/host/discovery_stubs -I main -I tests/host/stubs \
     "${discovery_flags[@]}" "${cjson_flags[@]}" tests/host/test_discovery_request.c main/ha/ha_discovery_request.c \
-    main/ha/ha_entity_source.c main/ha/ha_discovery_domains.c "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_discovery_request"
+    main/ha/ha_entity_source.c main/ha/ha_discovery_domains.c main/ha/ha_registry_discovery.c "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_discovery_request"
   "$out/test_discovery_request"
   cc -std=gnu11 -Wall -Wextra -Werror -I tests/host/discovery_stubs -I main -I tests/host/stubs \
     "${discovery_flags[@]}" "${cjson_flags[@]}" tests/host/test_discovery_api.c main/api/api_entities.c \
@@ -240,6 +250,12 @@ cc -std=gnu11 -Wall -Wextra -Werror -DBETTA_PANEL10_CAMERA_TRACE=1 -Itests/host/
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main \
   tests/host/test_display_timing.c -o "$out/test_display_timing"
 "$out/test_display_timing"
+cc -std=gnu11 -Wall -Wextra -Werror -g -I main \
+  tests/host/test_wifi_qr.c main/net/wifi_qr.c -o "$out/test_wifi_qr"
+"$out/test_wifi_qr"
+cc -std=c11 -Wall -Wextra -Werror -I main \
+  tests/host/test_setup_portal.c main/net/setup_portal_protocol.c -o "$out/test_setup_portal"
+"$out/test_setup_portal"
 TZ=Europe/Berlin "$out/test_host"
 
 # C6 diagnostic snapshots: lifecycle/retry policy and versioned incident records, no radio.

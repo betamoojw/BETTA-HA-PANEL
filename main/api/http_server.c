@@ -13,15 +13,21 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_check.h"
 #include "esp_log.h"
+#include "lwip/inet.h"
+#include "lwip/sockets.h"
 
 #include "api/api_routes.h"
 #include "app_config.h"
-#include "webui_assets.h"
+#include "net/network_service.h"
+#include "net/setup_portal_protocol.h"
+#include "net/wifi_mgr.h"
 #include "util/log_tags.h"
+#include "webui_assets.h"
 
 #if CONFIG_APP_PANEL_S3_WS4
 #  include "esp_heap_caps.h"
@@ -29,7 +35,6 @@
 #  include "freertos/FreeRTOS.h"
 #  include "freertos/queue.h"
 #  include "freertos/task.h"
-#  include "lwip/sockets.h"
 #  include <stdatomic.h>
 #endif
 
@@ -193,6 +198,65 @@ static esp_err_t guarded_favicon_get_handler(httpd_req_t *req)
     return http_guard_handle(req, favicon_get_handler_impl);
 }
 
+static bool is_setup_ap_request(httpd_req_t *req, char ap_ip[INET_ADDRSTRLEN])
+{
+    if (!network_service_provisioning_required() || wifi_mgr_get_ap_ip(ap_ip, INET_ADDRSTRLEN) != ESP_OK)
+    {
+        return false;
+    }
+
+    /* The HTTP listener is shared with STA. Match the destination address, never the Host header. */
+    struct sockaddr_storage local = {0};
+    socklen_t len = sizeof(local);
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *) &local, &len) != 0)
+    {
+        return false;
+    }
+    struct in_addr ap_addr;
+    if (inet_pton(AF_INET, ap_ip, &ap_addr) != 1)
+    {
+        return false;
+    }
+    if (local.ss_family == AF_INET)
+    {
+        return ((const struct sockaddr_in *) &local)->sin_addr.s_addr == ap_addr.s_addr;
+    }
+#if CONFIG_LWIP_IPV6
+    if (local.ss_family == AF_INET6)
+    {
+        const struct in6_addr *addr = &((const struct sockaddr_in6 *) &local)->sin6_addr;
+        return IN6_IS_ADDR_V4MAPPED(addr) && memcmp(&addr->s6_addr[12], &ap_addr, sizeof(ap_addr)) == 0;
+    }
+#endif
+    return false;
+}
+
+static esp_err_t captive_probe_or_404(httpd_req_t *req, httpd_err_code_t error)
+{
+    char ap_ip[INET_ADDRSTRLEN];
+    if (req->method != HTTP_GET || !setup_portal_is_probe(req->uri) || !is_setup_ap_request(req, ap_ip))
+    {
+        httpd_resp_send_err(req, error, NULL);
+        return ESP_FAIL; /* Preserve the default 404 handler's connection close. */
+    }
+
+    char url[sizeof("http://255.255.255.255:65535/")];
+    if (APP_HTTP_PORT == 80)
+    {
+        snprintf(url, sizeof(url), "http://%s/", ap_ip);
+    }
+    else
+    {
+        snprintf(url, sizeof(url), "http://%s:%u/", ap_ip, (unsigned) APP_HTTP_PORT);
+    }
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", url);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_type(req, "text/plain");
+    /* iOS captive detection expects a response body along with the redirect. */
+    return httpd_resp_sendstr(req, "Open BETTA Wi-Fi setup");
+}
+
 esp_err_t http_server_start(void)
 {
     if (s_server != NULL)
@@ -263,6 +327,8 @@ esp_err_t http_server_start(void)
     }
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(s_server, &favicon_uri), TAG_HTTP, "register /favicon.ico");
     ESP_RETURN_ON_ERROR(api_routes_register(s_server), TAG_HTTP, "register api routes");
+    ESP_RETURN_ON_ERROR(httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, captive_probe_or_404), TAG_HTTP,
+                        "register setup probe handler");
 
     ESP_RETURN_ON_ERROR(api_remote_display_register(s_server), TAG_HTTP, "register live display");
 

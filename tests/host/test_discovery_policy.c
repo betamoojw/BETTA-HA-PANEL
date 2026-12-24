@@ -65,7 +65,7 @@ int main(void)
         assert(page == smaller[i]);
     }
     assert(ha_discovery_smaller_page(40) == 20);
-    ha_discovery_begin(&g, 100);
+    ha_discovery_begin(&g, 100, "light");
     uint32_t first = g.generation;
     assert(ha_discovery_accept_poll(&g, 0) && ha_discovery_accept_poll(&g, first));
     g.reason = HA_DISCOVERY_WAIT_INTERNAL;
@@ -75,7 +75,7 @@ int main(void)
     assert(!ha_discovery_matches(&g, first));
     assert(ha_discovery_accept_poll(&g, first)); /* Polls may read terminal state, never restart it. */
     assert(!ha_discovery_expire(&g, 90000)); /* Polling never reactivates timed-out work. */
-    ha_discovery_begin(&g, 90000); /* Explicit retry clears the previous error. */
+    ha_discovery_begin(&g, 90000, "light"); /* Explicit retry clears the previous error. */
     assert(g.active && !g.failed && !g.timed_out && g.generation != first);
     assert(!ha_discovery_matches(&g, first));
     assert(!ha_discovery_accept_poll(&g, first)); /* Old GET/DELETE cannot steal or cancel the retry. */
@@ -84,22 +84,32 @@ int main(void)
     uint32_t retry = g.generation;
     ha_discovery_cancel(&g);
     assert(!g.active && !g.failed && !ha_discovery_matches(&g, retry));
-    ha_discovery_begin(&g, 150001);
+    ha_discovery_begin(&g, 150001, "light");
     assert(!ha_discovery_matches(&g, retry)); /* Delayed result from same-query cancellation. */
     ha_discovery_fail(&g, HA_DISCOVERY_WAIT_PERMISSION);
     assert(g.failed && !g.active && !g.timed_out);
-    ha_discovery_begin(&g, 200000);
+    ha_discovery_begin(&g, 200000, "light");
     ha_discovery_finish(&g);
     assert(!g.active && !g.failed && g.reason == HA_DISCOVERY_WAIT_NONE);
-    ha_discovery_begin(&g, 300000);
+    ha_discovery_begin(&g, 300000, "light");
     for (int64_t now = 340000; now < 480000; now += 40000) {
         g.progress_ms = now;
         assert(!ha_discovery_expire(&g, now));
     }
     g.progress_ms = 479999;
     assert(ha_discovery_expire(&g, 480000)); /* Progress cannot extend the total deadline. */
+    /* Automatic vacuum suggestions must release the shared picker even with recent progress. */
+    ha_discovery_begin(&g, 500000, "vacuum_related");
+    uint32_t vacuum = g.generation;
+    g.progress_ms = 529999;
+    assert(!ha_discovery_expire(&g, 529999));
+    assert(ha_discovery_expire(&g, 530000));
+    assert(g.failed && g.timed_out && !ha_discovery_matches(&g, vacuum));
+    ha_discovery_begin(&g, 530001, "light");
+    assert(!ha_discovery_accept_poll(&g, vacuum));
+    assert(!ha_discovery_expire(&g, 560001));
     g.generation = UINT32_MAX;
-    ha_discovery_begin(&g, 1);
+    ha_discovery_begin(&g, 1, "light");
     assert(g.generation == 1);
     puts("discovery policy: board budgets, recovery, bounded waits, cancel, stale results and retry passed");
     return 0;

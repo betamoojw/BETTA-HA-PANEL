@@ -6,10 +6,11 @@
 #include "app_config.h"
 #include <string.h>
 
-void ha_discovery_begin(ha_discovery_guard_t *guard, int64_t now_ms)
+void ha_discovery_begin(ha_discovery_guard_t *guard, int64_t now_ms, const char *domain)
 {
     ha_discovery_cancel(guard);
     guard->active = true;
+    guard->total_ms = strcmp(domain, "vacuum_related") == 0 ? HA_DISCOVERY_VACUUM_MS : HA_DISCOVERY_TOTAL_MS;
     guard->started_ms = guard->progress_ms = now_ms;
 }
 
@@ -35,8 +36,10 @@ void ha_discovery_fail(ha_discovery_guard_t *guard, ha_discovery_wait_t reason)
 
 bool ha_discovery_expire(ha_discovery_guard_t *guard, int64_t now_ms)
 {
-    if (!guard->active || (now_ms - guard->progress_ms < HA_DISCOVERY_STALL_MS && now_ms - guard->started_ms < HA_DISCOVERY_TOTAL_MS))
+    if (!guard->active || (now_ms - guard->progress_ms < HA_DISCOVERY_STALL_MS && now_ms - guard->started_ms < guard->total_ms))
+    {
         return false;
+    }
     ha_discovery_fail(guard, guard->reason);
     guard->timed_out = true;
     return true;

@@ -388,6 +388,14 @@ static esp_err_t serialize_public_settings(const runtime_settings_t *settings, u
         goto oom;
     }
 
+    if (cJSON_AddBoolToObject(topbar, "sonos_alarm_visible", settings->topbar_sonos_alarm_visible) == NULL ||
+        cJSON_AddBoolToObject(topbar, "sonos_alarm_wake", settings->topbar_sonos_alarm_wake) == NULL ||
+        cJSON_AddStringToObject(topbar, "sonos_alarm_entity", settings->topbar_sonos_alarm_entity) == NULL ||
+        cJSON_AddStringToObject(topbar, "sonos_alarm_player", settings->topbar_sonos_alarm_player) == NULL)
+    {
+        goto oom;
+    }
+
     if (cJSON_AddNumberToObject(hardware, "active_brightness", settings->hardware_active_brightness_percent) == NULL)
     {
         goto oom;
@@ -659,6 +667,10 @@ static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, 
         }
         json_copy_string(topbar, "weather_entity_id", out->topbar_weather_entity_id, sizeof(out->topbar_weather_entity_id));
         json_copy_string(topbar, "stock_entity_id", out->topbar_stock_entity_id, sizeof(out->topbar_stock_entity_id));
+        json_copy_bool(topbar, "sonos_alarm_visible", &out->topbar_sonos_alarm_visible);
+        json_copy_bool(topbar, "sonos_alarm_wake", &out->topbar_sonos_alarm_wake);
+        json_copy_string(topbar, "sonos_alarm_entity", out->topbar_sonos_alarm_entity, sizeof(out->topbar_sonos_alarm_entity));
+        json_copy_string(topbar, "sonos_alarm_player", out->topbar_sonos_alarm_player, sizeof(out->topbar_sonos_alarm_player));
     }
     for (size_t i = 0; i < APP_TOPBAR_LEFT_SLOTS; i++)
     {
@@ -825,6 +837,7 @@ void runtime_settings_set_defaults(runtime_settings_t *out)
         return;
     }
     memset(out, 0, sizeof(*out));
+    out->topbar_sonos_alarm_wake = true;
     out->wifi_ipv4.enabled = true;
     out->ethernet_ipv4.enabled = true;
     /* Missing fields inherit this label. An explicitly saved empty string disables mDNS. */

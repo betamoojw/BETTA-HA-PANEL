@@ -16,6 +16,7 @@
 #include "ui/ui_display_protection.h"
 #include "ui/ui_i18n.h"
 #include "ui/ui_pages.h"
+#include "ui/ui_sonos_alarm.h"
 #include "util/coredump_archive.h"
 
 /* SDL supplies host waits. The fixture supplies FreeRTOS task names and owner snapshots. */
@@ -127,7 +128,7 @@ static unsigned s_warnings;
 static const bool s_alert_wifi_expected = true;
 static const bool s_alert_ha_expected = true;
 static const bool s_alert_mqtt_expected = false;
-static bool s_topbar_connected, s_topbar_synced, s_ha_alert;
+static bool s_topbar_connected, s_topbar_synced, s_ha_alert, s_alarm_connected;
 static int64_t s_now_ms = 30000;
 static lv_obj_t *s_refresh_label;
 static unsigned s_refreshes, s_frames;
@@ -147,6 +148,8 @@ void ui_alert_center_crash(unsigned index, const coredump_record_t *record) { (v
 static void ui_runtime_check_alerts(const char *entity_id) { assert(entity_id == NULL); }
 void ui_alert_center_refresh(uint64_t now_ms) { assert(now_ms == (uint64_t)s_now_ms); }
 void ui_pages_set_topbar_datetime(const struct tm *info) { assert(info != NULL); }
+
+void ui_sonos_alarm_tick(time_t now, bool connected) { (void)now; s_alarm_connected = connected; }
 
 void ui_pages_set_topbar_status(network_link_t link, bool connected, bool synced)
 {
@@ -201,6 +204,7 @@ static void expect_ha_tick(lv_display_t *display, bool connected, bool synced, b
 {
     make_refresh_due();
     run_refresh(display);
+    assert(s_alarm_connected == (connected && synced));
     assert(s_topbar_connected == connected && s_topbar_synced == synced && s_ha_alert == alert);
 }
 

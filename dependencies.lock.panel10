@@ -60,7 +60,7 @@ dependencies:
       type: service
     version: 0.5.3
   espressif/dl_fft:
-    component_hash: 965be7152132b365061abf5fc5fc7b85e525f73b94a204cdda61cfe9572c0d77
+    component_hash: 9b7287ae3e8a23ec55b7ce325cdbf9f9c06243eacacbea77235220ca95f30ca0
     dependencies:
     - name: idf
       require: private
@@ -68,7 +68,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com
       type: service
-    version: 0.8.0
+    version: 0.8.1
   espressif/eppp_link:
     component_hash: c1369b37f2b0b427b198ae14e07e7547d3da92b95fe4dc7f949e5de560b35f21
     dependencies:
@@ -308,7 +308,7 @@ dependencies:
       type: service
     version: 1.0.1
   espressif/esp_lvgl_adapter:
-    component_hash: 7bfa668eedea60ef8cca85d374355ee4882a20095d87537b37b96dfca2c94ef8
+    component_hash: d847dad12740c7537d65043171843d70ec490c492c7df9cf3a6915d85f761c37
     dependencies:
     - name: espressif/button
       registry_url: https://components.espressif.com
@@ -344,7 +344,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 0.7.9
+    version: 0.8.0~1
   espressif/esp_mmap_assets:
     component_hash: 42310c362596de2a37248c2937b1754bc29cd0356b9839e2a77cf791e6bcdde1
     dependencies:
@@ -451,7 +451,7 @@ dependencies:
     - esp32s31
     version: 2.6.0
   espressif/esp_websocket_client:
-    component_hash: dc00233af846f3a744ada283a300e0d586040aadc3ee67361645ecdce4523672
+    component_hash: 5a1afd42ebf82269a50245fcc163c69e1b71b3c9d920836d8ddcc47cbadac398
     dependencies:
     - name: idf
       require: private
@@ -459,7 +459,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.8.0
+    version: 1.9.0
   espressif/esp_wifi_remote:
     component_hash: faa185898a843b9d7d0456e4094a3b5f1491a48ddd57ce0e5179e13ac6243f2c
     dependencies:
@@ -567,7 +567,7 @@ dependencies:
       type: service
     version: 1.15.1
   espressif/mqtt:
-    component_hash: fb18bc3b65aa8c94693a9811ffc322cca8a65d92d5ec84983d3e385080e3969c
+    component_hash: ffe3c2866ca7c7db72b93ce6103026036ad21f6fa6efe03ae68d054f2cc4e18d
     dependencies:
     - name: idf
       require: private
@@ -575,7 +575,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.1.0
+    version: 1.2.0
   espressif/qoi:
     component_hash: a6ba68ee51fabb676458c70b5203e4322b00eabaceecbc969bde360e41d4e304
     dependencies:
@@ -656,7 +656,7 @@ dependencies:
       type: idf
     version: 6.1.1
   joltwallet/littlefs:
-    component_hash: e1a0f4a6adf821759cb34703a91107bbdce5d7ff6f4728f40ab012bb87842974
+    component_hash: 98b5f96bcfbbfad65630fc3c47374e1b0da438c85432f76c7f4676010247576b
     dependencies:
     - name: idf
       require: private
@@ -664,9 +664,9 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.23.1
+    version: 1.23.4
   lvgl/lvgl:
-    component_hash: 7d82410747bbfb319531449749e940f440f8414f041f9eaba13f0d1dd7f58cdd
+    component_hash: 86513f796e0ea4ffdff9f59463996e174aa76ffcd45ff2456f425db0ef6c722b
     dependencies:
     - name: espressif/freetype
       registry_url: https://components.espressif.com
@@ -695,7 +695,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 9.6.0~1
+    version: 9.6.1
   waveshare/esp32_p4_wifi6_touch_lcd_x:
     dependencies:
     - name: espressif/esp_codec_dev
@@ -707,7 +707,7 @@ dependencies:
       version: ^1
     - name: espressif/esp_lvgl_adapter
       public: true
-      version: 0.7.9
+      version: 0.8.0~1
     - name: idf
       version: '>=5.5'
     - name: lvgl/lvgl
@@ -726,7 +726,7 @@ dependencies:
     - esp32p4
     version: 2.0.3
   waveshare/esp_lcd_ili9881c:
-    component_hash: 3150ce0151872e7d2b2ad03a3ce4f3a95b3598d7786d13c6a478c6835a9b423d
+    component_hash: 8c5a1ceb7fa0113225d9a3d4ac5e8c221e2e3ef0fb336dafa8ce3138bdf86e4a
     dependencies:
     - name: espressif/cmake_utilities
       registry_url: https://components.espressif.com
@@ -744,7 +744,7 @@ dependencies:
       type: service
     targets:
     - esp32p4
-    version: 2.0.0
+    version: 2.1.1
 direct_dependencies:
 - 78/esp-opus
 - esp_knx_ip
@@ -771,6 +771,6 @@ direct_dependencies:
 - joltwallet/littlefs
 - lvgl/lvgl
 - waveshare/esp32_p4_wifi6_touch_lcd_x
-manifest_hash: ce1556d05c667064f69616baa767a9ca65eab5cc1c692fdd2d171c52687946f2
+manifest_hash: b92a37849963d2c8a4b6702ea94a3a0150f33f661925eb5adc898c72a0f73c86
 target: esp32p4
 version: 3.0.0

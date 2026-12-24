@@ -480,6 +480,7 @@
       }
     },
     "solar": {
+      "baseline": "Référence",
       "rest": "Reste",
       "today": "Aujourd'hui",
       "tomorrow": "Demain",
@@ -717,7 +718,40 @@
         "ssid": "SSID"
       }
     },
+    "sonos_alarm": {
+      "at_time": "Heure programmée",
+      "changed": "Alarme modifiée dans Sonos. Fermez et rouvrez.",
+      "close": "Fermer",
+      "daily": "Tous les jours",
+      "enabled": "Alarme activée",
+      "failed": "Sonos n’a pas confirmé la modification",
+      "grouped": "Désactivez les pièces groupées dans Sonos",
+      "last_seen": "Dernière confirmation",
+      "next": "Prochaine alarme",
+      "none": "Aucune alarme à venir",
+      "once": "Une fois",
+      "repeat": "Répéter",
+      "repeat_hint": "L’heure s’applique à tous les jours choisis. Modifiez les jours dans Sonos.",
+      "save": "Enregistrer l’alarme",
+      "saved": "Enregistrée dans Sonos",
+      "saving": "En attente de Sonos…",
+      "stop": "Arrêter la lecture Sonos",
+      "stop_failed": "Impossible d’arrêter la lecture",
+      "time": "Heure de l’alarme",
+      "title": "Alarme Sonos",
+      "today": "Aujourd’hui",
+      "tomorrow": "Demain",
+      "unavailable": "Alarme Sonos indisponible",
+      "unknown_repeat": "Indisponible",
+      "volume": "Volume de l’alarme",
+      "weekdays": "Du lundi au vendredi"
+    },
+    "media_state": {
+      "buffering": "Mise en mémoire tampon",
+      "standby": "En veille"
+    },
     "boot": {
+      "wifi_qr_hint": "Scannez avec votre téléphone pour vous connecter",
       "initializing_system": "Initialisation du systeme",
       "initializing_wifi": "Initialisation Wi-Fi",
       "initializing_ethernet": "Initialisation Ethernet",

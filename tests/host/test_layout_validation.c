@@ -112,8 +112,7 @@ void test_layout(void)
     expect_valid("auto forecast", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":0,%s", forecast_rect));
     expect_valid("six days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":6,%s", forecast_rect));
     expect_valid("seven days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":7,%s", forecast_rect));
-    expect_valid("solar seven days with day 6 and 7", W("\"type\":\"solar_forecast\",\"entity_id\":\"sensor.a\",\"forecast_day_6_entity_id\":\"sensor.d6\",\"forecast_day_7_entity_id\":\"sensor.d7\",\"forecast_days\":7,%s", forecast_rect));
-    expect_invalid("solar day 7 needs a sensor", W("\"type\":\"solar_forecast\",\"entity_id\":\"sensor.a\",\"forecast_day_7_entity_id\":\"light.d7\",%s", forecast_rect), "forecast_day_7_entity_id");
+#include "layout_solar_forecast_cases.inc"
     expect_invalid("fractional days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":2.5,%s", forecast_rect), "forecast_days");
     expect_invalid("too many days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":8,%s", forecast_rect), "forecast_days");
     expect_invalid("string days", W("\"type\":\"weather_tile\",\"entity_id\":\"weather.a\",\"forecast_days\":\"auto\",%s", forecast_rect), "forecast_days");

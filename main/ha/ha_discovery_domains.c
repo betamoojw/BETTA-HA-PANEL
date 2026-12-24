@@ -13,17 +13,38 @@
 
 /* Domains the editor may request directly (entity pickers per widget type). */
 static const char *const s_domains[] = {
-    "light",         "sensor",         "switch",
-    "weather",       "climate",        "todo",
-    "media_player",  "vacuum",         "cover",
-    "fan",           "camera",         "number",
-    "input_boolean", "binary_sensor",  "select",
-    "input_select",  "input_datetime", "time",
-    "date",          "datetime",       "image",
-    "scene",         "script",         "button",
-    "event",         "lock",           "alarm_control_panel",
-    "input_button",  "room", /* pseudo domain: the entities of a room card, per area */
-    "any",                   /* pseudo domain: every entity the tiles can show (add from an entity) */
+    "light",
+    "sensor",
+    "switch",
+    "weather",
+    "climate",
+    "todo",
+    "media_player",
+    "vacuum",
+    "cover",
+    "fan",
+    "camera",
+    "number",
+    "input_boolean",
+    "binary_sensor",
+    "select",
+    "input_select",
+    "input_datetime",
+    "time",
+    "date",
+    "datetime",
+    "image",
+    "scene",
+    "script",
+    "button",
+    "event",
+    "lock",
+    "alarm_control_panel",
+    "input_button",
+    "sonos_alarm",    /* Sonos alarm switches and their players */
+    "vacuum_related", /* optional sources for one registered vacuum */
+    "room",           /* pseudo domain: the entities of a room card, per area */
+    "any",            /* pseudo domain: every entity the tiles can show (add from an entity) */
 };
 
 /* "any": the domains of the widget types, for adding a widget from an entity. */
@@ -89,6 +110,14 @@ bool ha_discovery_entity_matches(const char *entity_id, const char *domain)
     if (strcmp(checked, "any") == 0)
     {
         return entity_in_list(entity_id, s_any_domains, COUNT(s_any_domains));
+    }
+    if (strcmp(checked, "sonos_alarm") == 0)
+    {
+        return entity_in_domain(entity_id, "switch") || entity_in_domain(entity_id, "media_player");
+    }
+    if (strcmp(checked, "vacuum_related") == 0)
+    {
+        return entity_in_domain(entity_id, "image") || entity_in_domain(entity_id, "select") || entity_in_domain(entity_id, "sensor");
     }
     if (strcmp(checked, "room") == 0)
     {

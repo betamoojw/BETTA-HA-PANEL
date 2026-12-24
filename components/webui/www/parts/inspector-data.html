@@ -4,7 +4,7 @@
               <details class="inspector-group" open>
                 <summary><span id="inspectorGroupDataLabel">Data</span></summary>
                 <div class="inspector-group-body">
-                  <label><span id="fTitleLabel">Name</span> <input id="fTitle" type="text" /></label>
+                  <label><span id="fTitleLabel">Name</span> <input id="fTitle" type="text" aria-labelledby="fTitleLabel" /></label>
                     <label class="row">
                       <input id="fShowName" type="checkbox" checked />
                       <span id="fShowNameLabel">Show name</span>
@@ -510,6 +510,9 @@
                     </label>
                     <label><span id="fSolarForecastBarMaxLabel">Bar max (kWh)</span>
                       <input id="fSolarForecastBarMax" type="number" min="0" step="0.1" placeholder="auto" />
+                    </label>
+                    <label><span id="fSolarForecastBaselineLabel">Baseline consumption (kWh/day)</span>
+                      <input id="fSolarForecastBaseline" type="number" min="0" step="0.1" placeholder="off" />
                     </label>
                   </div>
                 </div>

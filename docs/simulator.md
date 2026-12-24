@@ -19,7 +19,7 @@ board driver or touch, and widget actions send nothing.
     sudo apt install cmake build-essential libsdl2-dev pkg-config git
     ```
 
-CMake 3.21+, no ESP-IDF. LVGL and cJSON come from `managed_components/`, otherwise CMake fetches LVGL v9.6.0 and
+CMake 3.21+, no ESP-IDF. LVGL and cJSON come from `managed_components/`, otherwise CMake fetches LVGL v9.6.1 and
 cJSON v1.7.19 on the first configure (network needed) into `build/simulator/`. LVGL's SDL driver uses the SDL2 API;
 `sdl2-compat` provides it on macOS.
 

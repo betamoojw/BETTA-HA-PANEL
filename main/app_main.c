@@ -72,6 +72,7 @@
 #include "ui/ui_memory.h"
 #include "ui/ui_remote_display.h"
 #include "ui/ui_runtime.h"
+#include "ui/ui_wifi_setup_screen.h"
 #include "util/boot_guard.h"
 #include "util/coredump_archive.h"
 #include "util/coredump_report.h"
@@ -116,46 +117,7 @@ static void app_show_wifi_setup_screen(const char *saved_ssid)
 
     const char *ap_ssid = wifi_mgr_get_setup_ap_ssid();
 
-    char ssid_line[64] = {0};
-    char password_line[64] = {0};
-    char url_line[64] = {0};
-    snprintf(ssid_line, sizeof(ssid_line), "%s: %s", ui_i18n_get("topbar.ap", "AP"), ap_ssid);
-    const char *generated_password = wifi_mgr_get_setup_ap_password();
-    if (*generated_password)
-    {
-        snprintf(password_line, sizeof(password_line), "%s: %s", ui_i18n_get("boot.setup_ap_password", "Password"), generated_password);
-    }
-    snprintf(url_line, sizeof(url_line), "http://%s", ap_ip);
-
-    ui_boot_splash_set_title(ui_i18n_get("boot.wifi_setup_title", "Wi-Fi Setup"));
-    ui_boot_splash_set_status_layout(true, 520, 0);
-    ui_boot_splash_clear_status();
-    ui_boot_splash_set_progress(100);
-    if (saved_ssid != NULL && saved_ssid[0] != '\0')
-    {
-        /* A saved network that does not answer: say so, and name both ways out (the panel keeps trying by itself). */
-        char saved_line[64] = {0};
-        char setup_line[64] = {0};
-        snprintf(saved_line, sizeof(saved_line), "%s: %s", ui_i18n_get("boot.wifi_unreachable", "Wi-Fi not reachable"), saved_ssid);
-        snprintf(setup_line, sizeof(setup_line), "%s %s", ui_i18n_get("boot.wifi_or_setup", "Or set up again, AP:"), ap_ssid);
-        ui_boot_splash_set_status(saved_line);
-        ui_boot_splash_set_status(ui_i18n_get("boot.wifi_auto_reconnect", "Reconnects automatically when it is back"));
-        ui_boot_splash_set_status(setup_line);
-        if (password_line[0])
-        {
-            ui_boot_splash_set_status(password_line);
-        }
-        ui_boot_splash_set_status(url_line);
-        return;
-    }
-    ui_boot_splash_set_status(ui_i18n_get("boot.wifi_credentials_missing", "Wi-Fi credentials missing"));
-    ui_boot_splash_set_status(ssid_line);
-    if (password_line[0])
-    {
-        ui_boot_splash_set_status(password_line);
-    }
-    ui_boot_splash_set_status(ui_i18n_get("boot.open_editor", "Open BETTA Editor:"));
-    ui_boot_splash_set_status(url_line);
+    ui_wifi_setup_screen_show(saved_ssid, ap_ssid, wifi_mgr_get_setup_ap_password(), ap_ip, wifi_mgr_is_setup_ap_active());
 }
 
 /** @brief Open NVS and retry after erasure only for the two recoverable initialization errors. */

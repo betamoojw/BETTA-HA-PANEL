@@ -44,6 +44,7 @@ uint16_t ui_pages_count(void);
 void ui_pages_set_topbar_status(network_link_t link, bool api_connected, bool api_initial_sync_done);
 /** @brief Sample the top-bar signal when requested. Call outside the display lock. */
 void ui_pages_process_wifi_signal(void);
+void ui_pages_set_topbar_sonos_alarm_visible(bool visible);
 void ui_pages_set_topbar_datetime(const struct tm *timeinfo);
 void ui_pages_set_clock_24h(bool format_24h);
 /* Yellow alert action, set only by the UI task/display-lock holder. */

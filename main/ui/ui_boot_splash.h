@@ -35,6 +35,9 @@ void ui_boot_splash_set_status_layout(bool centered, uint16_t width, int16_t x_o
 void ui_boot_splash_set_status_x_offset(int16_t x_offset);
 /** @brief Switch to manual progress, clamped to 100%, without disabling deferred dismissal. */
 void ui_boot_splash_set_progress(uint8_t progress_percent);
+/* Switches to the setup layout: a QR code for payload with hint below it, between title and status lines; emblem and
+ * progress bar are hidden. The payload contains the setup password and is never logged. */
+void ui_boot_splash_set_wifi_qr(const char *payload, const char *hint);
 /** @brief Request dismissal on the LVGL task, allowing the minimum show time to elapse. */
 void ui_boot_splash_request_hide(void);
 /** @brief Attempt synchronous dismissal without holding the display lock during the minimum-show wait.

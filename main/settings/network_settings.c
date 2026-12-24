@@ -133,7 +133,7 @@ bool network_settings_json_text(const char *text, size_t size)
     return true;
 }
 
-static network_field_error_t read_profile(const cJSON *obj, ipv4_profile_t *profile, bool eth)
+static network_field_error_t read_profile(const cJSON *obj, ipv4_profile_t *profile, bool eth, bool from_storage)
 {
     if (!obj)
     {
@@ -186,6 +186,18 @@ static network_field_error_t read_profile(const cJSON *obj, ipv4_profile_t *prof
                 return (network_field_error_t) {s_fields[eth][i], i == 1 ? "invalid_netmask" : "invalid_ipv4"};
             }
             *values[i] = address;
+        }
+    }
+    /* Older releases allowed these values. Keep saved profiles readable, but reject them on edits. */
+    if (!from_storage && profile->enabled && profile->static_ip && network_ipv4_host_valid(profile->address, profile->netmask))
+    {
+        for (size_t i = 3; i < sizeof(values) / sizeof(*values); ++i)
+        {
+            uint32_t dns = *values[i];
+            if (dns && !((dns ^ profile->address) & profile->netmask) && !network_ipv4_host_valid(dns, profile->netmask))
+            {
+                return (network_field_error_t) {s_fields[eth][i], "invalid_host"};
+            }
         }
     }
     return (network_field_error_t) {0};
@@ -288,10 +300,10 @@ network_field_error_t network_settings_read(const cJSON *root, runtime_settings_
     {
         return (network_field_error_t) {"ethernet.ipv4", "unknown_field"};
     }
-    network_field_error_t error = read_profile(cJSON_GetObjectItemCaseSensitive(wifi, "ipv4"), &settings->wifi_ipv4, false);
+    network_field_error_t error = read_profile(cJSON_GetObjectItemCaseSensitive(wifi, "ipv4"), &settings->wifi_ipv4, false, from_storage);
     if (!error.code)
     {
-        error = read_profile(cJSON_GetObjectItemCaseSensitive(eth, "ipv4"), &settings->ethernet_ipv4, true);
+        error = read_profile(cJSON_GetObjectItemCaseSensitive(eth, "ipv4"), &settings->ethernet_ipv4, true, from_storage);
     }
     if (!error.code)
     {

@@ -19,7 +19,9 @@ export function boundEditor({ elements = {}, bind = true } = {}) {
     for (const key of Object.keys(el)) {
       if (Array.isArray(el[key])) continue;
       const listeners = new Map();
-      el[key] = { value: "", checked: false, style: {}, dataset: {},
+      el[key] = { value: "", checked: false, style: {}, dataset: {}, attrs: {},
+        replaceChildren(...children) { this.children = children; },
+        setAttribute(name, value) { this.attrs[name] = String(value); },
         classList: { toggle() {}, add() {}, remove() {} },
         addEventListener(name, callback) { listeners.set(name, [...(listeners.get(name) || []), callback]); },
         dispatchEvent(event) { for (const fn of listeners.get(event.type) || []) fn({ target: this }); },

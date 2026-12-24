@@ -53,14 +53,19 @@ int main(void)
     assert(!strcmp(batch[0].entity_id, "sensor.c") && !strcmp(batch[1].entity_id, "sensor.b"));
     ha_state_version_t delivered;
     assert(ha_model_get_state_versioned("sensor.b", &sample, &delivered));
+    char name[16] = "cached";
     mutex_busy = true;
+    assert(ha_model_try_get_entity_name("sensor.b", name, sizeof(name)) == ESP_ERR_TIMEOUT);
+    assert(!strcmp(name, "cached"));
+    assert(ha_model_try_get_state_versioned("sensor.c", &sample, &delivered) == ESP_ERR_TIMEOUT);
+    assert(delivered.revision == batch[1].version.revision);
     assert(ha_model_try_get_state("sensor.c", &sample) == ESP_ERR_TIMEOUT);
     assert(strcmp(sample.entity_id, "sensor.b") == 0);
     mutex_busy = false;
     assert(ha_model_try_get_state("sensor.c", &sample) == ESP_OK);
     assert(strcmp(sample.entity_id, "sensor.c") == 0);
     assert(ha_model_try_get_state("sensor.missing", &sample) == ESP_ERR_NOT_FOUND);
-    assert(ha_model_try_get_state("sensor.b", &sample) == ESP_OK);
+    assert(ha_model_try_get_state_versioned("sensor.b", &sample, &delivered) == ESP_OK);
     ui_applied_state_t seen = {.revision = delivered.revision, .valid = true};
     assert(ui_model_already_applied(&seen, batch[1].version.revision));
     assert(delivered.slot == batch[1].version.slot && !strcmp(sample.state, "2"));
@@ -68,6 +73,8 @@ int main(void)
     assert(ha_model_upsert_state(&sample) == ESP_OK);
     assert(ha_model_state_revision() == cursor); /* Identical state is not another recovery job. */
     assert(ha_model_set_entity_name("sensor.b", "New name") == ESP_OK);
+    assert(ha_model_try_get_entity_name("sensor.b", name, sizeof(name)) == ESP_OK);
+    assert(!strcmp(name, "New name"));
     assert(ha_model_changes(cursor, batch, 2, &count, &next) == ESP_OK && count == 1);
     assert(!strcmp(batch[0].entity_id, "sensor.b"));
     assert(!ui_model_already_applied(&seen, batch[0].version.revision));

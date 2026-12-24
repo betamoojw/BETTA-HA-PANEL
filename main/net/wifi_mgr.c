@@ -34,6 +34,7 @@
 #include "net/network_service.h"
 #include "net/network_support.h"
 #include "net/setup_passphrase.h"
+#include "net/setup_portal_dns.h"
 #include "net/wifi_diag_store.h"
 
 #if CONFIG_ESP_HOSTED
@@ -189,6 +190,20 @@ static void wifi_mgr_reset_reconnect_state(void)
     s_pending_reconnect_reason = 0;
 }
 
+/* The portal belongs only to a recovery AP. Rebind when a station or Ethernet lease moves the AP to another subnet. */
+static void wifi_mgr_sync_setup_dns(bool active)
+{
+    esp_err_t err = setup_portal_dns_stop();
+    if (err == ESP_OK && active && !s_management_ap)
+    {
+        err = setup_portal_dns_start(s_wifi_ap_netif);
+    }
+    if (err != ESP_OK)
+    {
+        ESP_LOGW(TAG_WIFI, "Setup portal DNS unavailable: %s", esp_err_to_name(err));
+    }
+}
+
 static void wifi_mgr_set_setup_ap_state(bool active, const char *ssid)
 {
     s_setup_ap_active = active;
@@ -198,6 +213,7 @@ static void wifi_mgr_set_setup_ap_state(bool active, const char *ssid)
     }
     else
     {
+        wifi_mgr_sync_setup_dns(false);
         s_setup_ap_ssid[0] = '\0';
         s_setup_ap_password[0] = '\0';
     }
@@ -267,7 +283,7 @@ static void wifi_mgr_set_country_code_from_input(const char *country_code)
 
     if (!wifi_mgr_normalize_country_code(source, normalized, sizeof(normalized)))
     {
-        strlcpy(normalized, "US", sizeof(normalized));
+        strlcpy(normalized, "DE", sizeof(normalized));
     }
     strlcpy(s_wifi_country_code, normalized, sizeof(s_wifi_country_code));
 }
@@ -2015,6 +2031,7 @@ static esp_err_t wifi_mgr_start_ap_locked(const wifi_mgr_ap_config_t *cfg)
         return ESP_ERR_TIMEOUT;
     }
     ESP_RETURN_ON_ERROR(s_ap_dhcp_error, TAG_WIFI, "start AP DHCP server");
+    wifi_mgr_sync_setup_dns(true);
     c6_memory_allow(!s_c6_update_deferred);
     ESP_LOGI(TAG_WIFI, "Local AP active");
     return ESP_OK;
@@ -2057,6 +2074,7 @@ esp_err_t wifi_mgr_readdress_ap(uint32_t address)
     if (s_setup_ap_active)
     {
         s_ap_dhcp_error = err;
+        wifi_mgr_sync_setup_dns(err == ESP_OK);
     }
     if (err == ESP_OK && s_ap_clients)
     {
@@ -2311,9 +2329,10 @@ esp_err_t wifi_mgr_get_sta_rssi(int8_t *out_rssi_dbm)
 #endif
 }
 
-esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, size_t *out_count)
+esp_err_t wifi_mgr_scan(const char *country_code, wifi_mgr_scan_result_t *results, size_t max_results, size_t *out_count)
 {
 #if !SOC_WIFI_SUPPORTED && !CONFIG_ESP_HOSTED
+    (void) country_code;
     (void) results;
     (void) max_results;
     if (out_count != NULL)
@@ -2383,6 +2402,7 @@ esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, siz
     s_wifi_scan_last_status = 0;
 
     bool scan_started = false;
+    bool restore_country = false;
     if (restore_mode)
     {
         err = esp_wifi_set_mode(scan_mode);
@@ -2399,6 +2419,20 @@ esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, siz
     }
     (void) wifi_mgr_apply_country_code();
     err = ESP_OK;
+    /* Scan with the country entered during setup, without persisting an unsaved change. */
+    char scan_country[APP_WIFI_COUNTRY_CODE_MAX_LEN] = {0};
+    if (wifi_mgr_normalize_country_code(country_code, scan_country, sizeof(scan_country)) && strcmp(scan_country, s_wifi_country_code) != 0)
+    {
+        esp_err_t country_err = esp_wifi_set_country_code(scan_country, true);
+        if (country_err == ESP_OK)
+        {
+            restore_country = true;
+        }
+        else
+        {
+            ESP_LOGW(TAG_WIFI, "Scan keeps country %s, %s rejected: %s", s_wifi_country_code, scan_country, esp_err_to_name(country_err));
+        }
+    }
 
     if (wait_for_sta_start)
     {
@@ -2514,6 +2548,10 @@ cleanup:
     if (scan_started && err != ESP_OK)
     {
         (void) esp_wifi_scan_stop();
+    }
+    if (restore_country)
+    {
+        (void) wifi_mgr_apply_country_code();
     }
 
     if (restore_mode)

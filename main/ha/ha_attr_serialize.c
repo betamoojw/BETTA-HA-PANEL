@@ -427,6 +427,13 @@ bool ha_client_serialize_media_player_attrs_compact(cJSON *src_attrs, char *out_
     bool any = false;
     any |= ha_client_copy_attr_dup(compact, "device_class", src_attrs, "device_class");             /* Inspector metadata */
     any |= ha_client_copy_attr_dup(compact, "supported_features", src_attrs, "supported_features"); /* the room card gates Play/Pause */
+    /* The alarm offers Stop only for an explicitly ungrouped player. Grouped
+     * players need no member list in the compact state. */
+    const cJSON *members = cJSON_GetObjectItemCaseSensitive(src_attrs, "group_members");
+    if (cJSON_IsArray(members) && cJSON_GetArraySize(members) <= 1)
+    {
+        any |= ha_client_copy_attr_dup(compact, "group_members", src_attrs, "group_members");
+    }
     cJSON *volume_level = cJSON_GetObjectItemCaseSensitive(src_attrs, "volume_level");
     if (cJSON_IsNumber(volume_level))
     {
@@ -849,7 +856,9 @@ bool ha_client_serialize_light_attrs_compact(cJSON *src_attrs, char *out_json, s
 
     const char *effect = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src_attrs, "effect"));
     if (effect != NULL && strlen(effect) < HA_CONTROL_OPTION_LEN)
+    {
         any |= ha_client_copy_attr_dup(compact, "effect", src_attrs, "effect");
+    }
     ha_control_options_copy(compact, src_attrs, "effect_list");
     any |= cJSON_GetObjectItemCaseSensitive(compact, "effect_list") != NULL;
 
@@ -867,16 +876,22 @@ bool ha_client_serialize_light_attrs_compact(cJSON *src_attrs, char *out_json, s
 bool ha_client_serialize_vacuum_attrs_compact(cJSON *src_attrs, char *out_json, size_t out_json_size)
 {
     if (!cJSON_IsObject(src_attrs) || out_json == NULL || out_json_size == 0)
+    {
         return false;
+    }
     cJSON *compact = cJSON_CreateObject();
     if (compact == NULL)
+    {
         return false;
+    }
     static const char *const keys[] = {"supported_features", "fan_speed"};
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
     {
         const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src_attrs, keys[i]));
         if (value != NULL && strlen(value) >= HA_CONTROL_OPTION_LEN)
+        {
             continue;
+        }
         (void) ha_client_copy_attr_dup(compact, keys[i], src_attrs, keys[i]);
     }
     ha_control_options_copy(compact, src_attrs, "fan_speed_list");

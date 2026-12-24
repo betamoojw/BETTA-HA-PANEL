@@ -195,16 +195,16 @@ acceptance must still exercise language switching and translation export.
 ## Panel10 Chinese font compression
 
 Panel10 and both ETH-2RO profiles embed the Chinese TrueType subset for the panel catalogs as a zlib
-stream. The subset contains 989 codepoints, including 慢 (U+6162) for the
-assistant. Its 289,640 bytes compress to 190,441 bytes with Zopfli, saving
-99,199 bytes before decoder code and alignment. Other boards and the simulator use the
+stream. The subset contains 996 codepoints, including 慢 (U+6162) for the
+assistant. Its 292,680 bytes compress to 192,434 bytes with Zopfli, saving
+100,246 bytes before decoder code and alignment. Other boards and the simulator use the
 original font array. Source attribution and the SIL OFL license are in
 `main/ui/fonts/`.
 
 The first text-font setup requests its CJK fallback, even with English selected,
-and expands one 289,640-byte PSRAM buffer shared by every size for the boot
+and expands one 292,680-byte PSRAM buffer shared by every size for the boot
 lifetime. With Panel10's read-only-data-in-PSRAM profile the compressed copy
-also occupies PSRAM. The CJK face alone adds an estimated 190,441 bytes plus
+also occupies PSRAM. The CJK face alone adds an estimated 192,434 bytes plus
 alignment, with temporary zlib work memory during decoding.
 
 The decoder requires a complete zlib stream, exact expanded length, no trailing

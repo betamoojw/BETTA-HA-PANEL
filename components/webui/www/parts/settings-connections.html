@@ -34,11 +34,12 @@
                   <input id="settingsWifiSsid" type="text" placeholder="MyWiFi" maxlength="32" aria-describedby="settingsWifiCredentialError" />
                 </label>
                 <label class="field-xs"><span id="settingsWifiCountryCodeLabel">Country Code</span>
-                  <input id="settingsWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="US" maxlength="2" aria-describedby="settingsWifiCredentialError" />
+                  <input id="settingsWifiCountryCode" type="text" list="wifiCountryCodeList" placeholder="DE" maxlength="2" aria-describedby="settingsWifiCredentialError" />
                 </label>
               </div>
               <label class="field-md"><span id="settingsWifiBssidLabel">BSSID Lock (optional)</span>
-                <input id="settingsWifiBssid" type="text" placeholder="AA:BB:CC:DD:EE:FF" maxlength="17" aria-describedby="settingsWifiCredentialError" />
+                <input id="settingsWifiBssid" type="text" list="settingsWifiAccessPoints" placeholder="AA:BB:CC:DD:EE:FF" maxlength="17" aria-describedby="settingsWifiCredentialError" />
+                <datalist id="settingsWifiAccessPoints"></datalist>
               </label>
               <div class="row">
                 <button id="scanWifiBtn" class="btn small" type="button">Scan Wi-Fi</button>

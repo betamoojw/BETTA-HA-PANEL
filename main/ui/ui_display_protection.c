@@ -297,7 +297,7 @@ bool ui_display_protection_refresh_appearance(void)
     return s_state != SAVER_CLOCK || s_settings.clock.style != DISPLAY_CLOCK_FLIP || prepare_flip_clock();
 }
 
-static void hide_overlay(void)
+static void hide_overlay_with_wake(bool wake)
 {
     if (!s_ready || s_state == SAVER_ACTIVE)
     {
@@ -331,7 +331,26 @@ static void hide_overlay(void)
     __atomic_store_n(&s_state, SAVER_ACTIVE, __ATOMIC_RELAXED);
     __atomic_store_n(&s_overlay_active, false, __ATOMIC_RELAXED);
     s_handled_activity_ms = __atomic_load_n(&s_last_activity_ms, __ATOMIC_RELAXED);
-    display_note_activity();
+    if (wake)
+    {
+        display_note_activity();
+    }
+}
+
+static void hide_overlay(void)
+{
+    hide_overlay_with_wake(true);
+}
+
+bool ui_display_protection_prepare_alarm(void)
+{
+    if (s_state == SAVER_TEST || s_touch_pending)
+    {
+        return false;
+    }
+    hide_overlay_with_wake(false);
+    (void) ui_display_protection_note_activity();
+    return true;
 }
 
 static void overlay_event(lv_event_t *event)

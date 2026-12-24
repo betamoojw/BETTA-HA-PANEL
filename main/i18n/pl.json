@@ -480,6 +480,7 @@
       }
     },
     "solar": {
+      "baseline": "Poziom bazowy",
       "rest": "Reszta",
       "today": "Dziś",
       "tomorrow": "Jutro",
@@ -717,7 +718,40 @@
         "ssid": "SSID"
       }
     },
+    "sonos_alarm": {
+      "at_time": "Ustawiona godzina alarmu",
+      "changed": "Alarm zmieniono w Sonos. Zamknij i otwórz ponownie.",
+      "close": "Zamknij",
+      "daily": "Codziennie",
+      "enabled": "Alarm włączony",
+      "failed": "Sonos nie potwierdził zmiany",
+      "grouped": "Wyłącz zgrupowane pokoje w Sonos",
+      "last_seen": "Ostatnie potwierdzenie",
+      "next": "Następny alarm",
+      "none": "Brak nadchodzących alarmów",
+      "once": "Jednorazowo",
+      "repeat": "Powtarzaj",
+      "repeat_hint": "Godzina dotyczy wszystkich wybranych dni. Zmień dni w Sonos.",
+      "save": "Zapisz alarm",
+      "saved": "Zapisano w Sonos",
+      "saving": "Oczekiwanie na Sonos…",
+      "stop": "Zatrzymaj odtwarzanie Sonos",
+      "stop_failed": "Nie można zatrzymać odtwarzania",
+      "time": "Godzina alarmu",
+      "title": "Alarm Sonos",
+      "today": "Dzisiaj",
+      "tomorrow": "Jutro",
+      "unavailable": "Alarm Sonos niedostępny",
+      "unknown_repeat": "Niedostępne",
+      "volume": "Głośność alarmu",
+      "weekdays": "Od poniedziałku do piątku"
+    },
+    "media_state": {
+      "buffering": "Buforowanie",
+      "standby": "Czuwanie"
+    },
     "boot": {
+      "wifi_qr_hint": "Zeskanuj aparatem telefonu, aby się połączyć",
       "initializing_system": "Inicjalizacja systemu",
       "initializing_wifi": "Inicjalizacja Wi-Fi",
       "initializing_ethernet": "Inicjalizacja Ethernetu",

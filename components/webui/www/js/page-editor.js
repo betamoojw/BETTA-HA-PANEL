@@ -49,6 +49,7 @@ function attachPageDrag(li, page) {
 }
 
 function renderPages() {
+  renderDeviceBars(); // page titles, icons and order are its tabs
   el.pagesList.innerHTML = "";
   for (const page of editor.layout.pages) {
     const li = document.createElement("li");
@@ -156,6 +157,7 @@ function renderPagesMini() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `mini-page-btn ${page.id === editor.selectedPageId ? "active" : ""}`;
+    if (page.id === editor.selectedPageId) button.setAttribute("aria-current", "page");
     const badge = pageIconEmoji(page);
     button.textContent = `${badge ? badge + " " : ""}${page.title || page.id}${page.visible === false ? " · " + t("layout.pages.hidden") : ""}`;
     button.title = `${page.title || page.id} [${page.id}]`;
@@ -307,7 +309,7 @@ function duplicatePage(page) {
   }
   const copy = JSON.parse(JSON.stringify(page));
   copy.id = uniqueId("page", editor.layout.pages);
-  copy.title = `${page.title || page.id}${t("layout.pages.copy_suffix")}`.slice(0, 63);
+  copy.title = importedPageTitle(page.title || page.id, editor.layout.pages);
   const index = editor.layout.pages.indexOf(page);
   // Widget ids are unique across the whole layout (the panel rejects duplicates on save): give
   // every copied tile a new id. The copy joins the layout first with no tiles, and the tiles are

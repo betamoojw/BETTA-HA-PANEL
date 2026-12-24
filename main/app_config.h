@@ -256,7 +256,7 @@
 #define APP_HA_LIGHT_DISCOVERY_MAX_DEVICES 256 /**< Device registry capacity for discovery. */
 #define APP_HA_DISCOVERY_ID_MAX_LEN        48  /**< Buffer for discovery registry IDs, including the NUL. */
 #define APP_HA_DISCOVERY_DOMAIN_MAX_LEN    24  /**< Domain filter buffer including the NUL; fits alarm_control_panel. */
-#define APP_HA_DISCOVERY_SEARCH_MAX_LEN    64  /**< Search filter buffer including the NUL. */
+#define APP_HA_DISCOVERY_SEARCH_MAX_LEN    APP_MAX_ENTITY_ID_LEN /**< Search filter buffer including the NUL. */
 /** @brief Enable raw registry discovery over WebSocket independently of the template picker. */
 #define APP_HA_LIGHT_DISCOVERY_REGISTRY_ENABLED 0
 /** @brief Enable paged discovery rendered by the Home Assistant template endpoint. */

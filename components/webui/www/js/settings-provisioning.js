@@ -50,7 +50,8 @@ function showProvisioningStage(stage, settings) {
     el.provWifiSsid.value = wifi.ssid || "";
   }
   if (el.provWifiCountryCode) {
-    el.provWifiCountryCode.value = normalizeCountryCode(wifi.country_code) || "US";
+    // A configured panel keeps its country; a new one starts with the browser's region.
+    el.provWifiCountryCode.value = (wifi.configured && normalizeCountryCode(wifi.country_code)) || browserCountryCode();
   }
   if (el.provWifiPassword) {
     el.provWifiPassword.value = "";
@@ -100,16 +101,34 @@ function syncWifiScanState(wifi) {
   }
 }
 
+// Picking an SSID permits roaming. Only the optional BSSID field pins the panel to a specific access point.
+function renderWifiAccessPoints() {
+  const list = el.settingsWifiAccessPoints;
+  if (!list) return;
+  const ssid = el.settingsWifiSsid.value.trim();
+  const options = [];
+  for (const item of editor.wifiScanItems) {
+    if (item?.ssid !== ssid) continue;
+    const bssid = normalizeBssid(item.bssid);
+    if (!bssid) continue;
+    const option = document.createElement("option");
+    option.value = bssid;
+    if (Number.isFinite(item.rssi)) option.label = item.rssi + " dBm";
+    options.push(option);
+  }
+  list.replaceChildren(...options);
+}
+
 function renderWifiScanResults(scope = "settings") {
   const ui = getWifiScanUi(scope);
   const select = ui.resultsSelect;
   if (!select) return;
 
-  const currentBssid = normalizeBssid(scope === "settings" ? el.settingsWifiBssid?.value : select.value);
+  if (scope === "settings") renderWifiAccessPoints();
   select.innerHTML = "";
   select.hidden = !editor.wifiScanSupported || (!editor.wifiScanHasRun && !editor.wifiScanInProgress);
   if (select.hidden) return;
-  const items = editor.wifiScanItems;
+  const items = scannedWifiNetworks(editor.wifiScanItems);
   const count = items.length;
   const placeholder = document.createElement("option");
   placeholder.value = "";
@@ -119,38 +138,33 @@ function renderWifiScanResults(scope = "settings") {
   if (editor.wifiScanInProgress || !count) return;
 
   const currentSsid = ui.ssidInput.value.trim();
-  let firstMatchingSsidValue = "";
-  for (let idx = 0; idx < items.length; idx++) {
-    const net = items[idx];
-    if (!net || typeof net.ssid !== "string" || !net.ssid.length) continue;
-
-    const bssid = normalizeBssid(net.bssid || "");
+  for (const net of items) {
     const rssiText = Number.isFinite(Number(net.rssi)) ? `${Math.round(Number(net.rssi))} dBm` : "n/a";
     const authmodeText = (typeof net.authmode === "string" && net.authmode.length) ? net.authmode : "unknown";
     const channelText = Number.isFinite(Number(net.channel)) ? `ch ${Math.round(Number(net.channel))}` : "ch ?";
     const details = [rssiText, authmodeText, channelText];
-    if (bssid) {
-      details.push(bssid);
-    }
     if (net.connected === true) {
       details.push(t("wifi.scan.connected_tag", {}, "connected"));
     }
 
     const option = document.createElement("option");
-    option.value = bssid || `${net.ssid}#${idx}`;
+    option.value = net.ssid;
     option.dataset.ssid = net.ssid;
-    option.dataset.bssid = bssid;
     option.textContent = `${net.ssid} (${details.join(", ")})`;
     select.appendChild(option);
-
-    if (!firstMatchingSsidValue && net.ssid === currentSsid && (!currentBssid || bssid === currentBssid)) {
-      firstMatchingSsidValue = option.value;
-    }
+    option.selected = net.ssid === currentSsid;
   }
+}
 
-  if (firstMatchingSsidValue) {
-    select.value = firstMatchingSsidValue;
+function scannedWifiNetworks(items) {
+  const networks = new Map();
+  for (const item of items) {
+    if (!item || typeof item.ssid !== "string" || !item.ssid) continue;
+    const previous = networks.get(item.ssid);
+    const best = !previous || Number(item.rssi) > Number(previous.rssi) ? item : previous;
+    networks.set(item.ssid, { ...best, connected: item.connected === true || previous?.connected === true });
   }
+  return [...networks.values()];
 }
 
 async function scanWifiNetworks(scope = "settings") {
@@ -171,7 +185,8 @@ async function scanWifiNetworks(scope = "settings") {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch("/api/wifi/scan", {
+    const country = normalizeCountryCode(ui.countryInput?.value);
+    const response = await fetch(country ? `/api/wifi/scan?country=${country}` : "/api/wifi/scan", {
       cache: "no-store",
       signal: controller.signal,
     });
@@ -180,7 +195,7 @@ async function scanWifiNetworks(scope = "settings") {
     if (!Array.isArray(data?.items)) throw new Error(t("common.request_failed"));
     editor.wifiScanItems = data.items;
     editor.wifiScanHasRun = true;
-    setStatus(t("status.wifi_scan_complete", { count: editor.wifiScanItems.length }));
+    setStatus(t("status.wifi_scan_complete", { count: scannedWifiNetworks(data.items).length }));
   } catch (err) {
     const detail = err?.name === "AbortError"
       ? t("status.wifi_scan_timeout")

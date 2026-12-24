@@ -138,7 +138,7 @@ function fillNetworkDraft(settings, scope = "settings") {
 function fillSettingsNetworkForm(settings) {
   const wifi = settings.wifi || {};
   el.settingsWifiSsid.value = wifi.ssid || "";
-  if (el.settingsWifiCountryCode) el.settingsWifiCountryCode.value = normalizeCountryCode(wifi.country_code) || "US";
+  if (el.settingsWifiCountryCode) el.settingsWifiCountryCode.value = normalizeCountryCode(wifi.country_code) || "DE";
   if (el.settingsWifiBssid) el.settingsWifiBssid.value = normalizeBssid(wifi.bssid || "");
   el.settingsWifiPassword.value = "";
   if (el.settingsWifiPassword._secret) {
@@ -283,6 +283,12 @@ function validateNetworkProfile(iface, profile, delta) {
   if (active && !networkHost(ip, mask)) fail("address", "invalid_host");
   if (active && gateway && (!networkHost(gateway, mask) || gateway === ip || ((gateway ^ ip) & mask)))
     fail("gateway", "invalid_gateway");
+  if (active) {
+    for (const key of ["dns1", "dns2"]) {
+      const dns = networkParseIpv4(profile[key]);
+      if (dns && !((dns ^ ip) & mask) && !networkHost(dns, mask)) fail(key, "invalid_host");
+    }
+  }
 }
 
 function networkFieldError(field, code, message) {

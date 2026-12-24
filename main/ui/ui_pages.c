@@ -29,28 +29,29 @@
 #include "esp_timer.h"
 
 #include "app_config.h"
+#include "build_stamp.h"
+#include "component_versions.h"
+#include "drivers/display_init.h"
+#include "esp_app_desc.h"
 #include "ha/ha_client.h"
 #include "knx/knx_widget.h"
 #include "net/mqtt_mgr.h"
 #include "net/update_check.h"
 #include "net/wifi_mgr.h"
-#include "drivers/display_init.h"
+#include "net/wifi_signal_level.h"
 #include "settings/runtime_settings.h"
 #include "ui/fonts/app_symbols.h"
-#include "ui/theme/ui_typography.h"
-#include "ui/nav_layout.h"
-#include "ui/ui_conn_popup.h"
-#include "ui/ui_notification_popup.h"
-#include "ui/ui_popup.h"
 #include "ui/fonts/mdi_font_registry.h"
-#include "ui/ui_i18n.h"
-#include "ui/ui_screen_settings.h"
+#include "ui/nav_layout.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/ui_style.h"
-#include "component_versions.h"
-#include "esp_app_desc.h"
-#include "build_stamp.h"
-#include "net/wifi_signal_level.h"
+#include "ui/theme/ui_typography.h"
+#include "ui/ui_conn_popup.h"
+#include "ui/ui_i18n.h"
+#include "ui/ui_notification_popup.h"
+#include "ui/ui_popup.h"
+#include "ui/ui_screen_settings.h"
+#include "ui/ui_sonos_alarm.h"
 
 typedef struct
 {
@@ -76,6 +77,7 @@ static lv_obj_t *s_content_box = NULL;
 static lv_obj_t *s_default_clock = NULL;
 static lv_obj_t *s_date_label = NULL;
 static lv_obj_t *s_time_label = NULL;
+static lv_obj_t *s_alarm_chip = NULL;
 static lv_obj_t *s_stock_chip = NULL;
 static lv_obj_t *s_stock_rows[3] = {0};
 static lv_obj_t *s_stock_labels[3] = {0};
@@ -868,6 +870,15 @@ static lv_color_t ui_pages_status_glyph_color(bool connected)
     return connected ? lv_color_hex(TOPBAR_STATUS_CONNECTED_COLOR) : lv_color_hex(APP_UI_COLOR_TOPBAR_STATUS_OFF);
 }
 
+static lv_coord_t ui_pages_alarm_chip_width(void)
+{
+    const lv_coord_t min_width = APP_VIEW_WIDTH < 1000 ? 70 : 84;
+    lv_point_t text_size;
+    lv_text_get_size(&text_size, "88:88", ui_font_role(UI_TEXT_META), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_coord_t width = text_size.x + 26; /* glyph, gap and frame */
+    return width > min_width ? width : min_width;
+}
+
 /* Pack the visible chips from the gear inwards, then place the clock and left items in the remaining space. */
 static void ui_pages_layout_topbar_right(void)
 {
@@ -907,6 +918,11 @@ static void ui_pages_layout_topbar_right(void)
         right_start -= TOPBAR_CHIP_GAP + TOPBAR_STATUS_CHIP_W;
         lv_obj_set_pos(s_crash_warning, right_start, 10);
     }
+    if (s_alarm_chip != NULL && !lv_obj_is_hidden(s_alarm_chip))
+    {
+        right_start -= TOPBAR_CHIP_GAP + ui_pages_alarm_chip_width();
+        lv_obj_set_pos(s_alarm_chip, right_start, 10);
+    }
     lv_coord_t clock_w = APP_VIEW_WIDTH < 1000 ? 88 : 180;
     s_clock_shift = LV_MIN(0, right_start - 8 - (APP_VIEW_WIDTH + clock_w) / 2);
     if (s_time_label != NULL)
@@ -914,6 +930,15 @@ static void ui_pages_layout_topbar_right(void)
         lv_obj_align(s_time_label, LV_ALIGN_CENTER, s_clock_shift, 0);
     }
     ui_pages_layout_topbar_left();
+}
+
+void ui_pages_set_topbar_sonos_alarm_visible(bool visible)
+{
+    if (s_alarm_chip)
+    {
+        lv_obj_set_hidden(s_alarm_chip, !visible);
+        ui_pages_layout_topbar_right();
+    }
 }
 
 void ui_pages_set_topbar_auxiliary(lv_obj_t *button)
@@ -1178,6 +1203,10 @@ static void ui_pages_create_topbar(lv_obj_t *screen)
      * label takes the Home Assistant glyph's place and MQTT shows no chip. */
     s_api_chip = ui_pages_create_status_chip(s_topbar, ui_pages_ha_chip_event_cb, NULL);
     s_mqtt_chip = ui_pages_create_status_chip(s_topbar, ui_pages_mqtt_chip_event_cb, NULL);
+    s_alarm_chip = ui_pages_create_status_chip(s_topbar, ui_sonos_alarm_click, NULL);
+    lv_obj_set_width(s_alarm_chip, ui_pages_alarm_chip_width());
+    lv_obj_set_style_pad_column(s_alarm_chip, 3, LV_PART_MAIN);
+    ui_sonos_alarm_attach(s_alarm_chip);
     lv_obj_set_hidden(s_mqtt_chip, true); /* shown once MQTT is started */
     s_knx_chip = ui_pages_create_status_chip(s_topbar, ui_pages_knx_chip_event_cb, NULL);
     lv_obj_add_event_cb(s_knx_chip, ui_pages_knx_chip_event_cb, LV_EVENT_PRESSED, NULL);
@@ -1308,6 +1337,7 @@ void ui_pages_init(void)
     s_wifi_chip = NULL;
     s_settings_chip = NULL;
     s_clock_shift = 0;
+    s_alarm_chip = NULL;
     s_content_box = NULL;
     s_default_clock = NULL; /* lv_obj_clean below deletes its timer and animations. */
     s_date_label = NULL;

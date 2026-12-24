@@ -36,7 +36,7 @@ panel's dashboard area, theme and style. Check exact fonts, clipping and touch o
 4. **Save** writes your layout changes to the panel.
 
 Drag and resize snap every 2 logical pixels. Grid lines are 10 apart. Arrow keys move 2 pixels, or 1 with
-Shift. Widget size limits and canvas edges take priority.
+Shift. Use Alt with the arrow keys to resize. Widget size limits and canvas edges take priority.
 
 ### Pages and capacity
 
@@ -53,6 +53,24 @@ The editor checks the page budget against current logical width every 10 seconds
 loading or saving. **Reload** after rotation. If the narrower budget is exceeded, the editor keeps all pages,
 shows a warning and zero remaining. Reduce the page count or rotate back before saving.
 
+### Copy a page
+
+Select **Configuration** above the canvas to copy or download the current page as JSON, including unsaved edits.
+On the receiving panel select a blank page and open **Configuration**. Paste the JSON and click **Import page**
+or choose a file. Confirm before replacing an existing page. Conflicting widget IDs and page titles change
+automatically. Check placement, orientation and the receiving panel's limits before saving.
+
+### Share an image
+
+Use the **Copy screenshot image** icon next to **Download** or **Copy preview image** above the layout canvas to
+share an image. The layout image includes unsaved edits and the optional panel bars. When the browser allows direct
+clipboard access, the editor confirms that the image was copied. On the panel’s HTTP connection, right-click or
+touch and hold the live screenshot or the generated preview image, then choose **Copy Image** from the browser menu.
+
+In **Live view**, **←** and **→** (arrow keys or buttons) go to the previous or next saved page, from the last page on to the
+first. The panel switches to that page and stays there; then a new picture is taken. The panel does not report which page
+it shows, so the first step counts from the page selected in the editor.
+
 ??? info "Tab5: portrait and landscape"
 
     Portrait and landscape share pages, widgets and settings but keep separate positions and sizes.
@@ -68,8 +86,7 @@ Beside the dark/light toggle, the JSON menu exports layouts or imports files or 
 - **Panel follows** opens the selected page on the panel if saved. The browser remembers this choice, initially off.
 - **Live view** beside it takes a snapshot including popups. **Refresh** retakes it. **Download** saves
   the displayed image. Supported P4 panels use JPEG, which can soften fine text. S3 uses lossless PNG.
-  Opening or refreshing never saves, applies unsaved edits or switches pages. Use **Panel follows** or the
-  panel to switch. Snapshots cannot verify backlight or touch. Failure or a 30-second timeout marks the
+  Opening or refreshing never saves, applies unsaved edits or switches pages. Use the arrow buttons to switch pages. Snapshots cannot verify backlight or touch. Failure or a 30-second timeout marks the
   previous image as stale. Closing or timeout releases the pending browser image. Panel capture may still finish.
 
 **Undo** and **Redo** cover widgets, pages, inspector edits and imports. Each drag or continuous text edit
@@ -98,6 +115,9 @@ without one, excluding locks and scenes. Actions depend on supported features.
 
 ### Entity search
 
+The picker adds device and room names for same-name entities. Search by either detail or by ID.
+Removing an optional binding leaves the picker open for a replacement.
+
 **+ Widget** checks HA before searches or HA additions. **Empty Tile** works without HA. For missing settings,
 rejected credentials or connection failures, administrators can open **Home Assistant & MQTT** from the message.
 Check the address, token or connection and select **Retry**. Search reports busy panels, low memory or HA waits.
@@ -119,7 +139,13 @@ alone cannot identify a forecast. Existing bindings stay saved. The **Entities**
 optional assignments, empty charts and confirmed mismatches, which show a short status inline.
 Missing cached metadata alone raises no warning. Open search to load it.
 
+The missing-entity warning identifies the page and widget or room with a missing binding.
+Select the affected item and replace its entity ID.
+
 ### Widget options
+
+- **Vacuum** fills empty map, mode and battery fields when each has a single match. Choose among
+  multiple matches in the picker or set a source manually.
 
 - **Room** supports up to seven additional rows via **Add entity**. Click to edit, **↑** to reorder or
   **×** to remove. The extra field uses a card entity. Sensor lists and Stocks & ETFs share these row controls.
@@ -169,6 +195,8 @@ The panel tests network changes before saving them. Custom themes and translatio
 **Settings → Network** shows the active connection. Ethernet takes priority with a usable address.
 **Connection details** shows link, MAC and IP settings, plus Wi-Fi channel, BSSID and saved password status.
 
+- **Scan** lists the strongest signal for each network name. Select a name to allow roaming.
+  To lock the connection to one access point, select its BSSID separately or enter it manually.
 - **mDNS address** defaults to `betta-` plus the factory MAC's last six hex digits. For example,
   `…:55:A9:A8` gives `http://betta-55a9a8.local/`. Save a new name or clear it to disable mDNS.
   Conflicts may add `-2`. Use the IP to rename the panel or if `.local` fails.

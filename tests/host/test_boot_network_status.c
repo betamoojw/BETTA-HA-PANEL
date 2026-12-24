@@ -4,8 +4,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_err.h"
+#include "net/wifi_qr.h"
 
-static bool ap_ready, cable;
+static bool ap_ready, cable, custom_password;
+static char qr[WIFI_QR_PAYLOAD_MAX_LEN];
 static char lines[8][80], title[40];
 static unsigned count;
 static const char *ui_i18n_get(const char *key, const char *fallback) { (void)key; return fallback; }
@@ -16,7 +18,13 @@ static esp_err_t wifi_mgr_get_ap_ip(char *out, size_t size)
     return ESP_OK;
 }
 static const char *wifi_mgr_get_setup_ap_ssid(void) { assert(ap_ready); return "FixtureAP"; }
-static const char *wifi_mgr_get_setup_ap_password(void) { assert(ap_ready); return "fixture-password"; }
+static bool wifi_mgr_is_setup_ap_active(void) { return ap_ready; }
+static const char *wifi_mgr_get_setup_ap_password(void) { assert(ap_ready); return custom_password ? "" : "fixture-password"; }
+static void ui_boot_splash_set_wifi_qr(const char *payload, const char *hint)
+{
+    assert(payload && hint && *hint);
+    snprintf(qr, sizeof(qr), "%s", payload);
+}
 static inline bool eth_mgr_link_up(void) { return cable; }
 static void ui_boot_splash_set_title(const char *text) { snprintf(title, sizeof(title), "%s", text); }
 static void ui_boot_splash_set_status(const char *text)
@@ -26,7 +34,7 @@ static void ui_boot_splash_set_status(const char *text)
 }
 #define ui_boot_splash_set_setup() ((void) 0)
 #define ui_boot_splash_set_status_layout(...) ((void) 0)
-#define ui_boot_splash_clear_status() (count = 0)
+#define ui_boot_splash_clear_status() (count = 0, qr[0] = 0)
 #define ui_boot_splash_set_progress(n) assert((n) == 100)
 #include "firmware.inc"
 
@@ -55,6 +63,16 @@ int main(void)
     assert(!strcmp(title, "Wi-Fi Setup") && count == 5);
     assert(strstr(lines[1], "FixtureAP") && strstr(lines[2], "fixture-password"));
     assert(!strcmp(lines[4], "http://172.31.255.1"));
+    assert(!strcmp(qr, "WIFI:T:WPA;S:FixtureAP;P:fixture-password;;"));
     app_show_wifi_setup_screen("Missing");
     assert(strstr(lines[0], "Missing") && !strcmp(lines[4], "http://172.31.255.1"));
+    assert(!strcmp(qr, "WIFI:T:WPA;S:FixtureAP;P:fixture-password;;"));
+    /* Private credentials must not appear in a QR code or be mistaken for an open network. */
+    custom_password = true;
+    app_show_wifi_setup_screen(NULL);
+    assert(!qr[0] && count == 4 && strstr(lines[1], "FixtureAP"));
+    assert(!strcmp(lines[3], "http://172.31.255.1"));
+    app_show_wifi_setup_screen("Missing");
+    assert(!qr[0] && count == 4 && strstr(lines[0], "Missing"));
+    assert(!strcmp(lines[3], "http://172.31.255.1"));
 }

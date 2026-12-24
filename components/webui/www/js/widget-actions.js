@@ -357,6 +357,9 @@ function addWidget(type, options = {}) {
     widget.secondary_entity_id = "";
     widget.tertiary_entity_id = "";
   }
+  if (type === "wallbox_evcc") {
+    widget.evcc_header = "flow";
+  }
   if (type === "bambu_printer") {
     widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : t("titles.printer");
   }
@@ -364,10 +367,6 @@ function addWidget(type, options = {}) {
     widget.secondary_entity_id = undefined;
     delete widget.secondary_entity_id;
     widget.room_entities = Array.isArray(options.roomEntities) ? options.roomEntities.slice(0, 7) : [];
-  }
-  if (type === "vacuum_tile") {
-    const battery = suggestVacuumBatterySensor(entityId);
-    if (battery) widget.battery_entity_id = battery;
   }
   if (type === "sonos_favorites") {
     widget.title = typeof options.title === "string" && options.title.trim() ? options.title.trim() : t("titles.sonos");
@@ -377,7 +376,7 @@ function addWidget(type, options = {}) {
   if(type==="camera_tile"&&options.cameraSource){widget.camera_source=options.cameraSource;widget.camera_live=true;widget.entity_id="";}
   page.widgets.push(widget);
   editor.selectedWidgetId = id;
-  renderAll();
+  renderVacuumSelection(widget, "", renderAll);
   return widget;
 }
 

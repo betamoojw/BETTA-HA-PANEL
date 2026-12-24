@@ -12,6 +12,12 @@ config APP_LICENSE_PUBLIC_KEY_HEX
         the issuer private key in firmware. Empty means licensing is not
         configured. License state is informational and never limits features.
 
+# The setup screen needs QR support even in build trees configured before v0.9.3.
+config APP_SETUP_QR_CODE
+    bool
+    default y
+    select LV_USE_QRCODE
+
 config APP_FEATURE_VOICE_ASSISTANT
     bool
     default y if APP_PANEL_VARIANT_10INCH_1280 || APP_PANEL_86_ETH_2RO
@@ -235,7 +241,7 @@ config APP_WIFI_PASSWORD
 
 config APP_WIFI_COUNTRY_CODE
     string "Wi-Fi country code (ISO-3166 alpha-2)"
-    default "US"
+    default "DE"
     help
         Two-letter country code used for Wi-Fi regulatory domain
         (for example US, DE, FR). This is used as default and can

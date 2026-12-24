@@ -275,17 +275,30 @@ esp_err_t ha_model_set_entity_name(const char *entity_id, const char *name)
     return idx >= 0 ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-bool ha_model_get_entity_name(const char *entity_id, char *out, size_t out_len)
+static esp_err_t get_entity_name(const char *entity_id, char *out, size_t out_len, TickType_t wait_ticks)
 {
     if (s_model_mutex == NULL || s_entities == NULL || entity_id == NULL || out == NULL || out_len == 0)
-        return false;
-    xSemaphoreTake(s_model_mutex, portMAX_DELAY);
+        return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(s_model_mutex, wait_ticks) != pdTRUE)
+    {
+        return ESP_ERR_TIMEOUT;
+    }
     int idx = find_entity_index(entity_id);
     bool found = idx >= 0 && s_entities[idx].name[0] != '\0' && strcmp(s_entities[idx].name, entity_id) != 0;
     if (found)
         safe_copy_cstr(out, out_len, s_entities[idx].name);
     xSemaphoreGive(s_model_mutex);
-    return found;
+    return found ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+bool ha_model_get_entity_name(const char *entity_id, char *out, size_t out_len)
+{
+    return get_entity_name(entity_id, out, out_len, portMAX_DELAY) == ESP_OK;
+}
+
+esp_err_t ha_model_try_get_entity_name(const char *entity_id, char *out, size_t out_len)
+{
+    return get_entity_name(entity_id, out, out_len, 0);
 }
 
 esp_err_t ha_model_upsert_state(const ha_state_t *state)
@@ -371,9 +384,14 @@ bool ha_model_get_state_versioned(const char *entity_id, ha_state_t *out_state, 
     return get_state(entity_id, out_state, version, portMAX_DELAY) == ESP_OK;
 }
 
+esp_err_t ha_model_try_get_state_versioned(const char *entity_id, ha_state_t *out_state, ha_state_version_t *version)
+{
+    return get_state(entity_id, out_state, version, 0);
+}
+
 esp_err_t ha_model_try_get_state(const char *entity_id, ha_state_t *out_state)
 {
-    return get_state(entity_id, out_state, NULL, 0);
+    return ha_model_try_get_state_versioned(entity_id, out_state, NULL);
 }
 
 esp_err_t ha_model_changes(uint32_t after, ha_model_change_t *out, size_t capacity, size_t *count, uint32_t *next)

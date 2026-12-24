@@ -13,6 +13,7 @@ void sim_network_set_link(network_link_t link);
 void sim_knx_set_enabled(bool enabled);
 void sim_knx_set_info(const knx_service_info_t *info);
 void sim_ha_set(bool enabled, bool configured);
+void sim_ha_set_model_busy(bool busy);
 void sim_popup_settings(const char *ha_url, const char *broker, bool busy);
 unsigned sim_knx_writes(void);
 bool sim_knx_last_write(const char *id, knx_widget_action_t action, int value);

@@ -60,6 +60,10 @@ typedef struct runtime_settings
     bool topbar_weather_enabled;
     char topbar_weather_entity_id[APP_MAX_ENTITY_ID_LEN];
     char topbar_stock_entity_id[APP_MAX_ENTITY_ID_LEN];
+    bool topbar_sonos_alarm_visible;
+    bool topbar_sonos_alarm_wake;
+    char topbar_sonos_alarm_entity[APP_MAX_ENTITY_ID_LEN];
+    char topbar_sonos_alarm_player[APP_MAX_ENTITY_ID_LEN];
     int hardware_active_brightness_percent;
     int hardware_dim_brightness_percent;
     int hardware_dim_timeout_seconds;

@@ -34,40 +34,41 @@
 #include "app_events.h"
 #include "drivers/display_init.h"
 #include "ha/ha_client.h"
-#include "ha/ha_model.h"
 #include "ha/ha_display_precision.h"
+#include "ha/ha_model.h"
 #include "ha/ha_quote.h"
-#include "layout/layout_store.h"
-#include "net/wifi_mgr.h"
-#include "util/coredump_archive.h"
-#include "ui/ui_alert_center.h"
-#include "ui/alert_policy.h"
-#include "net/mqtt_mgr.h"
-#include "settings/runtime_settings.h"
-#include "ui/fonts/mdi_font_registry.h"
-#include "ui/theme/ui_typography.h"
-#include "ui/ui_energy_page.h"
-#include "ui/ui_house_page.h"
-#include "ui/theme/ui_style.h"
-#include "ui/ui_i18n.h"
-#include "ui/ui_memory.h"
-#include "ui/notification_text.h"
-#include "ui/ui_notification_popup.h"
-#include "ui/ui_history_popup.h"
-#include "ui/ui_pages.h"
-#include "ui/ui_conn_popup.h"
-#include "ui/ui_display_protection.h"
-#include "settings/screen_settings_service.h"
-#include "ui/ui_widget_factory.h"
-#include "ui/widgets/w_alarm_panel.h"
 #include "layout/evcc_slots.h"
+#include "layout/layout_store.h"
 #include "layout/widget_types.h"
-#include "util/boot_guard.h"
-#include "util/notification_parse.h"
+#include "net/mqtt_mgr.h"
+#include "net/wifi_mgr.h"
+#include "settings/runtime_settings.h"
+#include "settings/screen_settings_service.h"
+#include "ui/alert_policy.h"
+#include "ui/fonts/mdi_font_registry.h"
+#include "ui/graph_history_store.h"
+#include "ui/notification_text.h"
 #include "ui/theme/theme_default.h"
 #include "ui/theme/theme_store.h"
-#include "ui/graph_history_store.h"
+#include "ui/theme/ui_style.h"
+#include "ui/theme/ui_typography.h"
+#include "ui/ui_alert_center.h"
+#include "ui/ui_conn_popup.h"
+#include "ui/ui_display_protection.h"
+#include "ui/ui_energy_page.h"
+#include "ui/ui_history_popup.h"
+#include "ui/ui_house_page.h"
+#include "ui/ui_i18n.h"
+#include "ui/ui_memory.h"
+#include "ui/ui_notification_popup.h"
+#include "ui/ui_pages.h"
+#include "ui/ui_sonos_alarm.h"
+#include "ui/ui_widget_factory.h"
+#include "ui/widgets/w_alarm_panel.h"
+#include "util/boot_guard.h"
+#include "util/coredump_archive.h"
 #include "util/log_tags.h"
+#include "util/notification_parse.h"
 #include "util/ui_watchdog_esp.h"
 
 static void ui_runtime_copy_json_string(cJSON *obj, const char *key, char *dst, size_t dst_size);
@@ -438,6 +439,7 @@ static void ui_runtime_load_topbar_settings(void)
         s_topbar_stock_entity_ids[i][0] = '\0';
     }
     ui_pages_set_topbar_left_slots(s_topbar_left_slots[0], s_topbar_left_slots[1], s_topbar_left_slots[2]);
+    ui_pages_set_topbar_sonos_alarm_visible(ui_sonos_alarm_configure(&settings));
 }
 
 static void ui_runtime_apply_topbar_weather_state(const ha_state_t *state)
@@ -792,6 +794,8 @@ static void ui_runtime_refresh_topbar(void)
     time_t now = time(NULL);
     struct tm info = {0};
     localtime_r(&now, &info);
+
+    ui_sonos_alarm_tick(now, ha_connected && ha_initial_sync_done);
 
     bool datetime_changed = !s_topbar_cache.valid || info.tm_min != s_topbar_cache.minute || info.tm_hour != s_topbar_cache.hour ||
                             info.tm_mday != s_topbar_cache.day || info.tm_mon != s_topbar_cache.month ||
@@ -1188,6 +1192,7 @@ static bool ui_runtime_widget_from_json(cJSON *widget_json, ui_widget_def_t *out
     cJSON *forecast_day_6_entity_id = cJSON_GetObjectItemCaseSensitive(widget_json, "forecast_day_6_entity_id");
     cJSON *forecast_day_7_entity_id = cJSON_GetObjectItemCaseSensitive(widget_json, "forecast_day_7_entity_id");
     cJSON *solar_forecast_bar_max_kwh = cJSON_GetObjectItemCaseSensitive(widget_json, "solar_forecast_bar_max_kwh");
+    cJSON *solar_forecast_baseline_kwh = cJSON_GetObjectItemCaseSensitive(widget_json, "solar_forecast_baseline_kwh");
     cJSON *solar_forecast_bar_orientation = cJSON_GetObjectItemCaseSensitive(widget_json, "solar_forecast_bar_orientation");
     cJSON *sensor_show_age = cJSON_GetObjectItemCaseSensitive(widget_json, "sensor_show_age");
     cJSON *lock_confirm = cJSON_GetObjectItemCaseSensitive(widget_json, "lock_confirm");
@@ -1457,6 +1462,10 @@ static bool ui_runtime_widget_from_json(cJSON *widget_json, ui_widget_def_t *out
     if (cJSON_IsNumber(solar_forecast_bar_max_kwh))
     {
         out->solar_forecast_bar_max_kwh = (float) solar_forecast_bar_max_kwh->valuedouble;
+    }
+    if (cJSON_IsNumber(solar_forecast_baseline_kwh))
+    {
+        out->solar_forecast_baseline_kwh = (float) solar_forecast_baseline_kwh->valuedouble;
     }
     out->gauge_min = cJSON_IsNumber(gauge_min) ? (float) gauge_min->valuedouble : 0.0f;
     out->gauge_max = cJSON_IsNumber(gauge_max) ? (float) gauge_max->valuedouble : 100.0f;

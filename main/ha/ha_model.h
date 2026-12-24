@@ -48,6 +48,8 @@ esp_err_t ha_model_upsert_state(const ha_state_t *state);
 esp_err_t ha_model_set_entity_name(const char *entity_id, const char *name);
 /** @brief Copy the shared display name when available; leave out unchanged otherwise. */
 bool ha_model_get_entity_name(const char *entity_id, char *out, size_t out_len);
+/** @brief Copy the display name without waiting. ESP_ERR_TIMEOUT leaves the previous name intact. */
+esp_err_t ha_model_try_get_entity_name(const char *entity_id, char *out, size_t out_len);
 bool ha_model_get_state(const char *entity_id, ha_state_t *out_state);
 /** @brief Copy a state snapshot without waiting for the model lock.
  * @return ESP_OK on copy, ESP_ERR_TIMEOUT if busy, ESP_ERR_NOT_FOUND if not cached,
@@ -69,6 +71,8 @@ typedef struct
 
 /** @brief Copy state and its optional version under one model lock acquisition. */
 bool ha_model_get_state_versioned(const char *entity_id, ha_state_t *out_state, ha_state_version_t *version);
+/** @brief Like ha_model_try_get_state(), also copying the optional version under the same lock. */
+esp_err_t ha_model_try_get_state_versioned(const char *entity_id, ha_state_t *out_state, ha_state_version_t *version);
 /** @brief Read cached entity changes after a cursor, in modular revision order.
  * @pre Call without the display lock. The cursor must be less than half the revision range behind.
  * @param after Last revision the consumer fully processed.

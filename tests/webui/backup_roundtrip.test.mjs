@@ -69,6 +69,19 @@ test("every setting the panel reports comes back through the backup", () => {
   assert.equal(backup.ota.auto_install, true);
 });
 
+test("portable backups omit the panel's fixed IPv4 address and live addressing status", () => {
+  const { run } = loadEditor();
+  const settings = { wifi: {
+    ssid: "home",
+    static_ipv4: { ip: "192.168.10.32", netmask: "255.255.255.0", gateway: "192.168.10.1", dns: "192.168.10.1" },
+    static_ipv4_trial: true,
+    ipv4_address: "192.168.10.32",
+  } };
+  const backup = JSON.parse(run(`JSON.stringify(settingsForBackup(${JSON.stringify(settings)}))`));
+  assert.equal(backup.wifi.ssid, "home");
+  for (const key of ["static_ipv4", "static_ipv4_trial", "ipv4_address"]) assert.equal(key in backup.wifi, false);
+});
+
 test("a panel without update support gets no ota section back", () => {
   const { run } = loadEditor();
   const backup = JSON.parse(run(`JSON.stringify(settingsForBackup({ ui: { language: "de", style: "flat", text_step: 1 } }))`));

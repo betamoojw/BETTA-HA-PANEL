@@ -333,6 +333,20 @@ class OfflineNetworkTest(unittest.TestCase):
             self.assertEqual(self.network()['apply']['state'], 'idle')
             self.assertEqual(self.network()['wifi']['state'], 'dhcp_ready')
 
+    def test_static_dns_rejects_local_network_and_broadcast_addresses(self):
+        self.start()
+        for name, key, address in [('wifi', 'dns1', '192.0.2.0'), ('ethernet', 'dns2', '198.51.100.255')]:
+            settings = static(name)
+            settings[name]['ipv4'][key] = address
+            response = self.put(settings, 400)
+            self.assertEqual(response['error'], 'invalid_host')
+            self.assertEqual(response['field'], f'{name}.ipv4.{key}')
+        # A different subnet can have a different mask.
+        settings = static('wifi')
+        settings['wifi']['ipv4']['dns2'] = '198.51.100.255'
+        self.put(settings)
+        self.put(CANCEL)
+
     def test_validation_and_concurrent_clients(self):
         self.start()
         for fields, error in [({'wifi': {'ipv4': {'enabled': 1}}}, 'invalid_type'),

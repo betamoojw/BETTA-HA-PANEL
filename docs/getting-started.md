@@ -70,8 +70,8 @@ backup. Opening a serial port can restart the panel.
 
 <div class="appearance-comparison setup-shots">
 <figure>
-<a href="img/examples/setup-device.png"><img src="img/examples/setup-device.png" alt="Panel Wi-Fi Setup screen showing BETTA-Setup-1A2B, demo passphrase maple-river-42 and http://192.168.4.1"></a>
-<figcaption>Panel: join the displayed setup network with its password, then open the displayed address.</figcaption>
+<a href="img/examples/setup-device.png"><img src="img/examples/setup-device.png" alt="Panel Wi-Fi Setup screen with a Wi-Fi QR code, BETTA-Setup-1A2B, demo passphrase maple-river-42 and http://192.168.4.1"></a>
+<figcaption>Panel: scan the code or join the network by hand. The displayed address opens the setup page manually.</figcaption>
 </figure>
 <figure>
 <a href="img/examples/setup-webui-wifi.png"><img src="img/examples/setup-webui-wifi.png" alt="Initial WebUI Wi-Fi provisioning page with country, network scan, SSID and password fields"></a>
@@ -79,14 +79,17 @@ backup. Opening a serial port can restart the panel.
 </figure>
 </div>
 
-1. On first boot the display shows a setup access point `BETTA-Setup-XXXX`, its password and an address.
+1. On first boot the display shows a QR code, the setup access point `BETTA-Setup-XXXX`, its password and an address.
    *The name and `maple-river-42` in the picture are examples; use the credentials on your own panel.*
-2. Join that Wi-Fi network and open the address on the panel (usually `http://192.168.4.1`).
-3. Choose your country, scan for your home Wi-Fi, enter its password and save.
+2. Scan the code with your phone's camera and confirm joining the network, or join it by hand with the displayed
+   password. The setup page can open in the phone's Wi-Fi sign-in window. If it does not, stay connected to the
+   setup network and open `http://192.168.4.1` in your browser.
+3. Check the suggested country, scan for your home Wi-Fi, enter its password and save.
+   The scan groups access points by name and shows the strongest signal for each network.
 4. Rejoin your home Wi-Fi. Tap the panel's network indicator or check the router's DHCP list for the new address.
    Open `http://<panel-ip>` and confirm within three minutes. If you cannot connect, the panel restores its previous settings.
 
-If a saved network is not reachable at boot, the panel can start its recovery access point. Automatic station retries
+If a saved network is not reachable at boot, the panel can start its recovery access point and display a new QR code. Automatic station retries
 pause while a client uses that setup access point. The dashboard starts without a reboot when Wi-Fi or Ethernet becomes usable.
 On Ethernet firmware, you can plug in a cable and open the panel's wired address without saving Wi-Fi credentials.
 To configure static addressing or a permanent local access point, see [Network settings](editor.md#network-settings).

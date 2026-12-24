@@ -20,12 +20,12 @@ tool, commit the result.
 
 ## Chinese subset
 
-`cjk_codepoints.txt` contains 989 codepoints. It covers the Chinese characters and
+`cjk_codepoints.txt` contains 996 codepoints. It covers the Chinese characters and
 punctuation in the built-in catalogs, common room and device names and the
 utterances in `cjk_extra.txt`, including 慢 (U+6162). Free-form dialogue can
 use the optional extended font below. Both Chinese locales share Noto Sans SC
 outlines. Regional traditional glyph variants are not selected dynamically.
-The subset is 289,640 bytes. Keep it compact because S3 XIP copies it into
+The subset is 292,680 bytes. Keep it compact because S3 XIP copies it into
 PSRAM at boot, reducing memory available to widgets and Live Display.
 Each requested size has a 32-glyph cache;
 the shared font budget is 96 instances, including text, icons and emoji.

@@ -6,7 +6,7 @@ import { boundEditor } from "./bound_editor.mjs";
 
 function section(id) {
   const classes = new Set();
-  return { id, hidden: false, classList: {
+  return { id, hidden: false, setAttribute(name, value) { this[name] = value; }, classList: {
     add: name => classes.add(name),
     remove: name => classes.delete(name),
     contains: name => classes.has(name),

@@ -659,7 +659,7 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
     lv_obj_t *title = lv_label_create(card);
     s_conn_title = title;
     lv_label_set_text(title, conn_popup_title(kind));
-    lv_obj_set_style_text_font(title, ui_font_role(UI_TEXT_META), LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, ui_font_role(UI_TEXT_LABEL), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, lv_color_hex(APP_UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
@@ -668,7 +668,7 @@ static void ui_pages_show_connectivity_popup(conn_popup_kind_t kind)
     lv_obj_update_layout(card);
     const int content_w = lv_obj_get_content_width(card);
     lv_obj_set_width(title, content_w - lv_obj_get_width(close) - 12);
-    lv_obj_set_height(title, lv_font_get_line_height(ui_font_role(UI_TEXT_META)));
+    lv_obj_set_height(title, lv_font_get_line_height(ui_font_role(UI_TEXT_LABEL)));
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     int row_y_start = lv_obj_get_height(close) + 12;
     int title_bottom = lv_obj_get_height(title) + 12;

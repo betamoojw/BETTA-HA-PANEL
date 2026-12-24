@@ -215,6 +215,7 @@ idf_component_register(
         "ui/theme/ui_style.c"
         "ui/theme/ui_style_registry.c"
         "ui/theme/matte_title.c"
+        "ui/theme/color_contrast.c"
         "settings/brightness_model.c"
         "settings/settings_restart.c"
         "settings/night_mode.c"
@@ -354,6 +355,9 @@ idf_component_register(
         "net/mqtt_mgr.c"
         "net/wifi_signal_level.c"
         "net/setup_passphrase.c"
+        "net/setup_portal_dns.c"
+        "net/setup_portal_protocol.c"
+        "net/wifi_qr.c"
         "net/update_check.c"
         "net/update_check_parse.c"
         "ui/ui_runtime.c"
@@ -362,8 +366,10 @@ idf_component_register(
         "ui/ui_display_protection.c"
         "ui/ui_analog_clock.c"
         "ui/ui_boot_splash.c"
+        "ui/ui_wifi_setup_screen.c"
         "ui/ui_notification_popup.c"
         "ui/ui_popup.c"
+        "ui/ui_sonos_alarm.c"
         "ui/ui_camera_view.c"
         "ui/ui_ota_progress.c"
         "ui/ui_pages.c"
@@ -525,6 +531,7 @@ idf_component_register(
         nvs_flash
         bootloader_support
         esp_netif
+        lwip
         esp_event
         esp_wifi
         esp_driver_gpio

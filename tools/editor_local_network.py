@@ -89,6 +89,9 @@ def check_profile(profile, path):
         gateway = IPv4Address(profile['gateway'])
         if gateway not in subnet or gateway == address or gateway in reserved:
             raise NetworkError('invalid_gateway', path + '.gateway')
+    for key in ('dns1', 'dns2'):
+        if profile[key] and IPv4Address(profile[key]) in reserved:
+            raise NetworkError('invalid_host', path + '.' + key)
 
 
 def set_password(target, fields, path):

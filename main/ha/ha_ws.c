@@ -7,6 +7,8 @@
  */
 #include "ha/ha_ws.h"
 
+#include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,8 +20,8 @@
 #include "lwip/netdb.h"
 
 #include "app_config.h"
-#include "util/log_tags.h"
 #include "esp_websocket_client.h"
+#include "util/log_tags.h"
 #define HA_WS_HAS_ESP_WS_CLIENT 1
 
 #if HA_WS_HAS_ESP_WS_CLIENT
@@ -28,7 +30,16 @@ static esp_websocket_client_handle_t s_ws_client = NULL;
 static void *s_ws_client = NULL;
 #endif
 static ha_ws_config_t s_cfg = {0};
-static volatile bool s_connected = false;
+
+typedef enum
+{
+    HA_WS_INACTIVE,
+    HA_WS_CONNECTING,
+    HA_WS_CONNECTED,
+    HA_WS_SEND_FAILED,
+} ha_ws_state_t;
+
+static _Atomic ha_ws_state_t s_ws_state = HA_WS_INACTIVE;
 static char *s_uri_owned = NULL;
 static char s_uri_runtime[320] = {0};
 static char s_tls_common_name[128] = {0};
@@ -210,29 +221,12 @@ static const char *build_runtime_uri(const char *uri)
     return NULL;
 }
 
-static void ws_dispatch_event(ha_ws_event_type_t type, const char *data, int len, bool fin, uint8_t op_code, int payload_len,
-                              int payload_offset, esp_err_t tls_esp_err, int tls_stack_err, int tls_cert_flags,
-                              int ws_handshake_status_code, int sock_errno)
+static void ws_dispatch_event(const ha_ws_event_t *event)
 {
-    if (s_cfg.event_cb == NULL)
+    if (s_cfg.event_cb != NULL)
     {
-        return;
+        s_cfg.event_cb(event, s_cfg.user_ctx);
     }
-    ha_ws_event_t event = {
-        .type = type,
-        .data = data,
-        .data_len = len,
-        .fin = fin,
-        .op_code = op_code,
-        .payload_len = payload_len,
-        .payload_offset = payload_offset,
-        .tls_esp_err = tls_esp_err,
-        .tls_stack_err = tls_stack_err,
-        .tls_cert_flags = tls_cert_flags,
-        .ws_handshake_status_code = ws_handshake_status_code,
-        .sock_errno = sock_errno,
-    };
-    s_cfg.event_cb(&event, s_cfg.user_ctx);
 }
 
 #if HA_WS_HAS_ESP_WS_CLIENT
@@ -245,16 +239,46 @@ static void ws_event_handler(void *arg, esp_event_base_t event_base, int32_t eve
     switch (event_id)
     {
         case WEBSOCKET_EVENT_CONNECTED:
-            s_connected = true;
-            ESP_LOGI(TAG_HA_WS, "Connected");
-            ws_dispatch_event(HA_WS_EVENT_CONNECTED, NULL, 0, true, 0, 0, 0, ESP_OK, 0, 0, 0, 0);
+        {
+            ha_ws_state_t expected = HA_WS_CONNECTING;
+            if (atomic_compare_exchange_strong(&s_ws_state, &expected, HA_WS_CONNECTED))
+            {
+                ESP_LOGI(TAG_HA_WS, "Connected");
+                ws_dispatch_event(&(ha_ws_event_t) {.type = HA_WS_EVENT_CONNECTED, .fin = true});
+            }
             break;
+        }
         case WEBSOCKET_EVENT_DISCONNECTED:
-            s_connected = false;
-            ESP_LOGW(TAG_HA_WS, "Disconnected");
-            ws_dispatch_event(HA_WS_EVENT_DISCONNECTED, NULL, 0, true, 0, 0, 0, ESP_OK, 0, 0, 0, 0);
+        case WEBSOCKET_EVENT_CLOSED:
+        {
+            /* Stop and terminal events compete to retire the session. A failed
+             * send can mark it offline before the transport reports its end. */
+            if (atomic_exchange(&s_ws_state, HA_WS_INACTIVE) == HA_WS_INACTIVE)
+            {
+                break;
+            }
+            const bool closed = event_id == WEBSOCKET_EVENT_CLOSED;
+            const int status = closed && data != NULL ? data->close_status_code : 0;
+            if (closed)
+            {
+                ESP_LOGW(TAG_HA_WS, "Closed (status=%d)", status);
+            }
+            else
+            {
+                ESP_LOGW(TAG_HA_WS, "Disconnected");
+            }
+            ws_dispatch_event(&(ha_ws_event_t) {
+                .type = closed ? HA_WS_EVENT_CLOSED : HA_WS_EVENT_DISCONNECTED,
+                .fin = true,
+                .close_status_code = status,
+            });
             break;
+        }
         case WEBSOCKET_EVENT_DATA:
+            if (atomic_load(&s_ws_state) == HA_WS_INACTIVE)
+            {
+                break;
+            }
             if (data != NULL && data->op_code == WS_TRANSPORT_OPCODES_PING)
             {
                 /* esp_websocket_client auto-replies to control PING frames.
@@ -264,28 +288,36 @@ static void ws_event_handler(void *arg, esp_event_base_t event_base, int32_t eve
             }
             if (data != NULL && (data->op_code == WS_TRANSPORT_OPCODES_TEXT || data->op_code == WS_TRANSPORT_OPCODES_CONT))
             {
-                ws_dispatch_event(HA_WS_EVENT_TEXT, (const char *) data->data_ptr, data->data_len, data->fin, data->op_code,
-                                  data->payload_len, data->payload_offset, ESP_OK, 0, 0, 0, 0);
+                ws_dispatch_event(&(ha_ws_event_t) {
+                    .type = HA_WS_EVENT_TEXT,
+                    .data = data->data_ptr,
+                    .data_len = data->data_len,
+                    .fin = data->fin,
+                    .op_code = data->op_code,
+                    .payload_len = data->payload_len,
+                    .payload_offset = data->payload_offset,
+                });
             }
             break;
         case WEBSOCKET_EVENT_ERROR:
-            esp_err_t tls_esp_err = ESP_OK;
-            int tls_stack_err = 0;
-            int tls_cert_flags = 0;
-            int ws_handshake_status_code = 0;
-            int sock_errno = 0;
+        {
+            if (atomic_load(&s_ws_state) == HA_WS_INACTIVE)
+            {
+                break;
+            }
+            ha_ws_event_t event = {.type = HA_WS_EVENT_ERROR, .fin = true};
             if (data != NULL)
             {
-                tls_esp_err = data->error_handle.esp_tls_last_esp_err;
-                tls_stack_err = data->error_handle.esp_tls_stack_err;
-                tls_cert_flags = data->error_handle.esp_tls_cert_verify_flags;
-                ws_handshake_status_code = data->error_handle.esp_ws_handshake_status_code;
-                sock_errno = data->error_handle.esp_transport_sock_errno;
+                event.tls_esp_err = data->error_handle.esp_tls_last_esp_err;
+                event.tls_stack_err = data->error_handle.esp_tls_stack_err;
+                event.tls_cert_flags = data->error_handle.esp_tls_cert_verify_flags;
+                event.ws_handshake_status_code = data->error_handle.esp_ws_handshake_status_code;
+                event.sock_errno = data->error_handle.esp_transport_sock_errno;
             }
             ESP_LOGE(TAG_HA_WS, "WebSocket error");
-            ws_dispatch_event(HA_WS_EVENT_ERROR, NULL, 0, true, 0, 0, 0, tls_esp_err, tls_stack_err, tls_cert_flags,
-                              ws_handshake_status_code, sock_errno);
+            ws_dispatch_event(&event);
             break;
+        }
         default:
             break;
     }
@@ -379,9 +411,11 @@ esp_err_t ha_ws_start(const ha_ws_config_t *cfg)
         return err;
     }
 
+    atomic_store(&s_ws_state, HA_WS_CONNECTING);
     err = cfg->allowed && !cfg->allowed() ? ESP_ERR_INVALID_STATE : esp_websocket_client_start(s_ws_client);
     if (err != ESP_OK)
     {
+        atomic_store(&s_ws_state, HA_WS_INACTIVE);
         esp_websocket_client_destroy(s_ws_client);
         s_ws_client = NULL;
         free(s_uri_owned);
@@ -391,8 +425,11 @@ esp_err_t ha_ws_start(const ha_ws_config_t *cfg)
     return ESP_OK;
 #else
     ESP_LOGW(TAG_HA_WS, "esp_websocket_client component not available, HA websocket disabled");
-    s_connected = false;
-    ws_dispatch_event(HA_WS_EVENT_ERROR, NULL, 0, true, 0, 0, 0, ESP_ERR_NOT_SUPPORTED, 0, 0, 0, 0);
+    ws_dispatch_event(&(ha_ws_event_t) {
+        .type = HA_WS_EVENT_ERROR,
+        .fin = true,
+        .tls_esp_err = ESP_ERR_NOT_SUPPORTED,
+    });
     free(s_uri_owned);
     s_uri_owned = NULL;
     return ESP_ERR_NOT_SUPPORTED;
@@ -401,7 +438,7 @@ esp_err_t ha_ws_start(const ha_ws_config_t *cfg)
 
 void ha_ws_stop(void)
 {
-    s_connected = false;
+    atomic_store(&s_ws_state, HA_WS_INACTIVE);
 #if HA_WS_HAS_ESP_WS_CLIENT
     if (s_ws_client != NULL)
     {
@@ -424,7 +461,7 @@ void ha_ws_stop(void)
 
 bool ha_ws_is_connected(void)
 {
-    return s_connected;
+    return atomic_load(&s_ws_state) == HA_WS_CONNECTED;
 }
 
 bool ha_ws_is_running(void)
@@ -470,7 +507,8 @@ esp_err_t ha_ws_send_text(const char *text)
     }
 
     /* Mark as disconnected on send failure so upper layers can recover. */
-    s_connected = false;
+    ha_ws_state_t expected = HA_WS_CONNECTED;
+    atomic_compare_exchange_strong(&s_ws_state, &expected, HA_WS_SEND_FAILED);
     return ESP_FAIL;
 #else
     (void) text;

@@ -480,6 +480,7 @@
       }
     },
     "solar": {
+      "baseline": "Referencia",
       "rest": "Restante",
       "today": "Hoy",
       "tomorrow": "Mañana",
@@ -717,7 +718,40 @@
         "ssid": "SSID"
       }
     },
+    "sonos_alarm": {
+      "at_time": "Hora programada",
+      "changed": "La alarma cambió en Sonos. Cierra y vuelve a abrir.",
+      "close": "Cerrar",
+      "daily": "Todos los días",
+      "enabled": "Alarma activa",
+      "failed": "Sonos no confirmó el cambio",
+      "grouped": "Desactiva las habitaciones agrupadas en Sonos",
+      "last_seen": "Última confirmación",
+      "next": "Próxima alarma",
+      "none": "Sin alarmas próximas",
+      "once": "Una vez",
+      "repeat": "Repetir",
+      "repeat_hint": "La hora se aplica a todos los días seleccionados. Cambia los días en Sonos.",
+      "save": "Guardar alarma",
+      "saved": "Guardada en Sonos",
+      "saving": "Esperando a Sonos…",
+      "stop": "Detener reproducción de Sonos",
+      "stop_failed": "No se pudo detener la reproducción",
+      "time": "Hora de alarma",
+      "title": "Alarma Sonos",
+      "today": "Hoy",
+      "tomorrow": "Mañana",
+      "unavailable": "Alarma Sonos no disponible",
+      "unknown_repeat": "No disponible",
+      "volume": "Volumen de alarma",
+      "weekdays": "Lunes a viernes"
+    },
+    "media_state": {
+      "buffering": "Cargando",
+      "standby": "En espera"
+    },
     "boot": {
+      "wifi_qr_hint": "Escanea con la cámara del teléfono para conectarte",
       "initializing_system": "Inicializando sistema",
       "initializing_wifi": "Inicializando Wi-Fi",
       "initializing_ethernet": "Inicializando Ethernet",

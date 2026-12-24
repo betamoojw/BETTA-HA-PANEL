@@ -54,6 +54,7 @@ js/update-check.js         Daily firmware check, banner, OTA URL and two setting
 js/entity-search-rules.js  Field eligibility and visible picker rules
 js/room-air.js             Air quality bindings, evaluation fields and measured-value preview
 js/layout-model.js         Model, domains, suggestions and layout/entity loading
+js/vacuum-sources.js       Robot-scoped map, cleaning mode and battery suggestions
 js/pickers.js              Entity pickers and + Widget type/entity search
 js/knx-widget-picker.js    Registry object selection, rebinding and KNX previews
 js/knx-control-preview.js  Composite Cover, Climate and Fan previews from confirmed role values
@@ -68,6 +69,7 @@ js/tile-previews.js        Solar, car, Sonos, tilePreviewMarkup and house page g
 js/layout-history.js       Bounded layout/selection snapshots, edit grouping, Undo/Redo and deletion toast
 js/widget-actions.js       Placement, creation, duplication, deletion, menu and validated transfer dialog
 js/energy-canvas-preview.js   Energy page schematic preview
+js/page-transfer.js        Single-page JSON export, validation and import
 js/page-editor.js          Page order, editing, panel follow, House and Energy settings
 js/widget-list.js          Translated widget names, filtering and list selection
 js/inspector-fields.js     Entity choices, metadata and conditional fields
@@ -82,6 +84,8 @@ js/remote-display.js       Live Display with css/remote-display.css
 js/xiaozhi.js              Optional panel microphone assistant and bounded status polling
 js/knx.js                  Optional KNX Routing configuration, status and commissioning
 js/camera-editor.js        Camera settings, timed preview, motion zones and saved sources
+js/device-bars.js          Optional panel bars for layout preview
+js/image-copy.js           Preview and snapshot clipboard actions
 js/lvgl-preview.js         Local Preview and panel Live view
 js/users.js                Cookie sessions, role-specific workspace and account lifecycle
 js/license-{agreement,warning}.js  Generated LICENSE text and revision, public polling and measured warning until valid
@@ -110,6 +114,7 @@ Without `ui`, `/` opens the startup view. The toolbar identifies the demo. Refre
   and capabilities. S3 includes Wallbox, printer, forecast and Energy pages on a 480 × 360 canvas.
 - `--demo all` selects the wide default. `--demo compact` saves separately and defaults on Panel4, ETH-2RO and S3.
 - `--fixture path/to/layout.json` loads a layout. Omitting `states` supplies readings only for demo bindings.
+  Supply `main_device` and `area_name` on states for same-name picker cases.
 - `--state-file path` separates saves (per variant by default). Saves override fixtures until `--reset` reloads the chosen or default fixture.
 - `--port 0` finds a free port. See [Offline network demo](development/tools.md#offline-network-demo)
   for Windows startup, scenarios, clock controls and Playwright.
@@ -167,10 +172,13 @@ before driver rotation or byte swapping.
 
 ## Rules for the editor
 
-Align metadata in popups, autocomplete and demos. `/api/entities` and on-demand discovery expose units,
-state classes and source flags. Energy timeline distinguishes cumulative counters, battery SOC and Solcast.
-Prices need a supported time/price list. Never replace empty results with all sensors. Show domains, hard filters
-and soft ranking separately from loading status. Keep incompatible saved bindings visible with warnings.
+Entity searches expose unit, state class and source flags through both `/api/entities` and the on-demand discovery API.
+Discovery adds optional `main_device` and the effective `room`. A search may return same-name peers in `context`
+alongside the selectable `items`. Apply the picker's domain and slot rules to both before disambiguating names.
+Energy timeline fields distinguish cumulative counters, battery SOC and Solcast data; price sources require a supported
+time/price list. Keep the popup, autocomplete and local demo metadata aligned. Empty filtered results must never fall
+back to all sensors. The popup explains its domains, hard restrictions and soft ranking separately from loading status;
+saved incompatible bindings remain visible with a warning.
 
 `entityDisplayInfo()` merges list and live metadata for Inspector and previews. Keep class and unit from either.
 Badges cover HA class-capable domains including unknown class names. Omit “none” on classless locks and scenes.

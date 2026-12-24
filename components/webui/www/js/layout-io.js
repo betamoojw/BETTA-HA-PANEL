@@ -88,6 +88,7 @@ function importLayoutFromText(text) {
   }
   layoutHistoryBoundary();
   const parsed = JSON.parse(text); // a syntax error's own message is already specific enough
+  if (parsed?.format === PAGE_FILE_FORMAT) throw new Error(t("layout.status.is_page_file"));
   if (!parsed || !Array.isArray(parsed.pages)) {
     throw new Error(t("layout.status.invalid_json"));
   }

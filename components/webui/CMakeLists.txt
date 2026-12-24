@@ -47,6 +47,7 @@ set(WEBUI_JS_SOURCES
     js/entity-search-rules.js
     js/room-air.js
     js/layout-model.js
+    js/vacuum-sources.js
     js/pickers.js
     js/knx-widget-picker.js
     js/knx-control-preview.js
@@ -61,6 +62,7 @@ set(WEBUI_JS_SOURCES
     js/tile-previews.js
     js/layout-history.js
     js/widget-actions.js
+    js/page-transfer.js
     js/energy-canvas-preview.js
     js/page-editor.js
     js/widget-list.js
@@ -69,11 +71,13 @@ set(WEBUI_JS_SOURCES
     js/inspector-apply.js
     js/layout-io.js
     js/canvas.js
+    js/device-bars.js
     js/inspector-layout.js
     js/room-import.js
     js/bind.js
     js/theme.js
     js/menus.js
+    js/image-copy.js
     js/remote-display.js
     js/xiaozhi.js
     js/knx.js
@@ -105,6 +109,7 @@ set(WEBUI_CSS_SOURCES
     css/preview-roles.css
     css/alarm-panel.css
     css/inspector.css
+    css/device-bars.css
     css/remote-display.css
     css/live-preview.css
     css/users.css

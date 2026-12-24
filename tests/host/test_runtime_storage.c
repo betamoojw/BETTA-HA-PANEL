@@ -307,6 +307,9 @@ static void check_network_persistence(void)
         {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"gateway\":\"192.168.4.10\"}}}", "invalid_gateway"},
         {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"gateway\":\"1.1.1.1\"}}}", "invalid_gateway"},
         {"{\"wifi\":{\"ipv4\":{\"dns1\":42}}}", "invalid_ipv4"},
+        {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"dns1\":\"192.168.4.255\"}}}", "invalid_host"},
+        {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"dns2\":\"192.168.4.0\"}}}", "invalid_host"},
+        {"{\"ethernet\":{\"ipv4\":{\"mode\":\"static\",\"netmask\":\"255.255.255.0\",\"dns2\":\"10.0.0.255\"}}}", "invalid_host"},
         {"{\"wifi\":{\"ap\":{\"password\":\"short\"}}}", "invalid_password"},
         {"{\"wifi\":{\"ipv4\":{\"mode\":\"static\"}},\"ethernet\":{\"ipv4\":{\"mode\":\"static\","
          "\"address\":\"192.168.4.10\",\"netmask\":\"255.255.255.0\"}}}", "duplicate_address"},
@@ -317,6 +320,11 @@ static void check_network_persistence(void)
         network_field_error_t error = merge_network(&candidate, invalid[i].input);
         assert(error.field && error.code && !strcmp(error.code, invalid[i].error));
     }
+    candidate = loaded;
+    assert(!merge_network(&candidate, "{\"wifi\":{\"ipv4\":{\"mode\":\"static\",\"dns1\":\"10.0.0.255\"}}}").code);
+    candidate.wifi_ipv4.dns1 = 0xc0a804ff; /* Previously accepted on disk. */
+    assert(runtime_settings_save(&candidate) == ESP_OK && runtime_settings_load(&candidate) == ESP_OK);
+    assert(candidate.wifi_ipv4.dns1 == 0xc0a804ff);
     assert(!merge_network(&loaded, "{\"wifi\":{\"ipv4\":{\"mode\":\"static\"}},\"ethernet\":{\"ipv4\":{\"mode\":\"static\","
                                    "\"address\":\"192.168.4.11\",\"netmask\":\"255.255.255.0\"}}}").code);
     strcpy(public_file, "{\"version\":42}");
@@ -351,6 +359,10 @@ static void check_network_size(void)
     FILL(time_tz, 't');
     FILL(topbar_weather_entity_id, 'a');
     FILL(topbar_stock_entity_id, 'a');
+    FILL(topbar_sonos_alarm_entity, 'a');
+    FILL(topbar_sonos_alarm_player, 'a');
+    memcpy(settings.topbar_sonos_alarm_entity, "switch.", 7);
+    memcpy(settings.topbar_sonos_alarm_player, "media_player.", 13);
     FILL(hardware_saver_weather_entity_id, 'a');
 #undef FILL
     settings.wifi_ipv4 = (ipv4_profile_t) {0xdfdfe9fa, 0xffff0000, 0xdfdfe9fb, 0xdfdfe9fc, 0xdfdfe9fd, true, true};
@@ -488,6 +500,29 @@ static void check_popup_endpoints(void)
     puts("popup endpoints: single zero-wait reads, retention, recovery and clearing passed");
 }
 
+static void check_sonos_alarm_persistence(void)
+{
+    baseline();
+    runtime_settings_t settings;
+    assert(runtime_settings_load(&settings) == ESP_OK);
+    assert(!settings.topbar_sonos_alarm_visible && settings.topbar_sonos_alarm_wake);
+    assert(!settings.topbar_sonos_alarm_entity[0] && !settings.topbar_sonos_alarm_player[0]);
+    strcpy(settings.topbar_sonos_alarm_entity, "switch.kitchen_alarm");
+    strcpy(settings.topbar_sonos_alarm_player, "media_player.kitchen");
+    settings.topbar_sonos_alarm_wake = false;
+    for (int step = 0; step < 3; ++step) {
+        settings.topbar_sonos_alarm_visible = step != 1;
+        assert(runtime_settings_save(&settings) == ESP_OK);
+        memset(&settings, 0, sizeof(settings));
+        assert(runtime_settings_load(&settings) == ESP_OK);
+        assert(settings.topbar_sonos_alarm_visible == (step != 1) && !settings.topbar_sonos_alarm_wake);
+        assert(!strcmp(settings.topbar_sonos_alarm_entity, "switch.kitchen_alarm"));
+        assert(!strcmp(settings.topbar_sonos_alarm_player, "media_player.kitchen"));
+        assert(!strcmp(settings.wifi_password, "old-wifi"));
+    }
+    puts("Sonos alarm: defaults, enable, disable, re-enable and retained configuration passed");
+}
+
 int main(void)
 {
     check_network_size();
@@ -496,6 +531,7 @@ int main(void)
     check_clock_persistence();
     check_ha_setup();
     check_popup_endpoints();
+    check_sonos_alarm_persistence();
     runtime_settings_t next = changed(), loaded;
     unsigned cases = 0;
     assert(next.ui_page_animations); /* new installations and legacy settings */

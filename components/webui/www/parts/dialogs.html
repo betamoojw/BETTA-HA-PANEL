@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 Cpt_Kirk | Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md -->
 <!-- Modified 2026 by BetaMoojw -->
-  <div id="lightEntityPickerOverlay" class="modal-overlay hidden">
+  <div id="lightEntityPickerOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="lightEntityPickerTitle">
     <div class="modal-card light-picker-dialog">
       <div class="section-head">
         <h2 id="lightEntityPickerTitle">Choose Light</h2>
@@ -29,7 +29,7 @@
       </div>
     </div>
   </div>
-  <div id="roomImportOverlay" class="modal-overlay hidden">
+  <div id="roomImportOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="roomImportTitle">
     <div id="roomImportCard" class="modal-card">
       <div class="section-head">
         <h2 id="roomImportTitle">Import a room</h2>
@@ -40,7 +40,7 @@
       <p id="roomImportHint" class="meta">Pick a Home Assistant area. The next step shows its entities by role and a preview of the new page.</p>
       <div id="roomImportStatus" class="meta"></div>
       <div id="roomImportStepRoom">
-        <select id="roomImportSelect"></select>
+        <select id="roomImportSelect" aria-labelledby="roomImportTitle"></select>
       </div>
       <div id="roomImportStepAssign" class="room-import-assign hidden">
         <div id="roomImportRoles" class="room-import-roles"></div>
@@ -55,7 +55,7 @@
       </div>
     </div>
   </div>
-  <div id="addTileOverlay" class="modal-overlay hidden">
+  <div id="addTileOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="addTileTitle">
     <div class="modal-card add-tile-dialog">
       <div class="section-head">
         <h2 id="addTileTitle">Add a tile</h2>

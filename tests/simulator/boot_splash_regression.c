@@ -204,6 +204,28 @@ int main(void)
             lv_timer_handler();
             /* Provisioning remains visible past the minimum without a hide request. */
             check_splash_frame(true);
+            lv_obj_t *root = lv_obj_get_child(lv_layer_top(), -1);
+            lv_obj_t *bar = lv_obj_get_child_by_type(root, 0, &lv_bar_class);
+            uint32_t before_qr = lv_obj_get_child_count(root);
+            ui_boot_splash_set_wifi_qr("WIFI:T:WPA;S:Panel;P:example1;;", "Join the setup AP");
+            ui_boot_splash_set_status("Wi-Fi credentials missing");
+            ui_boot_splash_set_status("AP: Panel");
+            ui_boot_splash_set_status("Password: example1");
+            ui_boot_splash_set_status("Open BETTA Editor:");
+            ui_boot_splash_set_status("http://192.168.4.1");
+            lv_obj_update_layout(root);
+            CHECK(lv_obj_is_hidden(bar));
+            CHECK(lv_obj_get_child_count(root) == before_qr + 2);
+            for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
+                lv_obj_t *child = lv_obj_get_child(root, i);
+                if (lv_obj_is_hidden(child)) continue;
+                lv_area_t area;
+                lv_obj_get_coords(child, &area);
+                CHECK(area.y1 >= 0 && area.y2 < 480);
+            }
+            ui_boot_splash_clear_status();
+            CHECK(lv_obj_get_child_count(root) == before_qr);
+            CHECK(!lv_obj_is_hidden(bar));
             CHECK(lv_obj_get_child_count(lv_layer_top()) == children + 1);
             lv_draw_buf_t *image = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_RGB888);
             CHECK(image != NULL); lv_draw_buf_destroy(image);

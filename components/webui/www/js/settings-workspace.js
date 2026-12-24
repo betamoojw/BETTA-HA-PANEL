@@ -176,6 +176,10 @@ function setActiveSettingsSection(sectionId) {
   if (editor.activePane === "settings" && el.canvasTitle) {
     el.canvasTitle.textContent = t(item.labelKey);
   }
+  if (item.sectionId === "settingsTopbarSection" && editor.activePane === "settings" &&
+      el.settingsSonosAlarmVisible?.checked && sonosAlarmDiscovery.status === "idle") {
+    void discoverSonosAlarmOptions();
+  }
   syncCapabilityModules();
   syncNetworkStatusPoll();
   rememberEditorLocation();
@@ -223,6 +227,9 @@ function setActivePane(pane) {
   }
   el.layoutTabBtn.classList.toggle("active", showLayout);
   el.settingsTabBtn.classList.toggle("active", showSettings);
+  el.layoutTabBtn.setAttribute("aria-selected", String(showLayout));
+  el.settingsTabBtn.setAttribute("aria-selected", String(showSettings));
+  document.getElementById("remoteTabBtn")?.setAttribute("aria-selected", String(showRemote));
   if (!showSettings) {
     syncCapabilityModules();
     syncNetworkStatusPoll();

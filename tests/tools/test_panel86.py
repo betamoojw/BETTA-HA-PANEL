@@ -169,6 +169,7 @@ class Panel86Tests(unittest.TestCase):
     def test_boot_network_status(self):
         units = [
             ("ui/ui_boot_splash.c", ["ui_boot_splash_network_init_text", "ui_boot_splash_set_network_connected"]),
+            ("ui/ui_wifi_setup_screen.c", ["ui_wifi_setup_screen_show"]),
             ("app_main.c", ["app_show_wifi_setup_screen"]),
         ]
         for ethernet in (False, True):
@@ -176,7 +177,7 @@ class Panel86Tests(unittest.TestCase):
                 flags = ["-DAPP_NETWORK_ETHERNET=0"]
                 if ethernet:
                     flags = ["-DAPP_NETWORK_ETHERNET=1"]
-                self.run_c("test_boot_network_status.c", units, flags=flags)
+                self.run_c("test_boot_network_status.c", units, flags=flags, files=("main/net/wifi_qr.c",))
 
     def test_repeated_lcd_id_reads(self):
         self.run_c("test_panel86_lcd_probe.c", [])

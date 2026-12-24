@@ -27,6 +27,7 @@ static uint16_t ntohs(uint16_t value)
 #define pdPASS 1
 #define portMAX_DELAY UINT32_MAX
 #define portTICK_PERIOD_MS 1
+#define pdMS_TO_TICKS(ms) ((ms) / portTICK_PERIOD_MS)
 #define ESP_LOGE(...) ((void)0)
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGD(...) ((void)0)

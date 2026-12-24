@@ -37,7 +37,7 @@ directories and `project_include.cmake`. `esp_video` selects the compatible sens
 Camera variants lock `esp_video` 2.6.0, `esp_cam_sensor` 2.7.0, `esp_ipa` 2.5.0 and `esp_h264` 1.4.1.
 Update all four entries in affected locks, rebuild and check `POST /api/camera/test` and the
 `ambient_cam: luma ...` log on each panel. Earlier trials do not qualify new dependencies.
-Retest Tab5 with these dependencies. Its `m5stack_tab5` 1.3.3 requires `esp_video ~2.6` directly
+Retest Tab5 with these dependencies. Its `m5stack_tab5` 1.3.4 requires `esp_video ~2.6` directly
 (locally copied 1.3.2 required `~2.0`). Panel10 pins `esp_sccb_intf` 1.0.0 for IDF 6.1.1.
 
 P4 v1.x faults in `create_ipa_array` on RISC-V Zba/Zbb instructions such as `sh2add` in esp_ipa
@@ -52,7 +52,7 @@ Ambient sensing needs only luma.
 
 ## Shared LVGL adapter
 
-`main/drivers/display_port.c` registers display and touch with `esp_lvgl_adapter` 0.7.9 on P4 and
+`main/drivers/display_port.c` registers display and touch with `esp_lvgl_adapter` 0.8.0~1 on P4 and
 0.7.3 on S3. Board files initialize hardware only. The priority-20 adapter task on core 1 keeps
 its internal-RAM stack. LVGL allocations, two partial draw buffers and rotation scratch prefer PSRAM.
 BETTA handles brightness, wake and inactivity with adapter sleep disabled.
@@ -110,7 +110,7 @@ individual entity/widget updates.
 
 Panel4 uses BSP 3.0.1 in `third_party/waveshare__esp32_p4_wifi6_touch_lcd_4b` with official source,
 Apache-2.0 license and registry hash/commit in `BETTA.md`. The local manifest pins `esp_lvgl_adapter`
-0.7.9 for LVGL 9.6 and `esp_codec_dev` 1.6.2 for shared audio. Dependency solving precedes the configure
+0.8.0~1 for LVGL 9.6 and `esp_codec_dev` 1.6.2 for shared audio. Dependency solving precedes the configure
 patch hook, so change the manifest and leave `managed_components/` alone.
 
 Select 720 × 720 and two DPI framebuffers. Only the ST7703 constructor enables IDF 6's DMA2D copy hook.
@@ -134,9 +134,9 @@ Vendor notes record manufacturer examples and source hashes.
 
 ## Tab5 BSP override
 
-Tab5 uses `m5stack_tab5` 1.3.3 from `third_party/espressif__m5stack_tab5` (provenance and Apache-2.0 license included).
-The BSP keeps BETTA's null display-configuration guard, the detected panel's default DSI lane rate
-and `esp_codec_dev` 1.6.2. The app pins `esp_lcd_touch_gt911` 1.2.1 and `esp_lvgl_port` 2.9.0
+Tab5 uses `m5stack_tab5` 1.3.4 from `third_party/espressif__m5stack_tab5` (provenance and Apache-2.0 license included).
+The BSP fixes two ST7123 command lengths and keeps BETTA's null display-configuration guard, the detected panel's default DSI lane rate
+and `esp_codec_dev` 1.6.2. The app pins `esp_lcd_touch_gt911` 1.2.1 and `esp_lvgl_port` 2.9.2
 to keep camera dependency resolution from changing the display stack. The C6 updater reuses zlib 1.4.0.
 Tab5 uses station and setup AP for mDNS. Panel10 keeps a third interface for optional IP101 Ethernet.
 
@@ -203,7 +203,7 @@ timeout faults plus negative controls against the original implementation.
 
 ### AI Assistant connection endings {#xiaozhi-connection-endings}
 
-WebSocket client 1.8.0 runs DATA before updating `close_status_code`. Read raw CLOSE payload there
+WebSocket client 1.8.0 on S3 runs DATA before updating `close_status_code`. Read raw CLOSE payload there
 and use the field in CLOSED. Codes 1000/1001 and valid empty CLOSE return to standby. Other codes,
 malformed frames, transport failures, unexpected disconnects and send/handshake timeouts remain errors.
 Normal CLOSE suppresses only send rejection caused by closing while upload waits on the shared lock.
@@ -244,6 +244,7 @@ registry version (see `tools/README.md`). Run it before touching `dependencies.l
 
 ## Dependency pins
 
+P4 uses LVGL 9.6.1, LittleFS 1.23.4, MQTT 1.2.0 and WebSocket client 1.9.0.
 Manifests and locks pin P4 `esp_codec_dev` 1.6.2. JC/Tab5 use `esp_sccb_intf` 1.0.0 and `libpng` 1.6.59~1.
 Panel10 retains SCCB 1.0.0, `libpng` 1.6.58~2 and `zlib` 1.3.2~1. Panel4 and ETH-2RO lock `libpng` 1.6.59~1.
 S3 has no camera or codec dependency. The first configure supplies Waveshare's split ESP-IDF drivers.

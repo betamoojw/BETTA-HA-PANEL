@@ -117,6 +117,11 @@ function renderSettings() {
     el.settingsTopbarWeatherEntity.value = topbar.weatherEntity;
   }
   if (el.settingsTopbarStockEntity) el.settingsTopbarStockEntity.value = topbar.stockEntity;
+  if (el.settingsSonosAlarmVisible) {
+    el.settingsSonosAlarmVisible.checked = editor.settings.topbar?.sonos_alarm_visible === true;
+    el.settingsSonosAlarmWake.checked = editor.settings.topbar?.sonos_alarm_wake !== false;
+    refreshSonosAlarmOptions(editor.settings.topbar?.sonos_alarm_entity || "", editor.settings.topbar?.sonos_alarm_player || "");
+  }
   setPercentSlider(
     el.settingsHardwareActiveBrightness,
     el.settingsHardwareActiveBrightnessValue,
@@ -295,6 +300,7 @@ function settingsSaveFields() {
     ? [el.settingsWifiSsid, el.settingsWifiPassword, el.settingsWifiCountryCode, el.settingsWifiBssid] : [];
   return [...station,
     ...networkFormFields(),
+    el.settingsSonosAlarmVisible, el.settingsSonosAlarmEntity, el.settingsSonosAlarmPlayer, el.settingsSonosAlarmWake,
     el.settingsHaUrl, el.settingsHaToken, el.settingsHaRestEnabled, el.settingsMqttEnabled, el.settingsMqttHost,
     el.settingsMqttPort, el.settingsMqttTls, el.settingsMqttUsername, el.settingsMqttPassword,
     el.settingsMqttTopicPrefix, el.settingsMqttDeviceName, el.settingsDeviceRoom, el.settingsNtpServer].filter(Boolean);
@@ -434,6 +440,11 @@ async function saveSettings() {
   const topbarLeftSlots = topbarLeftSlotsFromForm();
   const weatherEntity = el.settingsTopbarWeatherEntity?.value.trim() || "";
   const stockEntity = el.settingsTopbarStockEntity?.value.trim() || "";
+  const sonosAlarm = readSonosAlarmSettings();
+  if (sonosAlarm.sonos_alarm_visible && (!sonosAlarm.sonos_alarm_entity || !sonosAlarm.sonos_alarm_player)) {
+    setStatus(t("settings.sonos_alarm.required"), true);
+    return;
+  }
   const ntpServer = el.settingsNtpServer.value.trim();
   const language = normalizeUiLanguage(el.settingsLanguage?.value);
 
@@ -486,6 +497,7 @@ async function saveSettings() {
       left_slots: topbarLeftSlots,
       weather_entity_id: weatherEntity || null,
       stock_entity_id: stockEntity || null,
+      ...sonosAlarm,
     },
     hardware: readHardwareSettings(),
     time: {

@@ -27,6 +27,7 @@ function harness(fetchImpl = async () => ({ok: true, json: async () => ({token: 
       elements.set(id, {id, listeners, disabled: false, checked: false, style: {setProperty() {}},
         classList: {toggle(k, value) { if (value) classes.add(k); else classes.delete(k); }, contains: k => classes.has(k)},
         getContext: () => ({putImageData() { paints++; }}), getBoundingClientRect: () => ({left: 0, top: 0, width: 480, height: 480}),
+        setAttribute(name, value) { this[name] = value; },
         addEventListener(k, fn, options) { listen(listeners, k, fn, options); },
         parentElement: id === 'remoteControl' ? element('remoteControlRow') : null,
         setPointerCapture(k) { captured.add(k); }, hasPointerCapture: k => captured.has(k),

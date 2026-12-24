@@ -135,12 +135,13 @@ esp_err_t wifi_mgr_try_get_sta_rssi(int8_t *out_rssi_dbm);
 /** @brief Read station RSSI in dBm using the same bounded mutex wait as AP info. */
 esp_err_t wifi_mgr_get_sta_rssi(int8_t *out_rssi_dbm);
 /** @brief Run a bounded active scan and return distinct visible BSSIDs.
+ * @param country_code Optional regulatory domain for this scan only. NULL or invalid input keeps the saved country.
  * @param[out] results Caller-owned array.
  * @param max_results Number of available entries in results.
  * @param[out] out_count Number of entries returned; initialized to zero before scanning.
  * @return ESP_OK for a completed scan; timeout or driver errors are propagated.
  */
-esp_err_t wifi_mgr_scan(wifi_mgr_scan_result_t *results, size_t max_results, size_t *out_count);
+esp_err_t wifi_mgr_scan(const char *country_code, wifi_mgr_scan_result_t *results, size_t max_results, size_t *out_count);
 /** @brief Copy live recovery counters without querying the Wi-Fi driver or flash. */
 void wifi_mgr_get_diag(wifi_mgr_diag_t *out);
 /** @return Static, untranslated disconnect reason label for logs and diagnostics. */

@@ -21,9 +21,13 @@ function geometryStyle(node, rect) {
 
 function selectWidgetLive(widgetId, selectedBox) {
   editor.selectedWidgetId = widgetId;
-  document.querySelectorAll(".widget-box.selected").forEach((node) => node.classList.remove("selected"));
+  document.querySelectorAll(".widget-box.selected").forEach((node) => {
+    node.classList.remove("selected");
+    node.setAttribute("aria-pressed", "false");
+  });
   if (selectedBox) {
     selectedBox.classList.add("selected");
+    selectedBox.setAttribute("aria-pressed", "true");
   }
   renderWidgets();
   renderInspector();
@@ -87,6 +91,7 @@ function attachDragAndResize(box, widget) {
         widget.rect.h = nextH;
         if (nextW !== startRect.w) autoGaugeName(widget);
         geometryStyle(box, widget.rect);
+        if (box.classList.contains("empty-tile")) geometryStyle(box.nextElementSibling, widget.rect);
         markOverlappingWidgets();
         renderInspector();
       }
@@ -128,6 +133,17 @@ function attachDragAndResize(box, widget) {
     captureTarget.addEventListener("pointercancel", onUp);
     captureTarget.addEventListener("lostpointercapture", onUp);
   };
+
+  // Keyboard: a tile that receives focus is selected (so the arrow keys move this one), Enter and Space select it.
+  box.addEventListener("focus", () => {
+    if (editor.selectedWidgetId !== widget.id && box.matches(":focus-visible")) selectWidgetLive(widget.id, box);
+  });
+  box.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target === box) {
+      event.preventDefault();
+      selectWidgetLive(widget.id, box);
+    }
+  });
 
   box.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
@@ -187,6 +203,8 @@ function renderCanvas() {
     return;
   }
   updateCanvasScale();
+  renderDeviceBars();
+  renderPageConfig();
   el.canvas.classList.toggle("panel4-readable", panel4Typography());
   el.canvas.classList.toggle("text-fixed", !previewTextAdaptive());
   el.canvas.classList.toggle("panel-large", CANVAS_WIDTH >= 1000); // APP_VIEW_WIDTH >= 1000 in the widgets
@@ -203,6 +221,8 @@ function renderCanvas() {
     return;
   }
   const page = selectedPage();
+  // Rebuilding the tiles drops the focus of a tile used with the keyboard; give it back below.
+  const focusedTile = document.activeElement?.classList?.contains("widget-box") ? document.activeElement.dataset.widgetId : null;
   el.canvas.innerHTML = "";
   if (!page) {
     el.canvasTitle.textContent = t("layout.canvas.title");
@@ -233,7 +253,6 @@ function renderCanvas() {
     box.classList.toggle("name-hidden", !widgetShowsName(widget));
     box.dataset.widgetId = widget.id;
     box.classList.toggle("overlapping", overlapping.has(widget.id));
-    box.style.zIndex = isEmptyTile ? "1" : "10";
     const previewId = widget.binding?.source === "knx" ? knxWidgetPreviewKey(widget) : widget.entity_id;
     const previewState = isEmptyTile ? "design" : (previewSourceState(previewId) || "unavailable");
     box.classList.toggle("matte-on", ["on", "open", "playing", "home"].includes(String(previewState).toLowerCase()));
@@ -261,9 +280,22 @@ function renderCanvas() {
         <div class="resize-handle"></div>
       `;
     }
+    box.tabIndex = 0;
+    box.setAttribute("role", "button");
+    box.setAttribute("aria-pressed", widget.id === editor.selectedWidgetId ? "true" : "false");
+    box.setAttribute("aria-label", `${previewTitle || widget.id}, ${widget.type}`);
+    box.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight");
     geometryStyle(box, widget.rect);
     attachDragAndResize(box, widget);
     el.canvas.appendChild(box);
+    if (isEmptyTile) {
+      // An empty tile stays behind the tiles placed on it, so its selection ring is drawn separately on top.
+      const ring = document.createElement("div");
+      ring.className = "empty-tile-ring";
+      geometryStyle(ring, widget.rect);
+      el.canvas.appendChild(ring);
+    }
+    if (widget.id === focusedTile) box.focus({ preventScroll: true });
   }
 }
 
@@ -299,6 +331,7 @@ function renderAll() {
   renderLayoutCapacity();
   updateCanvasScale();
   refreshInspectorLayout();
+  if (editor.haDiagnostics?.total) renderHaDiagnosticsBanner();
   // Every real edit goes through renderAll(); markDirty() compares the layout with the loaded/saved snapshot,
   // so a render that changed nothing (selecting a page or a widget) leaves the layout marked as saved.
   markDirty();

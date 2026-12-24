@@ -280,6 +280,26 @@
             </div>
             <datalist id="settingsStockEntityOptions"></datalist>
             <div id="settingsTopbarInfo" class="meta" data-i18n-key="settings.topbar.info"></div>
+            <div class="form" id="settingsSonosAlarm">
+              <h3 data-i18n="settings.sonos_alarm.heading">Sonos alarm</h3>
+              <p class="meta no-shorten" data-i18n="settings.sonos_alarm.help">In the Sonos app, go to Settings (gear icon) → Alarms → Add alarm. Select the room for your speaker, set a time and tap Save.</p>
+              <label class="row"><input id="settingsSonosAlarmVisible" type="checkbox" />
+                <span data-i18n="settings.sonos_alarm.visible">Show alarm in top bar</span></label>
+              <div class="form" id="settingsSonosAlarmFields" hidden>
+                <label><span data-i18n="settings.sonos_alarm.entity">Sonos alarm</span>
+                  <select id="settingsSonosAlarmEntity"></select>
+                </label>
+                <p id="settingsSonosAlarmPlayerInfo" class="meta no-shorten" hidden></p>
+                <label id="settingsSonosAlarmPlayerChoice" hidden>
+                  <span data-i18n="settings.sonos_alarm.player">Sonos player for this alarm</span>
+                  <select id="settingsSonosAlarmPlayer"></select>
+                </label>
+                <button id="settingsSonosAlarmSearch" class="btn small" type="button" data-i18n="settings.sonos_alarm.search">Find Sonos alarms</button>
+                <div id="settingsSonosAlarmStatus" class="meta no-shorten" role="status"></div>
+                <label class="row"><input id="settingsSonosAlarmWake" type="checkbox" />
+                  <span data-i18n="settings.sonos_alarm.wake">Show alarm controls at the scheduled time</span></label>
+              </div>
+            </div>
             <button id="settingsTopbarResetBtn" class="btn small" type="button">Reset to defaults</button>
           </div>
 

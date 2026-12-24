@@ -10,6 +10,7 @@
 #define HA_DISCOVERY_PRIORITY_MS 8000
 #define HA_DISCOVERY_STALL_MS    45000
 #define HA_DISCOVERY_TOTAL_MS    180000
+#define HA_DISCOVERY_VACUUM_MS   30000
 
 typedef enum
 {
@@ -28,6 +29,7 @@ typedef enum
 typedef struct
 {
     uint32_t generation;
+    uint32_t total_ms;
     int64_t started_ms;
     int64_t progress_ms;
     ha_discovery_wait_t reason;
@@ -37,7 +39,7 @@ typedef struct
 } ha_discovery_guard_t;
 
 /** @brief Begin a new generation and initialize both deadlines at monotonic now_ms. */
-void ha_discovery_begin(ha_discovery_guard_t *guard, int64_t now_ms);
+void ha_discovery_begin(ha_discovery_guard_t *guard, int64_t now_ms, const char *domain);
 /** @brief Invalidate outstanding work and advance the generation, skipping zero at wrap. */
 void ha_discovery_cancel(ha_discovery_guard_t *guard);
 void ha_discovery_finish(ha_discovery_guard_t *guard);

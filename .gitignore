@@ -104,3 +104,7 @@ main/idf_component.yml
 !tools/prepare_custom_wake_model.py
 !tools/install_custom_wake_model.py
 !tools/pack_lvgl_images.py
+
+# Impeccable design hook: local cache and per-developer config.
+.impeccable/hook.cache.json
+.impeccable/config.local.json

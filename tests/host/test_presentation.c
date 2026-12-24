@@ -161,6 +161,9 @@ void test_nav_layout(void)
     /* a single page is centered */
     nav_layout_compute(&l, 720, 1, 0, title);
     CHECK(!l.compact && l.count == 1 && l.tab[0].x + l.tab[0].w / 2 == 360);
+    int long_title[NAV_MAX_TABS] = {200};
+    nav_layout_compute(&l, 720, 1, 0, long_title);
+    CHECK(l.tab[0].w >= NAV_TAB_OVERHEAD + 200 && l.tab[0].w <= 360);
 
     /* five pages on the 4-inch panel: full tabs left to right, in order, inside the margins, never overlapping */
     nav_layout_compute(&l, 720, 5, 0, title);

@@ -111,7 +111,7 @@ test("editor menu persists per tab across bootstrap and safely falls back for in
   function reload() {
     const run = boundEditor();
     run("window").sessionStorage = sessionStorage;
-    run(`el.remoteTabBtn = {textContent: 'Live Display'};
+    run(`el.remoteTabBtn = {textContent: 'Live Display', setAttribute(name, value) { this[name] = value; }};
       el.actionsPanel.children = []; el.settingsNavButtons = []; el.settingsContentSections = [];
       renderCanvas = () => {}; renderHaDiagnosticsBanner = () => {}; setActivePane();`);
     return run;

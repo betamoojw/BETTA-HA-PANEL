@@ -154,6 +154,105 @@ function topbarLeftSlotsFromForm() {
   return slots.map((slot, i) => (slot !== "" && slots.slice(0, i).includes(slot) ? "" : slot));
 }
 
+function readSonosAlarmSettings() {
+  return {
+    sonos_alarm_visible: el.settingsSonosAlarmVisible?.checked === true,
+    sonos_alarm_wake: el.settingsSonosAlarmWake?.checked === true,
+    sonos_alarm_entity: el.settingsSonosAlarmEntity?.value || null,
+    sonos_alarm_player: el.settingsSonosAlarmPlayer?.value || null,
+  };
+}
+
+const sonosAlarmDiscovery = { items: [], status: "idle" };
+
+async function discoverSonosAlarmOptions() {
+  if (sonosAlarmDiscovery.status === "searching") return;
+  sonosAlarmDiscovery.status = "searching";
+  refreshSonosAlarmOptions();
+  try {
+    for (let poll = 0; poll < 30; poll++) {
+      const result = await apiGet("/api/ha/light_entities?domain=sonos_alarm" + (poll === 0 ? "&refresh=1" : ""));
+      if (result.domain !== "sonos_alarm" || result.status === "disconnected") break;
+      if (result.status === "ready") {
+        sonosAlarmDiscovery.items = Array.isArray(result.items) ? result.items : [];
+        sonosAlarmDiscovery.status = "ready";
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  } catch (_) {
+    // The status below leaves the refresh button available.
+  } finally {
+    if (sonosAlarmDiscovery.status === "searching") sonosAlarmDiscovery.status = "failed";
+    refreshSonosAlarmOptions();
+  }
+}
+
+function refreshSonosAlarmOptions(entity = el.settingsSonosAlarmEntity?.value, player = el.settingsSonosAlarmPlayer?.value) {
+  if (!el.settingsSonosAlarmFields) return;
+  for (const node of document.querySelectorAll("#settingsSonosAlarm [data-i18n]")) {
+    node.textContent = t(node.dataset.i18n);
+  }
+  el.settingsSonosAlarmFields.hidden = !el.settingsSonosAlarmVisible.checked;
+
+  const items = sonosAlarmDiscovery.items.filter(item => typeof item?.id === "string" && item.device_id);
+  const alarms = items.filter(item => item.id.startsWith("switch."));
+  const selectedAlarm = alarms.find(item => item.id === entity);
+  const players = items.filter(item => item.id.startsWith("media_player.") && item.device_id === selectedAlarm?.device_id);
+  if (selectedAlarm && !players.some(item => item.id === player)) {
+    player = players.length === 1 ? players[0].id : "";
+  }
+  for (const [select, entries, value] of [
+    [el.settingsSonosAlarmEntity, alarms, entity],
+    [el.settingsSonosAlarmPlayer, players, player],
+  ]) {
+    const choices = entries.map(item => [item.id, item.name || item.id]);
+    if (value && !choices.some(([id]) => id === value)) choices.push([value, value]);
+    choices.sort((a, b) => a[1].localeCompare(b[1]));
+    select.replaceChildren(...[["", t("settings.sonos_alarm.select")], ...choices].map(([id, name]) => {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = name;
+      return option;
+    }));
+    select.value = value || "";
+  }
+
+  const playerInfo = el.settingsSonosAlarmPlayerInfo;
+  const needsPlayerChoice = players.length > 1;
+  if (el.settingsSonosAlarmPlayerChoice) el.settingsSonosAlarmPlayerChoice.hidden = !needsPlayerChoice;
+  if (playerInfo) {
+    playerInfo.hidden = !entity || !player || needsPlayerChoice;
+    playerInfo.textContent = playerInfo.hidden ? "" :
+      t("settings.sonos_alarm.player_info", { name: players[0]?.name || player });
+  }
+
+  const discovery = sonosAlarmDiscovery.status;
+  if (el.settingsSonosAlarmSearch) el.settingsSonosAlarmSearch.disabled = discovery === "searching";
+  const status = el.settingsSonosAlarmStatus;
+  status.textContent = "";
+  if (!el.settingsSonosAlarmVisible.checked) return;
+  if (discovery === "searching" || discovery === "failed") {
+    status.textContent = t(`settings.sonos_alarm.${discovery}`);
+  } else if (discovery === "ready" && !alarms.length) {
+    status.textContent = t("settings.sonos_alarm.empty");
+  } else if (!entity) {
+    status.textContent = t("settings.sonos_alarm.choose_alarm");
+  } else if (!player) {
+    status.textContent = t(needsPlayerChoice ? "settings.sonos_alarm.required" : "settings.sonos_alarm.no_player");
+  } else {
+    const alarm = editor.stateMeta.get(entity);
+    const state = editor.states.get(entity);
+    if (alarm?.sonos_alarm && (state === "on" || state === "off")) {
+      status.textContent = alarm.sonos_alarm_grouped ? t("settings.sonos_alarm.grouped") :
+        [t(state === "on" ? "settings.sonos_alarm.on" : "settings.sonos_alarm.off"),
+          alarm.sonos_alarm_time].filter(Boolean).join(" · ");
+    } else if (!selectedAlarm) {
+      status.textContent = t("settings.sonos_alarm.unavailable");
+    }
+  }
+}
+
 function deriveTopbarSettings(settings) {
   const topbar = settings.topbar || {};
   const slots = Array.isArray(topbar.left_slots) ? topbar.left_slots : [];
@@ -304,7 +403,7 @@ function pushHardwareLive(event) {
 
 // Language, appearance and the top bar apply without a reboot.
 let uiLiveTimer = null;
-function pushUiLive() {
+function pushUiLive(extraTopbar = {}) {
   clearTimeout(uiLiveTimer);
   uiLiveTimer = setTimeout(async () => {
     const leftSlots = topbarLeftSlotsFromForm();
@@ -317,7 +416,7 @@ function pushUiLive() {
         text_step: el.settingsUiTextStep ? normalizeTextStep(el.settingsUiTextStep.value) : 0,
         page_animations: el.settingsPageAnimations?.checked !== false,
       },
-      topbar: { left_slots: leftSlots, weather_entity_id: weatherEntity || null, stock_entity_id: stockEntity || null },
+      topbar: { left_slots: leftSlots, weather_entity_id: weatherEntity || null, stock_entity_id: stockEntity || null, ...extraTopbar },
       reboot: false,
     };
     try {
@@ -336,9 +435,20 @@ function updateRotationFields() {
 function bindHardwareLive() {
   el.settingsHardwareAutoRotation?.addEventListener("change", updateRotationFields);
   if (el.settingsTimezone) el.settingsTimezone.addEventListener("change", pushTimezoneLive);
+  el.settingsSonosAlarmVisible?.addEventListener("change", () => {
+    refreshSonosAlarmOptions();
+    if (el.settingsSonosAlarmVisible.checked && sonosAlarmDiscovery.status === "idle") {
+      void discoverSonosAlarmOptions();
+    }
+  });
+  el.settingsSonosAlarmEntity?.addEventListener("change", () => {
+    refreshSonosAlarmOptions(el.settingsSonosAlarmEntity.value, "");
+  });
+  el.settingsSonosAlarmPlayer?.addEventListener("change", () => refreshSonosAlarmOptions());
+  el.settingsSonosAlarmSearch?.addEventListener("click", () => void discoverSonosAlarmOptions());
   for (const input of [el.settingsUiStyle, el.settingsPageAnimations, el.settingsUiTextStep, el.settingsLanguage, el.settingsTopbarSlot1,
     el.settingsTopbarSlot2, el.settingsTopbarSlot3, el.settingsTopbarWeatherEntity, el.settingsTopbarStockEntity]) {
-    if (input) input.addEventListener("change", pushUiLive);
+    if (input) input.addEventListener("change", () => pushUiLive());
   }
   if (el.settingsUiTextStep) el.settingsUiTextStep.addEventListener("change", () => {
     updateTextStepInfo();
@@ -457,6 +567,11 @@ function resetTopbarDefaults() {
   if (el.settingsTopbarSlot3) el.settingsTopbarSlot3.value = "";
   if (el.settingsTopbarWeatherEntity) el.settingsTopbarWeatherEntity.value = "";
   if (el.settingsTopbarStockEntity) el.settingsTopbarStockEntity.value = "";
-  pushUiLive();
+  if (el.settingsSonosAlarmVisible) {
+    el.settingsSonosAlarmVisible.checked = false;
+    el.settingsSonosAlarmWake.checked = true;
+    refreshSonosAlarmOptions("", "");
+  }
+  pushUiLive(readSonosAlarmSettings());
   setStatus(t("settings.reset.done"));
 }

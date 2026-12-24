@@ -35,14 +35,17 @@ function applyInspector(options = {}) {
   const secondaryConfig = secondaryEntityConfigForWidgetType(widgetType);
   const tertiaryConfig = tertiaryEntityConfigForWidgetType(widgetType);
   const keepKnx = widget.binding?.source === "knx" && !el.fEntity.value.trim();
-  const nextEntityId = keepKnx ? "" : el.fEntity.value.trim() || pickDefaultEntityForWidgetType(widgetType, sliderDomain, buttonMode);
+  const typedEntityId = el.fEntity.value.trim();
+  const nextEntityId = keepKnx || widgetType === "vacuum_tile" ? typedEntityId :
+    typedEntityId || pickDefaultEntityForWidgetType(widgetType, sliderDomain, buttonMode);
 
   const cameraSource=widgetType==="camera_tile"?(el.fCameraSource?.value.trim()||""):"";
   if(cameraSource&&!/^[a-z0-9_-]{1,23}$/.test(cameraSource))return false;
   if(cameraSource!==widget.camera_source && !cameraEditor.sourceSupported(cameraSource)){
     setStatus(t("cam.unavailable"),true);return false;
   }
-  const primaryEntityValid = keepKnx || !!cameraSource || entityMatchesWidgetType({ id: nextEntityId }, widgetType, sliderDomain, buttonMode);
+  const primaryEntityValid = keepKnx || !!cameraSource || (widgetType === "vacuum_tile" && !nextEntityId) ||
+    entityMatchesWidgetType({ id: nextEntityId }, widgetType, sliderDomain, buttonMode);
   if (!primaryEntityValid && !softEntityValidation) {
     const allowedDomains = allowedEntityDomainsForWidgetType(widgetType, sliderDomain, buttonMode);
     const allowedHint = allowedDomains.length ? allowedDomains.join(", ") : t("layout.status.expected_domain");
@@ -76,6 +79,12 @@ function applyInspector(options = {}) {
     } else {
       delete widget.solar_forecast_bar_max_kwh;
     }
+    const baseline = Number(el.fSolarForecastBaseline?.value);
+    if (Number.isFinite(baseline) && baseline > 0) {
+      widget.solar_forecast_baseline_kwh = baseline;
+    } else {
+      delete widget.solar_forecast_baseline_kwh;
+    }
     delete widget.secondary_entity_id;
   } else {
     delete widget.forecast_today_entity_id;
@@ -86,6 +95,7 @@ function applyInspector(options = {}) {
     delete widget.forecast_day_6_entity_id;
     delete widget.forecast_day_7_entity_id;
     delete widget.solar_forecast_bar_max_kwh;
+    delete widget.solar_forecast_baseline_kwh;
     delete widget.solar_forecast_bar_orientation;
   }
   for (const [key, input] of [
@@ -268,8 +278,8 @@ function applyInspector(options = {}) {
     } else {
       widget.secondary_entity_id = effectiveSecondaryEntityId;
     }
-  } else if (widgetType === "bambu_printer" || widgetType === "wallbox_evcc") {
-    delete widget.secondary_entity_id; // its bindings are named fields (js/bambu-printer.js), not the generic slots
+  } else if (widgetType === "bambu_printer" || widgetType === "wallbox_evcc" || widgetType === "solar_forecast") {
+    delete widget.secondary_entity_id; // These widgets use named bindings.
   } else {
     widget.secondary_entity_id = "";
   }
@@ -412,7 +422,7 @@ function applyInspector(options = {}) {
   );
   if (widget.rect.w !== previousWidth) autoGaugeName(widget);
   editor.selectedWidgetId = widget.id;
-  renderInspectorChange(refreshInspector);
+  renderVacuumSelection(widget, previousEntityId, () => renderInspectorChange(refreshInspector));
   return true;
 }
 

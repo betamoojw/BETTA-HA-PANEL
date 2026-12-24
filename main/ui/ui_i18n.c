@@ -198,3 +198,44 @@ void ui_i18n_weekday_short(int wday, char *out, size_t out_len)
     memcpy(out, name, n);
     out[n] = '\0';
 }
+
+const char *ui_i18n_media_state(const char *state)
+{
+    if (state == NULL || state[0] == '\0' || strcmp(state, "unavailable") == 0)
+    {
+        return ui_i18n_get("common.unavailable", "unavailable");
+    }
+    if (strcmp(state, "playing") == 0)
+    {
+        return ui_i18n_get("common.playing", "playing");
+    }
+    if (strcmp(state, "paused") == 0)
+    {
+        return ui_i18n_get("common.paused", "paused");
+    }
+    if (strcmp(state, "idle") == 0)
+    {
+        return ui_i18n_get("room.idle", "Idle");
+    }
+    if (strcmp(state, "off") == 0)
+    {
+        return ui_i18n_get("common.off", "OFF");
+    }
+    if (strcmp(state, "on") == 0)
+    {
+        return ui_i18n_get("common.on", "ON");
+    }
+    if (strcmp(state, "buffering") == 0)
+    {
+        return ui_i18n_get("media_state.buffering", "Buffering");
+    }
+    if (strcmp(state, "standby") == 0)
+    {
+        return ui_i18n_get("media_state.standby", "Standby");
+    }
+    if (strcmp(state, "unknown") == 0)
+    {
+        return ui_i18n_get("common.unknown", "Unknown");
+    }
+    return state;
+}

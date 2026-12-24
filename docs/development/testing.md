@@ -11,7 +11,7 @@ See [native settings validation](native-settings-validation.md) for settings, cl
 ![Checks in scripts/check.sh feed firmware builds, CI and device checks](../img/development/checks.svg)
 
 - **Host C** tests panel4/paneljc policies, parsers, stores and workers with injected faults, plus a
-  fixed Tab5 orientation. CI runs password/license vectors against ESP-IDF 6.1.1's PSA implementation.
+  fixed Tab5 orientation, setup QR encoding, portal probes and theme contrast. CI runs password/license vectors against ESP-IDF 6.1.1's PSA implementation.
 - **Node** checks editor functions, event → model → JSON/reload, translations, firmware parity and controls.
   CI uses Chromium fixtures for camera, clock, page animation and network editing.
 - **Python** tests local HTTP isolation, persistence/preview expiry, catalog projection and checker/cache

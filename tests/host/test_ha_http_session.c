@@ -188,7 +188,7 @@ int main(void)
 
     free_internal = 33000 + retained_bytes; largest = 8704;
     ensure(&s);
-    ha_discovery_guard_t guard = {0}; ha_discovery_begin(&guard, 100);
+    ha_discovery_guard_t guard = {0}; ha_discovery_begin(&guard, 100, "light");
     uint32_t generation = guard.generation;
     ha_http_session_idle(&s, 27000); /* Cleanup alone cannot make an unsafe heap admissible. */
     CHECK(!s.handle && free_internal == 33000 + retained_bytes);
@@ -197,7 +197,7 @@ int main(void)
     CHECK(!ha_discovery_expire(&guard, 45099));
     CHECK(ha_discovery_expire(&guard, 45100) && guard.timed_out);
     free_internal = 35319; /* Later recovery followed by explicit retry. */
-    ha_discovery_begin(&guard, 50000);
+    ha_discovery_begin(&guard, 50000, "light");
     CHECK(guard.generation != generation && !guard.failed);
     CHECK(ha_discovery_memory_wait(8000, free_internal, largest, 98304, 16384, "ws://ha.invalid") == HA_DISCOVERY_WAIT_NONE);
     ensure(&s);
@@ -212,7 +212,7 @@ int main(void)
      * cancel/retry, without retaining another client on every iteration. */
     for (unsigned i = 0; i < 12; ++i) {
         free_internal = 36 * 1024; largest = 8704;
-        ha_discovery_begin(&guard, 60000 + i * 10000);
+        ha_discovery_begin(&guard, 60000 + i * 10000, "light");
         CHECK(ha_discovery_memory_wait(8000, free_internal, largest, 98304, 16384, "ws://ha.invalid") == HA_DISCOVERY_WAIT_NONE);
         ensure(&s);
         CHECK(free_internal >= APP_HA_DISCOVERY_PREPARED_INTERNAL_FREE_BYTES);

@@ -480,6 +480,7 @@
       }
     },
     "solar": {
+      "baseline": "基线",
       "rest": "剩余",
       "today": "今天",
       "tomorrow": "明天",
@@ -717,7 +718,40 @@
         "ssid": "SSID"
       }
     },
+    "sonos_alarm": {
+      "at_time": "预定响铃时间",
+      "changed": "Sonos 闹钟已更改，请关闭后重新打开。",
+      "close": "关闭",
+      "daily": "每天",
+      "enabled": "闹钟已开启",
+      "failed": "Sonos 未确认更改",
+      "grouped": "请在 Sonos 中关闭房间分组",
+      "last_seen": "上次确认",
+      "next": "下次闹钟",
+      "none": "暂无即将响铃的闹钟",
+      "once": "仅一次",
+      "repeat": "重复",
+      "repeat_hint": "所有选定日期使用同一闹钟时间。请在 Sonos 中修改日期。",
+      "save": "保存闹钟",
+      "saved": "已保存到 Sonos",
+      "saving": "等待 Sonos…",
+      "stop": "停止 Sonos 播放",
+      "stop_failed": "无法停止播放",
+      "time": "闹钟时间",
+      "title": "Sonos 闹钟",
+      "today": "今天",
+      "tomorrow": "明天",
+      "unavailable": "Sonos 闹钟不可用",
+      "unknown_repeat": "不可用",
+      "volume": "闹钟音量",
+      "weekdays": "周一至周五"
+    },
+    "media_state": {
+      "buffering": "缓冲中",
+      "standby": "待机"
+    },
     "boot": {
+      "wifi_qr_hint": "用手机相机扫码连接",
       "initializing_system": "正在初始化系统",
       "initializing_wifi": "正在初始化 Wi-Fi",
       "initializing_ethernet": "正在初始化以太网",

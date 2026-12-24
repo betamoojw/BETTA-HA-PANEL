@@ -22,6 +22,17 @@ function bindUi() {
   }
   applySectionCollapseState();
 
+  document.querySelector(".mode-tabs")?.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]:not(.hidden):not([hidden]):not(:disabled)')];
+    const index = tabs.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
+      (index + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+    tabs[next].focus();
+    tabs[next].click();
+  });
   el.layoutTabBtn.onclick = () => setActivePane("layout");
   document.getElementById("remoteTabBtn")?.addEventListener("click", () => setActivePane("remote"));
   el.settingsTabBtn.onclick = async () => {
@@ -397,6 +408,7 @@ if (el.addBambuPrinterBtn) {
   bindInspectorAutoApply(el.fBinaryDisplayMode, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fVacuumDefaultMode, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fVacuumBattery, ["change", "blur"], { softEntityValidation: true });
+  bindVacuumSourceEdits();
   if (el.fTertiaryEntity) el.fTertiaryEntity.addEventListener("change", () => loadVacuumModeOptions(el.fTertiaryEntity.value));
   // Opening the list re-reads the programs (the entity may have been added to the panel after the last look).
   if (el.fVacuumDefaultMode) {
@@ -405,6 +417,7 @@ if (el.addBambuPrinterBtn) {
     });
   }
   bindInspectorAutoApply(el.fSolarForecastBarMax, ["change", "blur"], { softEntityValidation: true });
+  bindInspectorAutoApply(el.fSolarForecastBaseline, ["change", "blur"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fSolarForecastBarOrientation, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fWeatherHourly, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fWeatherView, ["change"], { softEntityValidation: true });
@@ -470,6 +483,8 @@ if (el.addBambuPrinterBtn) {
   bindInspectorAutoApply(el.fGaugeColorLow, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fGaugeColorHigh, ["change"], { softEntityValidation: true });
   bindInspectorAutoApply(el.fGaugeTargetColor, ["change"], { softEntityValidation: true });
+  // The arrows of the placement fields must move by the grid the rect is snapped to; a step of 1 is rounded back.
+  for (const input of [el.fX, el.fY, el.fW, el.fH]) input.step = GRID;
   bindInspectorAutoApply(el.fX, ["change"], { refreshInspector: true, softEntityValidation: true });
   bindInspectorAutoApply(el.fY, ["change"], { refreshInspector: true, softEntityValidation: true });
   bindInspectorAutoApply(el.fW, ["change"], { refreshInspector: true, softEntityValidation: true });
@@ -499,11 +514,13 @@ if (el.addBambuPrinterBtn) {
   bindAirInspector();
   bindSensorListInspector();
   bindOptionalEntities();
+  initDeviceBars();
   if (el.followPageToggle) {
     el.followPageToggle.checked = followPageEnabled();
     el.followPageToggle.addEventListener("change", () => setFollowPage(el.followPageToggle.checked));
   }
   initLiveView();
+  initLayoutImageCopy();
   bindInspectorHints();
   if (el.uploadOtaBtn) {
     el.uploadOtaBtn.onclick = () => {
@@ -520,12 +537,14 @@ if (el.addBambuPrinterBtn) {
     if (resultsSelect) resultsSelect.onchange = () => {
       const network = resultsSelect.selectedOptions?.[0]?.dataset;
       if (!network?.ssid) return;
-      ssidInput.value = network.ssid;
-      if (scope === "settings" && el.settingsWifiBssid) {
-        el.settingsWifiBssid.value = normalizeBssid(network.bssid);
+      if (scope === "settings" && el.settingsWifiBssid && network.ssid !== ssidInput.value) {
+        el.settingsWifiBssid.value = "";
       }
+      ssidInput.value = network.ssid;
+      if (scope === "settings") renderWifiAccessPoints();
     };
   }
+  el.settingsWifiSsid?.addEventListener("input", renderWifiAccessPoints);
   if (el.settingsWifiBssid) {
     el.settingsWifiBssid.oninput = () => {
       const cleaned = (el.settingsWifiBssid.value || "")
@@ -753,6 +772,7 @@ if (el.addBambuPrinterBtn) {
     setSectionCollapsed("pages", true);
     setSectionCollapsed("widgets", true);
   }
+  bindPageTransfer();
   el.exportBtn.onclick = () => { exportLayout(); closeAllDropdowns(); };
   el.importBtn.onclick = () => {
     const text = el.jsonPaste.value.trim();
@@ -882,6 +902,7 @@ function bindLightEntityPicker() {
       const config = entityPickerConfig();
       const search = el.lightEntityPickerSearch.value || "";
       editor.lightPicker.search = search;
+      editor.lightPicker.searchFromBinding = false;
       editor.lightPicker.searchByDomain[config.domain] = search;
       const cacheKey = entityPickerCacheKey(config.domain, search);
       editor.lightPicker.items = editor.lightPicker.itemsByDomain[cacheKey] || [];
@@ -927,9 +948,7 @@ function bindLightEntityPicker() {
     };
   }
   if (el.lightEntityPickerRemoveBtn) {
-    el.lightEntityPickerRemoveBtn.onclick = () => {
-      if (removeInspectorEntity(editor.lightPicker.inspectorTarget)) closeLightEntityPicker();
-    };
+    el.lightEntityPickerRemoveBtn.onclick = removeLightEntityPickerBinding;
   }
   if (el.lightEntityPickerUseIdBtn) {
     el.lightEntityPickerUseIdBtn.onclick = () => {

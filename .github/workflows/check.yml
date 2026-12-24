@@ -63,10 +63,10 @@ jobs:
       - name: Install locked check dependencies
         run: |
           groups=(--only-group checks)
-          if [[ "$CHECK_GROUP" == web ]]; then groups+=(--only-group screenshots); fi
+          if [[ "$CHECK_GROUP" == web ]]; then groups+=(--only-group screenshots --only-group ha-loopback); fi
           uv sync --locked "${groups[@]}"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      # The tooling suite launches Chromium during unittest discovery.
+      # The tooling suite exercises the editor before the standalone browser checks.
       - name: Prepare Web test sources and Chromium
         if: matrix.group == 'web'
         run: |
@@ -76,11 +76,12 @@ jobs:
         env:
           BETTA_CHECK_LOG_DIR: ${{ runner.temp }}/betta-check
           BETTA_IDF_SOURCE: ${{ github.workspace }}/build/ci-idf
-      - name: Verify native voice, Python and editor test results
+      - name: Run HA loopback and verify native voice, Python and editor results
         if: matrix.group == 'web'
         run: |
           bash tools/test_voice_host.sh | tee "$RUNNER_TEMP/voice.log"
-          python tools/ci_regressions.py verify "$RUNNER_TEMP/voice.log" "$RUNNER_TEMP/betta-check/tooling-tests.log" "$RUNNER_TEMP/betta-check/editor-unit-tests.log"
+          python -m unittest discover -s tests/ha_bench -p 'test_*.py' -v 2>&1 | tee "$RUNNER_TEMP/ha-loopback.log"
+          python tools/ci_regressions.py verify "$RUNNER_TEMP/voice.log" "$RUNNER_TEMP/betta-check/tooling-tests.log" "$RUNNER_TEMP/betta-check/editor-unit-tests.log" "$RUNNER_TEMP/ha-loopback.log"
         shell: bash
       - name: Exercise camera, clock, page animation and network editors in Chromium
         if: matrix.group == 'web'

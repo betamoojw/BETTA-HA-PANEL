@@ -7,13 +7,17 @@ It has no upstream, rejects service calls and uses a disposable test credential.
 
 ## Loopback
 
-Run from the repository root with Python 3.11+ and `websockets` 15+.
-The ESP-IDF 6.1.1 Python environment used here already has websockets 17.1.
-Only optional bench serial capture uses pyserial. Run these tests explicitly,
-outside the regular CI checks group.
+The Web job runs the collection and recovery tests on 127.0.0.1 with the locked
+`ha-loopback` dependency group. Replay the tests from the repository root.
 
 ```powershell
-python -X utf8 -m unittest discover -s tests/ha_bench -p 'test_*.py' -v
+uv run --locked --only-group ha-loopback python -X utf8 -m unittest discover -s tests/ha_bench -p 'test_*.py' -v
+```
+
+For standalone traces use Python 3.11+ with `websockets` 15+.
+Only optional bench serial capture uses pyserial.
+
+```powershell
 python -X utf8 scripts/ha_bench.py loopback
 python -X utf8 scripts/ha_bench.py loopback --sequence long
 python -X utf8 scripts/ha_bench.py replay --trace <run-directory>/events.jsonl

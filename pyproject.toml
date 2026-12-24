@@ -16,6 +16,7 @@ checks = [
     "tzdata>=2026.6 ; sys_platform == 'win32'",
 ]
 docs = ["zensical==0.0.74"]
+ha-loopback = ["websockets==17.1"]
 screenshots = ["pillow==12.3.0", "playwright==1.63.0"]
 
 [tool.uv]

@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unittest
 import zipfile
 
 from generate_component_versions import parse_lock
@@ -104,7 +105,16 @@ def verify_editor(lines):
     # Only the two tests requiring the native worker can defer to the Host job.
     skipped = []
     totals = {}
+    results = []
+    plans = []
     for line in lines:
+        if line.startswith("not ok ") or re.match(r"ok \d+ - .* # TODO\b", line):
+            raise ValueError(f"Unsuccessful editor test: {line}")
+        result = re.fullmatch(r"ok (\d+) - .+", line)
+        if result:
+            results.append(int(result[1]))
+        if line.startswith("1.."):
+            plans.append(line)
         match = re.fullmatch(r"ok \d+ - (.+) # SKIP(?: .*)?", line)
         if match:
             skipped.append(match[1])
@@ -120,7 +130,48 @@ def verify_editor(lines):
         raise ValueError(f"Incomplete or unsuccessful editor TAP summary: {totals}")
     if len(skipped) != len(set(skipped)) or not set(skipped) <= set(NODE_CASES.values()):
         raise ValueError(f"Unexpected editor skips: {skipped}")
+    if plans != [f"1..{len(results)}"] or len(results) != totals["tests"] or any(
+            number != index for index, number in enumerate(results, 1)):
+        raise ValueError("Editor TAP plan, numbered results and totals must agree")
     print(f"Verified editor TAP summary, {len(skipped)} deferred to KNX Host")
+
+
+def discovered_cases(directory):
+    def names(suite):
+        for item in suite:
+            if isinstance(item, unittest.TestSuite):
+                yield from names(item)
+            else:
+                yield item.id()
+
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / "tests" / directory), pattern="test_*.py")
+    if loader.errors:
+        raise ValueError("\n".join(loader.errors))
+    return set(names(suite))
+
+
+def verify_unittest(lines, expected):
+    # Native fixtures and the editor's loopback HTTP log can precede the final "ok".
+    if [line for line in lines if re.match(r"^(OK|FAILED)\b", line)] != ["OK"]:
+        raise ValueError("Expected unittest to finish without skips")
+    passed = set()
+    pending = None
+    for line in lines:
+        match = re.fullmatch(r"(test_\w+) \(([\w.]+\.\1)\) \.\.\. (.*)", line)
+        if match:
+            if pending or match[2] in passed:
+                raise ValueError(f"Missing or duplicate unittest result: {pending or match[2]}")
+            pending, line = match[2], match[3]
+        if pending and re.fullmatch(r"FAIL|ERROR|skipped(?: .*)?|expected failure|unexpected success", line):
+            raise ValueError(f"Unsuccessful unittest result: {pending} ({line})")
+        if pending and line == "ok":
+            passed.add(pending)
+            pending = None
+    counts = [int(m[1]) for line in lines if (m := re.fullmatch(r"Ran (\d+) tests? in [\d.]+s", line))]
+    if not expected or passed != expected or pending or counts != [len(expected)]:
+        raise ValueError(f"Unittest results differ from discovery: {sorted(expected ^ passed)}, totals {counts}")
+    print(f"Verified all {len(passed)} discovered unittest results")
 
 
 def verify(native, tooling):
@@ -129,9 +180,12 @@ def verify(native, tooling):
         if len(matches) != 1:
             raise ValueError(f"Expected one native pass for {prefix}")
     print(f"Verified all {len(NATIVE)} native voice tests")
-    # unittest can exit zero when a method or an entire class was skipped.
-    if [line for line in tooling if re.match(r"^(OK|FAILED)\b", line)] != ["OK"]:
-        raise ValueError("Expected unittest to finish without skips")
+    expected = discovered_cases("tools")
+    browser = [case for case in expected if case.startswith("test_editor_browser.EditorBrowserTest.")]
+    if not browser:
+        raise ValueError("No editor browser tests discovered")
+    verify_unittest(tooling, expected)
+    print(f"Verified {len(browser)} editor browser tests")
     for case in PYTHON:
         if tooling.count(f'{case.rsplit(".", 1)[-1]} ({case}) ... ok') != 1:
             raise ValueError(f"Expected one passing test for {case}")
@@ -141,8 +195,13 @@ def verify(native, tooling):
 if __name__ == "__main__":
     if sys.argv[1:] == ["prepare"]:
         prepare(ROOT)
-    elif len(sys.argv) == 5 and sys.argv[1] == "verify":
-        verify(*(Path(p).read_text(encoding="utf-8").splitlines() for p in sys.argv[2:4]))
-        verify_editor(Path(sys.argv[4]).read_text(encoding="utf-8").splitlines())
+    elif len(sys.argv) == 6 and sys.argv[1] == "verify":
+        native, tooling, editor, loopback = (Path(p).read_text(encoding="utf-8").splitlines() for p in sys.argv[2:])
+        verify(native, tooling)
+        verify_editor(editor)
+        expected = discovered_cases("ha_bench")
+        if not {"test_collect", "test_recovery"} <= {case.split(".")[0] for case in expected}:
+            raise ValueError("HA collection and recovery tests are both required")
+        verify_unittest(loopback, expected)
     else:
-        sys.exit("Usage: ci_regressions.py prepare | verify NATIVE_LOG TOOLING_LOG EDITOR_LOG")
+        sys.exit("Usage: ci_regressions.py prepare | verify NATIVE_LOG TOOLING_LOG EDITOR_LOG LOOPBACK_LOG")

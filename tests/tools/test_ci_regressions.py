@@ -7,10 +7,12 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import ci_regressions as ci
+import check_ctest
 
 
 class CIRegressions(unittest.TestCase):
@@ -63,26 +65,38 @@ class CIRegressions(unittest.TestCase):
     def test_only_host_backed_editor_skips_are_allowed(self):
         summary = ["# tests 14", "# pass 12", "# fail 0", "# cancelled 0", "# skipped 2", "# todo 0"]
         skips = [f"ok {i} - {name} # SKIP" for i, name in enumerate(ci.NODE_CASES.values(), 1)]
+        results = [f"ok {i} - assertion {i}" for i in range(1, 15)]
+        report = skips + results[2:] + ["1..14"] + summary
         with contextlib.redirect_stdout(io.StringIO()):
-            ci.verify_editor(skips + summary)
-            ci.verify_editor(["# tests 12", *summary[1:4], "# skipped 0", "# todo 0"])
-        duplicate = [skips[0], skips[0].replace("ok 1", "ok 2"), *summary]
-        for lines in ([], summary, duplicate, skips + summary + ["# skipped 3"],
-                      skips + ["# tests 2", "# pass 0", *summary[2:]],
-                      [skips[0], "ok 2 - unrelated # SKIP missing component", *summary]):
+            ci.verify_editor(report)
+            ci.verify_editor(results[:12] + ["1..12", "# tests 12", *summary[1:4], "# skipped 0", "# todo 0"])
+        for lines in ([], summary, report + ["# skipped 3"], skips + ["1..14"] + summary,
+                      skips + ["1..2", "# tests 2", "# pass 0", *summary[2:]],
+                      [skips[0], skips[0].replace("ok 1", "ok 2"), *report[2:]],
+                      [skips[0], "ok 2 - unrelated # SKIP missing component", *report[2:]]):
             with self.assertRaises(ValueError):
                 ci.verify_editor(lines)
-        for field in summary:
-            for replacement in ("", field.rsplit(" ", 1)[0] + " 1"):
+        for field in report:
+            wrong = "ok 1 - duplicate" if field.startswith("ok ") else field.rsplit(" ", 1)[0] + " 1"
+            for replacement in ("", wrong):
                 with self.subTest(field=field, replacement=replacement), self.assertRaises(ValueError):
-                    ci.verify_editor(skips + [replacement if line == field else line for line in summary])
+                    ci.verify_editor([replacement if line == field else line for line in report])
+        for extra in ("not ok 15 - failed", "1..14", "ok 15 - unexpected"):
+            with self.assertRaises(ValueError):
+                ci.verify_editor(report + [extra])
 
     def test_require_each_result_even_with_successful_process_exit(self):
         native = ["Xiaozhi input calibration: gain passed", "Xiaozhi duplex teardown passed",
                   "Xiaozhi wake lifecycle tests passed", "Custom wake: checks passed"]
-        tooling = [f'{name.split(".")[-1]} ({name}) ... ok' for name in ci.PYTHON] + ["OK"]
-        with contextlib.redirect_stdout(io.StringIO()):
+        browser = "test_editor_browser.EditorBrowserTest.test_visible_fields_have_an_accessible_name"
+        names = {*ci.PYTHON, browser}
+        tooling = [f'{name.split(".")[-1]} ({name}) ... ok' for name in ci.PYTHON]
+        tooling += [f'{browser.split(".")[-1]} ({browser}) ... ok', f"Ran {len(names)} tests in 1.23s", "OK"]
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(ci, "discovered_cases", return_value=names):
             ci.verify(native, tooling)
+            ci.verify(native, tooling[:-3] + [tooling[-3][:-2] + '"PUT /api/layout HTTP/1.1" 200 -', "ok", *tooling[-2:]])
+            with self.assertRaisesRegex(ValueError, "test_editor_browser"):
+                ci.verify(native, tooling[:-3] + [f"Ran {len(ci.PYTHON)} tests in 1.23s", "OK"])
             with self.assertRaisesRegex(ValueError, "without skips"):
                 ci.verify(native, tooling[:-1] + ["OK (skipped=1)"])
             for extra in ("OK", "OK (skipped=1)", "FAILED (failures=1)"):
@@ -99,3 +113,42 @@ class CIRegressions(unittest.TestCase):
                             results[index] = replacement
                             ci.verify(native, tooling)
                     results[index] = line
+
+    def test_loopback_rejects_partial_or_duplicate_results(self):
+        names = {"test_collect.ProbeTests.test_read", "test_recovery.RecoveryTests.test_recovery"}
+        records = [f'{name.split(".")[-1]} ({name}) ... ok' for name in sorted(names)]
+        summary = ["Ran 2 tests in 0.020s", "OK"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.verify_unittest(records + summary, names)
+        for actual in (records[:1], records[:1] * 2, [records[0], records[1][:-2] + "skipped"]):
+            with self.assertRaises(ValueError):
+                ci.verify_unittest(actual + summary, names)
+        for status in ("FAIL", "ERROR", "skipped 'missing'", "expected failure", "unexpected success"):
+            with self.subTest(status=status), self.assertRaisesRegex(ValueError, "test_recovery"):
+                ci.verify_unittest([records[0], records[1][:-2] + status, "ok", *summary], names)
+        with self.assertRaises(ValueError):
+            ci.verify_unittest([records[0].replace("test_read (", "test_other ("), records[1], *summary], names)
+
+    def test_simulator_requires_actual_ctest_passes(self):
+        with patch.dict("os.environ", CI="true"):
+            required = check_ctest.simulator_cases("panel4")
+            self.assertEqual(required - {"screenshot-jpeg-retry"}, check_ctest.simulator_cases("tab5"))
+        root = ET.Element("testsuite")
+        for name in sorted(required):
+            ET.SubElement(root, "testcase", name=name, status="run")
+
+        def verify():
+            return check_ctest.passed_cases(io.BytesIO(ET.tostring(root)), required)
+
+        self.assertEqual(verify().keys(), required)
+        for name in ("screenshot-jpeg-retry", "panel10-lock-recovery", "clock-480x480", "remote-720x720-1-2"):
+            case = root.find(f"testcase[@name='{name}']")
+            for status in ("notrun", "disabled"):
+                case.set("status", status)
+                with self.assertRaisesRegex(ValueError, name):
+                    verify()
+            root.remove(case)
+            with self.assertRaisesRegex(ValueError, name):
+                verify()
+            case.set("status", "run")
+            root.append(case)

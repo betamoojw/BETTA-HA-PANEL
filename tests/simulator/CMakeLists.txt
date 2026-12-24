@@ -365,6 +365,7 @@ add_executable(betta-clock-test clock_protection_regression.c screenshot_regress
     "${REPO_ROOT}/main/ui/theme/ui_style.c"
     "${REPO_ROOT}/main/ui/theme/ui_style_registry.c"
     "${REPO_ROOT}/main/ui/theme/matte_title.c"
+    "${REPO_ROOT}/main/ui/theme/color_contrast.c"
     "${REPO_ROOT}/main/ui/text_font.c" "${REPO_ROOT}/main/ui/text_scale.c"
     "${REPO_ROOT}/main/ui/fonts/ttf_poppins_data.c" "${REPO_ROOT}/main/ui/fonts/ttf_poppins_bold_data.c"
     "${REPO_ROOT}/main/ui/fonts/ttf_mdi_data.c" "${REPO_ROOT}/main/ui/fonts/ttf_emoji_data.c"

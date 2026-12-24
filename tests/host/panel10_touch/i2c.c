@@ -19,6 +19,7 @@ typedef uint32_t TickType_t;
 #define ESP_ERR_INVALID_ARG 3
 #define ESP_ERR_NO_MEM 4
 #define ESP_ERR_NOT_FOUND 5
+#define ESP_ERR_INVALID_STATE 6
 #define ESP_ERR_INVALID_RESPONSE 0x108
 #define pdTRUE 1
 #define portMAX_DELAY UINT32_MAX
@@ -52,7 +53,8 @@ typedef uint32_t TickType_t;
 #define i2c_ll_disable_intr_mask(...) ((void)0)
 #define s_i2c_send_command_async(...) assert(false)
 
-static unsigned allocations, live_devices, resets, recoveries, takes, gives, bus_takes, bus_gives, queue_resets, busy_polls;
+static unsigned allocations, live_devices, clears, failed_clears, resets, takes, gives, bus_takes, bus_gives, queue_resets, busy_polls;
+static bool clear_stuck;
 static bool bus_available=true, bus_held;
 static bool allocation_failure;
 static int bus_tag, cmd_tag;
@@ -107,7 +109,7 @@ static int xSemaphoreTake(void *s, TickType_t timeout) {
     return semaphore_available;
 }
 static void xSemaphoreGive(void *s) {
-    if(s == &bus_tag) { assert(bus_held && gives == 1);bus_held=false;++bus_gives; } else { assert(s == &cmd_tag);++gives; }
+    if(s == &bus_tag) { assert(bus_held && gives == takes);bus_held=false;++bus_gives; } else { assert(s == &cmd_tag);++gives; }
 }
 static int xQueueReceive(void *q, i2c_master_event_t *e, TickType_t timeout) {
     (void)q; assert(timeout <= 50);
@@ -127,11 +129,23 @@ static bool i2c_ll_is_bus_busy(void *dev) {
     assert(++busy_polls < 200);
     return scenario == 2 || busy_polls < clear_after;
 }
-static esp_err_t s_i2c_hw_fsm_reset(bus_t *b, bool hard) {
-    (void)b; assert(bus_held);
-    if(hard) ++resets; else ++recoveries;
-    return ESP_OK;
+/* Exercise the ESP32-P4 hardware clear path with simulated registers and ticks. */
+#define I2C_LL_SUPPORT_HW_CLR_BUS 1
+#define I2C_LL_SUPPORT_HW_FSM_RST 1
+#define I2C_LL_RESET_SLV_SCL_PULSE_NUM_DEFAULT 9
+typedef bus_base_t *i2c_bus_handle_t;
+static void i2c_ll_master_fsm_rst(void *dev) {
+    (void)dev;
+    assert(bus_held);
+    ++resets;
 }
+static void i2c_ll_master_clr_bus(void *dev, int pulses, bool enable) {
+    (void)dev;
+    assert(bus_held && pulses == (enable ? 9 : 0));
+    if (enable) ++clears;
+    else ++failed_clears;
+}
+static bool i2c_ll_master_is_bus_clear_done(void *dev) { (void)dev; return clear_stuck; }
 static void i2c_ll_master_write_cmd_reg(void *d, i2c_ll_hw_cmd_t c, int i) { (void)d; assert(c.op_code == I2C_LL_CMD_STOP && i == 0); }
 static void i2c_hal_master_trans_start(i2c_hal_context_t *h) { (void)h; }
 static void s_i2c_write_command(bus_t *b, i2c_operation_t *o, uint8_t *f, uint8_t *a, void *x) { (void)o;(void)f;(void)a;(void)x;b->i2c_trans.cmd_count=0; }
@@ -141,6 +155,9 @@ static int last_event;
 static void s_i2c_err_log_print(int e, bool quiet) { last_event = e; (void)quiet; }
 static const char *TAG;
 
+/* SDK_CLEAR_TIMEOUT */
+/* SDK_CLEAR_BUS */
+/* SDK_RESET */
 /* SDK_SEND_COMMANDS */
 
 /* SDK_TRANSACTION_START */
@@ -152,7 +169,7 @@ static esp_err_t transfer(int timeout) {
     last_event = I2C_EVENT_ALIVE;
     esp_err_t result=s_i2c_synchronous_transaction(&device,&operation,1,timeout);
     assert(!bus_held && bus_takes == 1);
-    if(bus_available) assert(gives == 1 && takes == 1 && bus_gives == 1);
+    if(bus_available) assert(bus_gives == 1 && takes == (result == ESP_ERR_INVALID_STATE ? 0u : 1u));
     else assert(!gives && !takes && !bus_gives);
     return result;
 }
@@ -211,6 +228,28 @@ static esp_err_t esp_lcd_touch_new_i2c_gt911(esp_lcd_panel_io_handle_t io,const 
 /* BSP_TOUCH_NEW */
 
 static void destroy(esp_lcd_touch_handle_t tp) { assert(tp);esp_lcd_panel_io_del(tp->io);free(tp); }
+
+static void test_stuck_clear_burst(esp_lcd_panel_io_handle_t io) {
+    uint8_t data = 0;
+    unsigned before = clears, fsm = resets;
+    /* The fake tick increments on each read, including the initial and over-limit reads. */
+    const TickType_t wait_ticks = 50 + 2;
+    clear_stuck = true;
+    scenario = 2; /* One NACK followed by BUS_BUSY and a failed bus clear. */
+    assert(io->rx_param(io, 0x814e, &data, 1) == ESP_ERR_INVALID_RESPONSE);
+    assert(last_event == I2C_EVENT_NACK && tick == 2 * wait_ticks);
+    scenario = 0;
+    for (int i = 0; i < 7; ++i) {
+        assert(io->rx_param(io, 0x814e, &data, 1) == ESP_ERR_INVALID_STATE);
+        assert(last_event == I2C_EVENT_ALIVE && !takes && !gives && tick == wait_ticks);
+    }
+    assert(clears == before + 8 && failed_clears == 8 && resets == fsm + 16);
+    clear_stuck = false;
+    assert(io->rx_param(io, 0x814e, &data, 1) == ESP_OK);
+    assert(last_event == I2C_EVENT_DONE && clears == before + 9);
+    assert(io->rx_param(io, 0x814e, &data, 1) == ESP_OK && clears == before + 9);
+}
+
 int main(void) {
     bsp_display_cfg_t cfg={0}; esp_lcd_touch_handle_t tp=NULL;
     assert(bsp_touch_new(&cfg,&tp) == ESP_OK && tp && last_address == 0x5d);
@@ -219,10 +258,10 @@ int main(void) {
     scenario=0;
     assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_OK && last_timeout == 50);
     scenario=1;clear_after=3;
-    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE && resets == 0);
+    assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE && clears == 0);
     scenario=2;
-    assert(tp->io->tx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE && resets == 1);
-    assert(tick >= 50 && tick <= 53);
+    assert(tp->io->tx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE && clears == 1);
+    assert(tick == 53); /* 52 tick reads for BUS_BUSY and one for the successful clear. */
     scenario=0;queue_available=false;
     assert(tp->io->rx_param(tp->io,-1,&data,1) == ESP_ERR_INVALID_RESPONSE);
     assert(bus.cmd_idx == 0 && bus.trans_idx == 0);
@@ -234,13 +273,14 @@ int main(void) {
     assert(bus.cmd_idx == 0 && bus.trans_idx == 0);
     semaphore_available=true;
     assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_OK);
-    unsigned clears = resets, errors = recoveries;
+    unsigned before = clears, fsm = resets;
     scenario = PERIPHERAL_TIMEOUT;
     assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_ERR_INVALID_RESPONSE);
-    assert(last_event == I2C_EVENT_TIMEOUT && recoveries == errors + 1 && resets == clears);
+    assert(last_event == I2C_EVENT_TIMEOUT && resets == fsm + 1 && clears == before);
     scenario = 0;
     assert(tp->io->rx_param(tp->io,0x814e,&data,1) == ESP_OK);
-    assert(last_event == I2C_EVENT_DONE && resets == clears + 1);
+    assert(last_event == I2C_EVENT_DONE && clears == before + 1);
+    test_stuck_clear_burst(tp->io);
     destroy(tp);assert(!allocations && !live_devices);
     probe_address=0x14;tp=NULL;
     assert(bsp_touch_new(&cfg,&tp) == ESP_OK && last_address == 0x14);destroy(tp);

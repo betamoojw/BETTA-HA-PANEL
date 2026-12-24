@@ -13,7 +13,9 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_touch.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "drivers/display_port.h"
+#include "drivers/touch_track.h"
 #include "lvgl.h"
 
 #include "drivers/display_init.h"
@@ -28,15 +30,16 @@ static const uint32_t TOUCH_POLL_PERIOD_MS = 10;
 
 /* A failed scan is unknown input, not a finger release. The shared adapter
  * holds a brief failure, then cancels the gesture and waits for a clean release. */
-static esp_err_t touch_read_bounded(esp_lcd_touch_handle_t handle, esp_lcd_touch_point_data_t *points,
-                                  uint8_t *count, uint8_t max_count, void *user_ctx)
+static esp_err_t touch_read_bounded(esp_lcd_touch_handle_t handle, esp_lcd_touch_point_data_t *points, uint8_t *count, uint8_t max_count,
+                                    void *user_ctx)
 {
-    (void)user_ctx;
+    (void) user_ctx;
     *count = 0;
-    if (esp_lcd_touch_read_data(handle) != ESP_OK) {
-        return ESP_ERR_NOT_FINISHED;
-    }
-    if (esp_lcd_touch_get_data(handle, points, count, max_count) != ESP_OK) {
+    const esp_err_t read_err = esp_lcd_touch_read_data(handle);
+    const bool valid = read_err == ESP_OK && esp_lcd_touch_get_data(handle, points, count, max_count) == ESP_OK;
+    touch_track_note_read(esp_timer_get_time(), read_err != ESP_OK, valid && *count == 0);
+    if (!valid)
+    {
         *count = 0;
         return ESP_ERR_NOT_FINISHED;
     }

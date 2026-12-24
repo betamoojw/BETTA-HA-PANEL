@@ -6,7 +6,8 @@
 This trial checked the firmware with bounded touch-I2C waits.
 [Editor workspace validation](editor-workspace-validation.md#i2c-stall-follow-up) covers the stall
 and host fault injection. The [December 4 follow-up](#december-4-follow-up) distinguishes a
-different installed image from subsequent offline fixes.
+different installed image from subsequent offline fixes. The
+[December 24 startup trace](panel10-touch-startup-validation.md) covers eight consecutive touch read failures.
 
 ## Firmware and baseline
 

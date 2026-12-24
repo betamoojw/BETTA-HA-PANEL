@@ -35,6 +35,7 @@ PYTHON = (
     "test_lvgl_adapter_patch.AdapterLockPatchTest.test_cached_component_migration_when_available",
     "test_panel10_touch_i2c.Panel10TouchI2CTest.test_adapter_unknown_scans_hold_cancel_and_require_clean_release",
     "test_panel10_touch_i2c.Panel10TouchI2CTest.test_bsp_timeout_reaches_sdk_and_recovers_after_nack_busy_or_timeout",
+    "test_panel10_touch_i2c.Panel10TouchI2CTest.test_touch_registration_lock_cleanup_and_retry",
     "test_websocket_transport.WebSocketTransport.test_faults_and_duplex",
     "test_websocket_transport.WebSocketTransport.test_negative_controls_reproduce_original_failures",
     "test_websocket_transport.WebSocketTransport.test_patch_is_idempotent_and_rejects_unknown_source",

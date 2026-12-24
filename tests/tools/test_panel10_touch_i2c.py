@@ -39,12 +39,13 @@ class Panel10TouchI2CTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name)
 
-    def run_c(self, source):
+    def run_c(self, source, *extra_sources):
         code = self.folder / "test.c"
         code.write_text(source, encoding="utf-8")
         output = self.folder / ("test.exe" if os.name == "nt" else "test")
         build = subprocess.run([self.cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
-                                "-I", str(FIXTURES), str(code), "-o", str(output)], capture_output=True, text=True)
+                                "-I", str(ROOT / "main"), str(code), *map(str, extra_sources),
+                                "-o", str(output)], capture_output=True, text=True)
         self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
         run = subprocess.run([str(output)], capture_output=True, text=True, timeout=5)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -61,7 +62,11 @@ class Panel10TouchI2CTest(unittest.TestCase):
         driver = (sdk / "components/esp_driver_i2c/i2c_master.c").read_text()
         bsp = (ROOT / "third_party/waveshare__esp32_p4_wifi6_touch_lcd_x/esp32_p4_wifi6_touch_lcd_x.c").read_text()
         fixture = (FIXTURES / "i2c.c").read_text()
-        source = fixture.replace("/* SDK_SEND_COMMANDS */", function(driver, "s_i2c_send_commands"))
+        source = fixture.replace("/* SDK_CLEAR_TIMEOUT */", re.search(
+            r"^#define I2C_CLR_BUS_TIMEOUT_MS .*", driver, re.M).group())
+        source = source.replace("/* SDK_CLEAR_BUS */", function(driver, "s_i2c_master_clear_bus"))
+        source = source.replace("/* SDK_RESET */", function(driver, "s_i2c_hw_fsm_reset"))
+        source = source.replace("/* SDK_SEND_COMMANDS */", function(driver, "s_i2c_send_commands"))
         source = source.replace("/* SDK_TRANSACTION_START */", function(driver, "s_i2c_transaction_start"))
         source = source.replace("/* SDK_SYNC_TRANSACTION */", function(driver, "s_i2c_synchronous_transaction"))
         source = source.replace("/* SDK_PANEL_IO */", without_includes(panel_io))
@@ -71,7 +76,8 @@ class Panel10TouchI2CTest(unittest.TestCase):
     def test_touch_registration_lock_cleanup_and_retry(self):
         touch = (ROOT / "main/drivers/touch_init_panel10.c").read_text()
         fixture = (FIXTURES / "lifecycle.c").read_text()
-        self.run_c(fixture.replace("/* TOUCH_INIT */", without_includes(touch)))
+        self.run_c(fixture.replace("/* TOUCH_INIT */", without_includes(touch)),
+                   ROOT / "main/drivers/touch_track.c")
 
     def test_adapter_unknown_scans_hold_cancel_and_require_clean_release(self):
         path = Path(os.environ.get("BETTA_TOUCH_ADAPTER_SOURCE", ROOT /
@@ -97,6 +103,8 @@ int main(void) {
     for(unsigned i=0;i<3;i++)
         assert(touch_read_update(&failures,ESP_ERR_NOT_FINISHED,0,true) == TOUCH_READ_HOLD);
     assert(touch_read_update(&failures,ESP_ERR_NOT_FINISHED,0,true) == TOUCH_READ_CANCEL);
+    for(unsigned i=4;i<8;i++)
+        assert(touch_read_update(&failures,ESP_ERR_NOT_FINISHED,0,false) == TOUCH_READ_HOLD);
     assert(touch_read_update(&failures,ESP_OK,1,false) == TOUCH_READ_HOLD);
     assert(touch_read_update(&failures,ESP_OK,0,false) == TOUCH_READ_HOLD && failures == 0);
     assert(touch_read_update(&failures,ESP_OK,1,false) == TOUCH_READ_PROCESS);

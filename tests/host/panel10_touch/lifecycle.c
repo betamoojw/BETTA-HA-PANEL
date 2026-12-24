@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include "drivers/touch_track.h"
 typedef int esp_err_t;
 #define ESP_OK 0
 #define ESP_FAIL 1
@@ -41,6 +42,8 @@ static int bsp_failures,bsp_calls,delays,handles,ios,handle_deletes,io_deletes;
 static int display_gets,registrations,modes,timers,periods,timer_ready,events,activities;
 static int scan_error,data_error,scans,data_reads;
 static uint8_t sample_count=1;
+static int64_t now_us;
+#define esp_timer_get_time() now_us
 static lv_display_t display;
 static lv_indev_t indev;
 static lv_timer_t timer;
@@ -100,18 +103,31 @@ int main(void) {
     assert(touch_init() == ESP_OK && bsp_calls == previous_calls && periods == 1);
     registered_event(NULL);assert(activities == 1);
     esp_lcd_touch_point_data_t points[1];uint8_t count=9;
-    scan_error=ESP_ERR_TIMEOUT;
+    const touch_track_stats_t *stats = touch_track_stats();
+    for (int i = 0; i < 8; ++i) {
+        now_us = 26818000 + i * 66000;
+        scan_error = i ? ESP_ERR_INVALID_STATE : ESP_ERR_INVALID_RESPONSE;
+        count = 9;
+        assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_ERR_NOT_FINISHED);
+        assert(count == 0 && scans == i + 1 && data_reads == 0);
+    }
+    assert(stats->reads == 8 && stats->i2c_errors == 8 && !stats->empty);
+    assert(stats->late == 7 && stats->max_gap_ms == 66);
+    now_us += 10000;
+    scan_error=ESP_ERR_TIMEOUT;count=9;
     assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_ERR_NOT_FINISHED);
-    assert(count == 0 && scans == 1 && data_reads == 0);
-    scan_error=ESP_ERR_INVALID_RESPONSE;count=9;
-    assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_ERR_NOT_FINISHED);
-    assert(count == 0 && scans == 2 && data_reads == 0);
+    assert(count == 0 && scans == 9 && !data_reads);
+    now_us += 10000;
     scan_error=ESP_OK;data_error=ESP_FAIL;count=9;
     assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_ERR_NOT_FINISHED && count == 0);
+    assert(stats->reads == 10 && stats->i2c_errors == 9 && !stats->empty);
+    now_us += 10000;
     data_error=ESP_OK;
     assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_OK && count == 1);
+    now_us += 10000;
     sample_count=0;
     assert(registered_read(s_touch_handle,points,&count,1,NULL) == ESP_OK && count == 0);
+    assert(stats->reads == 12 && stats->i2c_errors == 9 && stats->empty == 1);
     reset_success();
     missing_timer=true;previous_calls=periods;
     assert(touch_init() == ESP_OK && periods == previous_calls);

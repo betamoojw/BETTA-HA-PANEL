@@ -3,9 +3,8 @@
 
 ## Checks without a device
 
-Run `uv run --locked --only-group checks scripts/check.sh --changed` daily. Add `--list` for selection,
-`--quick` for the fast stage or replace `--changed` with `--full --force` for all groups.
-[Run levels](tools.md#checks) explain stamp inputs (the only path map), logs and cache.
+Run `uv run --locked --only-group checks scripts/check.sh --changed` daily. Add `--list` for selection or `--quick` for fast checks.
+Replace `--changed` with `--full --force` for all groups. See [Run levels](tools.md#checks) for the stamp-based path map, logs and cache.
 See [native settings validation](native-settings-validation.md) for settings, clock and remote-display evidence.
 
 ![Checks in scripts/check.sh feed firmware builds, CI and device checks](../img/development/checks.svg)
@@ -13,25 +12,21 @@ See [native settings validation](native-settings-validation.md) for settings, cl
 - **Host C** tests panel4/paneljc policies, parsers, stores and workers with injected faults, plus a
   fixed Tab5 orientation, Panel86 dual-network capabilities, S3 compact backup reload, setup QR encoding,
   portal probes and theme contrast. CI runs password/license vectors against ESP-IDF 6.1.1's PSA implementation.
-- **Node** checks editor functions, event → model → JSON/reload, translations, firmware parity and controls.
-  CI uses Chromium fixtures for camera, clock, page animation and network editing.
-- **Python** tests local HTTP isolation, persistence/preview expiry, catalog projection and checker/cache
-  failures. Flash capture and font installation use doubles. CI matches individual results to discovery,
-  including Chromium tests and the separate HA collection and recovery suite on 127.0.0.1.
-- **Metadata** covers HTML/i18n, bundle/gzip roundtrips, links, ceilings, fonts, cases and simulator
-  field names. Matching names do not guarantee matching parsing.
-- **SDL** checks real LVGL controls, popups, service payloads, memory and lifecycle (including camera)
-  at three sizes. Guition covers license warnings, legacy weather, alerts, page and popup transitions,
-  and all 12 square remote-display cases with S3 memory limits. History and Energy
-  compare retained memory after 300 popup/page cycles. `test_cover_request_lifetime.c` tests ownership
-  separately from the simulator's synchronous cover adapter.
+- **Node** checks editor events through model, JSON and reload, translations, firmware parity and controls.
+- **Python** tests HTTP isolation, persistence, preview expiry, catalog projection and checker/cache failures.
+  Flash capture and font installation use doubles. Chromium covers camera, clock, page animation and network editing.
+  CI requires each discovered test to pass, including the separate HA collection and recovery suite on `127.0.0.1`.
+- **Metadata** checks HTML/i18n, bundle/gzip roundtrips, links, ceilings, fonts, cases and simulator field names. Test parsing separately.
+- **SDL** tests LVGL controls, popups, service payloads, memory and lifecycle (including camera) at three sizes.
+  Guition covers license warnings, legacy weather, alerts, page/popup transitions and 12 square remote-display cases under S3 limits.
+  History and Energy check retained memory after 300 popup/page cycles. `test_cover_request_lifetime.c` checks ownership
+  independently of the simulator's synchronous cover adapter.
 - **Layout** checks overlap, bounds, clipping, readability and selected content. Failed checkers fail the overview.
 - **Docs** require a separate strict build and HTTP/file browser checks for image loading, zoom and overflow.
 
-Web requires a complete numbered TAP plan. Only the two native KNX editor tests may skip in Web.
-KNX and simulator checks reject missing, duplicate, disabled or skipped CTest results using fresh JUnit reports.
-Host requires passing TAP records and 20/302/512-object
-previews. After building panel4 repeat the 16-label LVGL comparison with
+Web requires a complete numbered TAP plan. Only the two native KNX editor tests may skip there. Host verifies both TAP results
+and 20/302/512-object previews. KNX and SDL use fresh JUnit reports to reject missing, duplicate, disabled or skipped cases.
+After building panel4, repeat the 16-label LVGL comparison with
 `python tools/test_knx_host.py --slider-simulator build/simulator/panel4/betta-widget-sim`.
 
 Host and Python alarm checks need fetched cJSON or system libcjson via `pkg-config`. CI needs Node and SDL.

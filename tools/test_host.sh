@@ -9,12 +9,14 @@ set -eu
 cd "$(dirname "$0")/.."
 variant="${VARIANT:-panel4}"
 cjson="managed_components/espressif__cjson/cJSON"
+panels3_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1)
+panel86_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1 -DCONFIG_APP_PANEL_86_ETH_2RO=1 -DCONFIG_APP_ETHERNET_IP101=1)
 case "$variant" in
-  panels3-ws4) variant_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1 -DCONFIG_APP_PANEL_S3_WS4=1) ;;
-  panels3) variant_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1) ;;
+  panels3-ws4) variant_flags=("${panels3_flags[@]}" -DCONFIG_APP_PANEL_S3_WS4=1) ;;
+  panels3) variant_flags=("${panels3_flags[@]}") ;;
   panel4) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1) ;;
   panel86-v1|panel86-v3)
-    variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1 -DCONFIG_APP_PANEL_86_ETH_2RO=1 -DCONFIG_APP_ETHERNET_IP101=1)
+    variant_flags=("${panel86_flags[@]}")
     if [[ "$variant" == panel86-v1 ]]; then variant_flags+=(-DCONFIG_ESP32P4_SELECTS_REV_LESS_V3=1); fi ;;
   tab5) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_TAB5_1280=1) ;;
   panel10) variant_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_10INCH_1280=1) ;;
@@ -85,9 +87,17 @@ cc -std=c11 -Wall -Wextra -Werror -I main "${cjson_flags[@]}" \
   tests/host/test_camera_config.c main/camera/camera_config.c main/camera/camera_motion.c main/camera/camera_image.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_camera_config"
 "$out/test_camera_config"
-cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/stubs -I tests/host/screenshot_stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
-  tests/host/test_device_capabilities.c main/device_capabilities.c "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_device_capabilities"
-"$out/test_device_capabilities"
+check_device_capabilities() {
+  cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/stubs -I tests/host/screenshot_stubs "$@" "${cjson_flags[@]}" \
+    tests/host/test_device_capabilities.c main/device_capabilities.c "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_device_capabilities"
+  "$out/test_device_capabilities"
+}
+check_device_capabilities "${variant_flags[@]}"
+if [[ "$variant" == panel4 ]]; then
+  echo "Panel86 ETH-2RO capabilities with Ethernet and hosted Wi-Fi"
+  check_device_capabilities "${panel86_flags[@]}" -DCONFIG_ESP_HOSTED=1 \
+    -DCONFIG_ESP_WIFI_REMOTE_ENABLED=1 -DCONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=1
+fi
 cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/camera_stubs "${cjson_flags[@]}" \
   tests/host/test_camera_store_capabilities.c main/camera/camera_config.c "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_camera_store_capabilities"
 "$out/test_camera_store_capabilities"
@@ -204,7 +214,7 @@ if [[ "$variant" != panels3* ]]; then discovery_variants+=(panels3); fi
 for discovery_variant in "${discovery_variants[@]}"; do
   discovery_flags=("${variant_flags[@]}")
   if [ "$discovery_variant" = panels3 ]; then
-    discovery_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1)
+    discovery_flags=("${panels3_flags[@]}")
   fi
   cc -std=gnu11 -Wall -Wextra -Werror -I main -I tests/host/stubs "${discovery_flags[@]}" \
     tests/host/test_discovery_policy.c main/ha/ha_discovery_policy.c -o "$out/test_discovery_policy"
@@ -279,7 +289,7 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs \
 
 # Exercise S3 identity, memory limits and navigation independently of the host variant.
 for compact in panels3 panels3-ws4; do
-  s3_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1)
+  s3_flags=("${panels3_flags[@]}")
   if [[ "$compact" == panels3-ws4 ]]; then s3_flags+=(-DCONFIG_APP_PANEL_S3_WS4=1); fi
   cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${s3_flags[@]}" "${cjson_flags[@]}" \
     tests/host/test_panels3.c main/layout/widget_types.c main/ui/nav_layout.c main/ui/text_scale.c main/net/update_check_parse.c \
@@ -597,10 +607,17 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${variant_fl
   tests/host/test_evcc.c tests/host/test_evcc_sessions.c main/ha/ha_evcc_sessions.c main/ha/ha_evcc_vehicle_names.c main/util/iso_time.c main/layout/layout_validate.c main/layout/alarm_panel_config.c main/ha/ha_timestamp_format.c main/ha/ha_sensor_value.c main/util/panel_date.c main/ha/ha_datetime_value.c main/ha/ha_alarm_state.c main/layout/widget_types.c main/layout/layout_orientation.c main/util/entity_id.c main/util/room_extra.c main/util/chime_synth.c main/layout/room_air_slots.c main/ui/widgets/room_air_model.c main/layout/bambu_printer_slots.c main/ha/ha_layout_entities.c main/ha/ha_evcc_lookup.c main/ha/ha_evcc_value.c main/layout/evcc_slots.c main/ha/ha_select_options.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_evcc"
 
-cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
-  tests/host/test_backup_layout.c main/layout/layout_validate.c main/layout/alarm_panel_config.c main/ha/ha_timestamp_format.c main/ha/ha_sensor_value.c main/util/panel_date.c main/ha/ha_datetime_value.c main/util/iso_time.c main/ha/ha_alarm_state.c main/layout/widget_types.c main/layout/layout_orientation.c main/util/entity_id.c main/util/room_extra.c main/util/chime_synth.c main/layout/room_air_slots.c main/ui/widgets/room_air_model.c main/layout/bambu_printer_slots.c main/layout/evcc_slots.c main/ha/ha_layout_entities.c main/ha/ha_select_options.c \
-  "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_backup_layout"
-"$out/test_backup_layout"
+check_backup_layout() {
+  cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "$@" "${cjson_flags[@]}" \
+    tests/host/test_backup_layout.c main/layout/layout_validate.c main/layout/alarm_panel_config.c main/ha/ha_timestamp_format.c main/ha/ha_sensor_value.c main/util/panel_date.c main/ha/ha_datetime_value.c main/util/iso_time.c main/ha/ha_alarm_state.c main/layout/widget_types.c main/layout/layout_orientation.c main/util/entity_id.c main/util/room_extra.c main/util/chime_synth.c main/layout/room_air_slots.c main/ui/widgets/room_air_model.c main/layout/bambu_printer_slots.c main/layout/evcc_slots.c main/ha/ha_layout_entities.c main/ha/ha_select_options.c \
+    "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_backup_layout"
+  "$out/test_backup_layout"
+}
+check_backup_layout "${variant_flags[@]}"
+if [[ "$variant" == panel4 ]]; then
+  echo "S3 compact backup layout round trip"
+  check_backup_layout "${panels3_flags[@]}"
+fi
 "$out/test_evcc"
 
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \

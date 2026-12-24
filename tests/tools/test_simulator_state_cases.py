@@ -360,6 +360,8 @@ class CheckRunnerTest(unittest.TestCase):
         cases = [line.partition(" <- ")[0].removeprefix("Guition CTest ")
                  for line in guition.stdout.splitlines() if line.startswith("Guition CTest ")]
         self.assertCountEqual(cases, ["knx-layout-and-controls", "energy-480x480", "ota-progress-layout",
+                                      "license-warning-lifecycle-and-layout", "weather-legacy-layout-compat",
+                                      "alert-center-events-and-layout", "page-transition-lifecycle", "popup-transition-lifecycle",
                                       "screen-settings-events-and-layout",
                                       "screen-settings-fixed-clock-events-and-layout"] +
                               [f"remote-480x480-{mode}-{rotation}" for mode in range(3) for rotation in range(4)])
@@ -398,6 +400,8 @@ class CheckRunnerTest(unittest.TestCase):
         assert_selected("main/i18n/zh-cn.json", "font subsets")
         assert_selected("tools/generate_otto_assets.py", "Guition simulator build")
         assert_selected("tools/pack_lvgl_images.py", "simulator CTest panel4")
+        for step in ("KNX host CTest", "simulator CTest panel4", "Guition CTest popup-transition-lifecycle"):
+            assert_selected("tools/check_ctest.py", step)
         assert_selected("tools/prepare_reply_font.py", "simulator regressions tab5")
         assert_selected("components/webui/webui_assets.h", "host tests panel4")
         assert_selected("components/esp_cam_sensor/sensors/ov5647/private_include/ov5647_meter.h", "host tests paneljc")

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
+from check_ctest import passed_cases
 from generate_component_versions import parse_lock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,12 @@ NODE_CASES = {
     "knx_editor_registry_import": "shipped registry survives editor import, worker save and reload",
 }
 SLIDER_RESULT = "# 16 native slider labels matched the editor"
+NATIVE_CASES = (
+    "knx_codec", "knx_config", "knx_saved_fixture", "knx_widget_model", "knx_mcp",
+    "xiaozhi_mcp_network", "net_mgr", "xiaozhi_mcp_ha", "knx_mcp_link", "knx_protocol",
+    "knx_service", "knx_status_card", "knx_status_rejected_frame", "knx_status_rejected_revoked",
+    "knx_status_rejected_transport", "knx_initial_sync", "knx_registry_capacity", "knx_api",
+)
 
 
 def revisions(lock):
@@ -43,16 +50,10 @@ def revisions(lock):
 
 
 def verify_results(report, sliders=False):
-    suite = ET.parse(report)
     required = (WORKER,) if sliders else (FIXTURE, PREVIEW, *NODE_CASES)
+    cases = passed_cases(report, required if sliders else (*NATIVE_CASES, *required))
     for name in required:
-        matches = suite.findall(f".//testcase[@name='{name}']")
-        if len(matches) != 1:
-            raise ValueError(f"{name}: expected one CTest result, found {len(matches)}")
-        case = matches[0]
-        if case.get("status") != "run" or any(case.find(tag) is not None for tag in ("skipped", "failure", "error")):
-            raise ValueError(f"{name}: CTest did not run and pass")
-        lines = case.findtext("system-out", "").splitlines()
+        lines = cases[name].findtext("system-out", "").splitlines()
         if name in NODE_CASES:
             # Node exits 0 for skipped tests and empty name matches. Require the
             # exact passing TAP record without a SKIP or TODO directive.
@@ -69,7 +70,7 @@ def verify_results(report, sliders=False):
             for phase in ("Cold start", "Reconnect"):
                 if not any(line.startswith(f"{phase} (virtual clock):") for line in lines):
                     raise ValueError(f"{name}: missing {phase} measurement")
-    return required
+    return cases
 
 
 def run_ctest(build, sliders=False):

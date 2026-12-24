@@ -39,6 +39,7 @@ tools/*
 !tools/test_host.sh
 !tools/test_voice_host.sh
 !tools/ci_regressions.py
+!tools/check_ctest.py
 !tools/test_knx_host.py
 !tools/license_issuer.py
 !tools/generate_license_agreement.py

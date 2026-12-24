@@ -18,6 +18,7 @@ class KnxHostGateTest(unittest.TestCase):
         self.suite = ET.Element("testsuite")
         self.cases = {}
         for name, output in (
+            *((name, "") for name in host.NATIVE_CASES),
             (host.FIXTURE, "Cold start (virtual clock): 61 reads\nReconnect (virtual clock): 61 reads"),
             (host.PREVIEW, '\n'.join('{"count":%d}' % n for n in (20, 302, 512))),
             *((name, f"ok 1 - {title}") for name, title in host.NODE_CASES.items()),
@@ -69,6 +70,7 @@ class KnxHostGateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "LVGL"):
             self.verify(sliders=True)
         self.cases[host.WORKER].find("system-out").text += "\n" + host.SLIDER_RESULT
+        self.suite[:] = [self.cases[host.WORKER]]
         self.verify(sliders=True)
 
     def test_node_skip_exits_zero_but_cannot_pass_host(self):

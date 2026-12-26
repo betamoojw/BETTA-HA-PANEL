@@ -6,3 +6,7 @@
 #else
 #define SOC_WIFI_SUPPORTED 0
 #endif
+
+#ifdef SIM_JPEG_RETRY
+#define SOC_JPEG_ENCODE_SUPPORTED 1
+#endif

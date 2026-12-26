@@ -37,6 +37,7 @@
 #include "net/network_service.h"
 #include "net/time_sync.h"
 #include "net/update_check.h"
+#include "net/wifi_csi.h"
 #include "net/wifi_mgr.h"
 #include "settings/admin_auth.h"
 #include "settings/brightness_model.h"
@@ -259,7 +260,7 @@ static bool normalize_ui_language(char *language, size_t language_len)
     return true;
 }
 
-/* Brightness, night mode and the camera features take effect without a reboot
+/* Brightness, night mode and the presence sensors take effect without a reboot
  * (PUT with "reboot": false, used by the editor's live sliders). */
 /* Keep the existing bounded UI signature. Compare alarm subscriptions and the time zone separately. */
 static void ui_settings_signature(const runtime_settings_t *s, char *out, size_t out_len)
@@ -281,6 +282,7 @@ static void apply_hardware_settings_live(const runtime_settings_t *settings)
                          settings->hardware_night_brightness_percent);
     ambient_camera_configure(settings->hardware_auto_brightness, settings->hardware_presence_wake, settings->hardware_presence_sensitivity,
                              settings->hardware_night_presence_wake);
+    wifi_csi_configure(settings);
 }
 
 static void restart_timer_cb(void *arg)
@@ -338,7 +340,8 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
                 return send_json_error(req, "403 Forbidden", "Administrator required");
             }
             cJSON *status = cJSON_CreateObject();
-            if (!status || !network_service_add_status(status, management_destination(req)) || !cJSON_AddBoolToObject(status, "ok", true))
+            if (!status || !network_service_add_status(status, management_destination(req)) ||
+                !cJSON_AddBoolToObject(status, "wifi_csi_available", wifi_csi_available()) || !cJSON_AddBoolToObject(status, "ok", true))
             {
                 cJSON_Delete(status);
                 return httpd_resp_send_500(req);
@@ -423,10 +426,15 @@ esp_err_t api_settings_get_handler(httpd_req_t *req)
         cJSON_AddNullToObject(wifi, "connected_channel");
     }
     const device_capabilities_t caps = device_capabilities_get();
+    /* Keep saved preferences available to backups even when the C6 lease expires. */
+    const bool csi_available = admin && caps.wifi_csi && wifi_csi_available();
     cJSON_AddBoolToObject(wifi, "scan_supported", caps.wifi);
     cJSON_AddBoolToObject(wifi, "scan_available", wifi_mgr_scan_available());
     cJSON_AddItemToObject(root, "wifi", wifi);
     if (admin && (!network_settings_write(root, wifi, settings, caps.wifi, caps.ethernet, caps.wifi_ap) ||
+                  (caps.wifi_csi && (!wifi_csi_settings_write(root, &settings->wifi_csi) ||
+                                     !cJSON_AddBoolToObject(root, "wifi_csi_available", csi_available) ||
+                                     (csi_available && !wifi_csi_add_status_json(root)))) ||
                   !network_service_add_status(root, management_destination(req))))
     {
         cJSON_Delete(root);
@@ -991,6 +999,13 @@ esp_err_t api_settings_put_handler(httpd_req_t *req)
     cJSON *hardware = cJSON_GetObjectItemCaseSensitive(root, "hardware");
     cJSON *security_cfg = cJSON_GetObjectItemCaseSensitive(root, "security");
     cJSON *ota = cJSON_GetObjectItemCaseSensitive(root, "ota");
+    if (!wifi_csi_settings_parse(cJSON_GetObjectItemCaseSensitive(root, "wifi_csi"), &settings->wifi_csi))
+    {
+        cJSON_Delete(root);
+        free(settings);
+        return send_json_error(req, "400 Bad Request",
+                               "wifi_csi expects boolean enabled and night_wake, integer sensitivity 1-10 and hold_seconds 5-300");
+    }
     if (ota != NULL && !cJSON_IsObject(ota))
     {
         cJSON_Delete(root);

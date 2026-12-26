@@ -43,6 +43,12 @@
 #    error \
         "panels3 requires Wi-Fi IRAM optimizations disabled; regenerate build/panels3/sdkconfig from defaults (docs/development/build.md)"
 #  endif
+#  if CONFIG_ESP_WIFI_CSI_ENABLED && !CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
+#    error "S3 CSI requires CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY. Regenerate the S3 sdkconfig from defaults."
+#  endif
+#  if CONFIG_ESP_WIFI_CSI_ENABLED && CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE < 4096
+#    error "S3 CSI requires CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE >= 4096. Regenerate the S3 sdkconfig from defaults."
+#  endif
 #  if defined(CONFIG_APP_PANEL_S3_WS4)
 #    if CONFIG_LCD_RGB_RESTART_IN_VSYNC
 #      error "Disable LCD_RGB_RESTART_IN_VSYNC or regenerate build/panels3-ws4/sdkconfig from defaults"

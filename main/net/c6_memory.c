@@ -16,6 +16,10 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "net/wifi_csi.h"
+#if APP_WIFI_CSI_HOSTED
+#  include "net/wifi_csi_peer.h"
+#endif
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static c6_memory_state_t s_state;
@@ -94,6 +98,11 @@ static void worker(void *arg)
                 ESP_LOGW("c6_memory", "Memory monitor: %s", esp_err_to_name(err));
             }
         }
+#if APP_WIFI_CSI_HOSTED
+        /* Keep optional radio traffic off the network trial/rollback task.
+         * Service CSI even if the radio lacks the memory monitor. */
+        wifi_csi_peer_service();
+#endif
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000)); /* a restart wakes the worker early */
     }
 }

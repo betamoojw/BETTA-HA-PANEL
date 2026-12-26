@@ -19,6 +19,11 @@
 
 const char app_build_stamp[] = __DATE__ " " __TIME__;
 
+#ifdef APP_S3_CONFIG_SHA256
+/** Link-time configuration identity checked against the release build directory. */
+const char app_s3_config_stamp[] = "BETTA-S3-CONFIG:" APP_S3_CONFIG_SHA256;
+#endif
+
 void app_build_stamp_format(char *out, size_t out_len)
 {
     static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";

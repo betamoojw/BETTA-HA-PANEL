@@ -35,6 +35,7 @@
 #include "net/network_support.h"
 #include "net/setup_passphrase.h"
 #include "net/setup_portal_dns.h"
+#include "net/wifi_csi.h"
 #include "net/wifi_diag_store.h"
 
 #if CONFIG_ESP_HOSTED
@@ -413,6 +414,16 @@ static void wifi_mgr_api_unlock(void)
     }
 }
 
+bool wifi_mgr_csi_lock(void)
+{
+    return wifi_mgr_api_lock(0);
+}
+
+void wifi_mgr_csi_unlock(void)
+{
+    wifi_mgr_api_unlock();
+}
+
 static bool wifi_mgr_request_connect(bool force, const char *ctx)
 {
     if (!s_cached_sta_cfg_valid || (s_setup_ap_active && !s_management_ap && s_ap_clients && !network_service_busy()))
@@ -716,6 +727,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_STOP)
     {
         s_wifi_associated = s_wifi_connected = false;
+#if APP_WIFI_CSI
+        wifi_csi_station_changed(NULL);
+#endif
         xEventGroupClearBits(s_wifi_event_group, WIFI_STA_STARTED_BIT | WIFI_CONNECTED_BIT);
         if (!s_wifi_static)
         {
@@ -727,6 +741,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED)
     {
         s_wifi_associated = s_cached_sta_cfg_valid;
+#if APP_WIFI_CSI
+        const wifi_event_sta_connected_t *connection = event_data;
+        wifi_csi_station_changed(s_wifi_associated && connection ? connection->bssid : NULL);
+#endif
         if (s_wifi_static && wifi_station_ready())
         {
             /* Association, not a DHCP event, gates a preconfigured address. */
@@ -741,6 +759,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         wifi_event_sta_disconnected_t *disc = (wifi_event_sta_disconnected_t *) event_data;
         uint8_t reason = (disc != NULL) ? (uint8_t) disc->reason : 0;
         s_wifi_associated = s_wifi_connected = false;
+#if APP_WIFI_CSI
+        wifi_csi_station_changed(NULL);
+#endif
         xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
         if (!s_wifi_static)
         {
@@ -1522,6 +1543,10 @@ static esp_err_t wifi_mgr_ensure_stack_initialized(void)
         /* Hosted 3.1's storage setter is a host-side no-op. The C6 init RPC
          * forwards this flag so trial credentials do not reach radio NVS. */
         wifi_init_cfg.nvs_enable = 0;
+#  if CONFIG_ESP_HOSTED_HOST_FEAT_PEER_DATA && CONFIG_APP_PANEL_VARIANT_4INCH_720
+        /* Hosted forwards this flag to the C6 during radio initialization. */
+        wifi_init_cfg.csi_enable = 1;
+#  endif
 #endif
         err = esp_wifi_init(&wifi_init_cfg);
         if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
@@ -1643,6 +1668,20 @@ static esp_err_t wifi_mgr_start_station(const wifi_mgr_config_t *cfg)
     wifi_cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg), TAG_WIFI, "set STA credentials");
     ESP_RETURN_ON_ERROR(wifi_mgr_apply_country_code(), TAG_WIFI, "set Wi-Fi country");
+#if APP_WIFI_CSI_NATIVE
+    /* 802.11b CCK replies carry no OFDM training field. Only request this
+     * mode before STA start, while the manager owns the stopped radio.
+     * Remember the previous request so fallback restores the default rates. */
+    static bool ofdm_only;
+    if (cfg->csi_ofdm || ofdm_only)
+    {
+        /* A rejected preference immediately takes the normal retry path.
+         * Never report a successful fallback if restoring legacy rates failed. */
+        ESP_RETURN_ON_ERROR(esp_wifi_config_11b_rate(WIFI_IF_STA, cfg->csi_ofdm), TAG_WIFI, "configure CSI station rates");
+        ofdm_only = cfg->csi_ofdm;
+        ESP_LOGI(TAG_WIFI, "CSI station rates: %s", ofdm_only ? "OFDM" : "default");
+    }
+#endif
     s_cached_sta_cfg = wifi_cfg;
     s_cached_sta_cfg_valid = true;
     esp_err_t err = esp_wifi_start();

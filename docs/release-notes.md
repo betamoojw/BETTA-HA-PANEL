@@ -9,6 +9,34 @@ Changes of **this fork**, compared with upstream v0.8.2. The release notes of th
 
 Changes since [v0.9.2](#v092).
 
+Camera-free S3 panels gain optional [Wi-Fi CSI motion wake](display.md#wi-fi-csi), with sensitivity,
+presence hold and a separate night setting. LCD-4B and ETH-2RO require a matching CSI-capable C6 adapter.
+The editor preserves drafts and saved tuning if the adapter disconnects. CSI gateway traffic no longer
+extends the network watchdog's wait for a reply. Guition S3 now keeps HA client state and event queue
+storage in PSRAM so the HTTP server can start with CSI support compiled in.
+Wi-Fi CSI adds signal diagnostics, filters empty frames before rate limiting and recovers stalled probes.
+S3 builds reserve more stack for system events during an update. With motion wake enabled on startup,
+the station prefers rates that carry channel estimates and retries with normal rates if connection fails.
+S3 panels can also calibrate on Wi-Fi acknowledgements addressed to their own station when the editor is closed.
+On slow links the detector can confirm two changes in four readings without waking on one isolated spike.
+Short acknowledgement bursts no longer interrupt a steady data stream. The editor shows calibration
+progress and source changes, clears stale readings on failure and keeps pending edits when Wi-Fi is disabled.
+Settings backups retain CSI preferences if the capability lookup fails. On S3, separate data and
+acknowledgement baselines let a faster source take over without losing calibration during brief gaps.
+The UI records motion-triggered backlight changes. CSI probes use a station-bound ICMP endpoint
+and count delayed replies within two seconds. The editor preserves drafts across failed version checks,
+sends only edited CSI fields and checks partial backups against the confirmed station state.
+Either valid gateway reply satisfies the watchdog. Network rollback restores the previous station rates.
+Guition draws the fish logo at its native display size without decoding a PNG during boot or OTA.
+Motion detection keeps a single spike out of the reference, groups repeated samples and accepts a
+recent crossing from a calibrated standby source during a pause. Probe counters exclude corrupt
+replies and retain late replies when a scheduled send is cancelled. A delayed version lookup failure
+no longer hides an active network trial. Unsent CSI edits and newer manual readings survive refreshes.
+Repeated readings no longer shorten the interval between channel changes or turn a brief spike and
+its recovery into a wake. S3 panels resolve simultaneous data and acknowledgement samples in a
+consistent order. The editor warns when a save skips motion settings, protects network trials during
+backup restore and keeps the latest CSI reading when requests complete out of order.
+
 ### Widgets: new and changed
 
 **New** means a type added since v0.9.2; **Changed** means an existing type was updated. No widget type is new in this release.

@@ -98,7 +98,8 @@ function setupSettingsWorkspace() {
 }
 
 function visibleSettingsItems() {
-  return userSettingsSections().filter(item => !item.requiresCapability || deviceCapability(item.requiresCapability) === true);
+  return userSettingsSections().filter(item => item.requiresCapability === "wifi_csi" ? wifiCsiAvailable()
+    : !item.requiresCapability || deviceCapability(item.requiresCapability) === true);
 }
 
 function syncSettingsNavigation() {

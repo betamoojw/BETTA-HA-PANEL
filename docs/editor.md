@@ -176,6 +176,7 @@ offer manual brightness and night mode. Even without a built-in camera, you can 
 | | **KNXnet/IP** | Routing and communication objects |
 | Display and messages | **Display** | Night mode, brightness, display protection, built-in camera ([guide](display.md)) |
 | | **Cameras** | External sources and built-in camera options where supported |
+| | **Wi-Fi CSI** | [Motion wake](display.md#wi-fi-csi) on camera-free panels with CSI support and the Wi-Fi station enabled |
 | | **Design** | Appearance style and colour theme ([guide](appearance.md)) |
 | | **Top bar** | Items beside the clock ([guide](top-bar.md)) |
 | | **Sound** | Volume and night mute, on displays with audio ([guide](notifications.md#sound)) |

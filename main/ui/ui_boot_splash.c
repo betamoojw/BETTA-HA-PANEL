@@ -60,10 +60,14 @@ extern const lv_image_dsc_t SMART86OS_Betta;
 #define SPLASH_STATUS_TEXT_ALIGN_DEFAULT LV_TEXT_ALIGN_LEFT
 #if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
 /* Keep the setup SSID/passphrase and all five status lines on the 480px screen. */
-#  define SPLASH_BETTA_EMBLEM_W      160
-#  define SPLASH_BETTA_EMBLEM_H      148
-#  define SPLASH_BETTA_EMBLEM_TOP    30
-#  define SPLASH_BETTA_IMAGE_SCALE   (160 * LV_SCALE_NONE / 370)
+#  define SPLASH_BETTA_EMBLEM_W   160
+#  define SPLASH_BETTA_EMBLEM_H   148
+#  define SPLASH_BETTA_EMBLEM_TOP 30
+#  if defined(APP_GUITION_NATIVE_LOGO)
+#    define SPLASH_BETTA_IMAGE_SCALE LV_SCALE_NONE
+#  else
+#    define SPLASH_BETTA_IMAGE_SCALE (160 * LV_SCALE_NONE / 370)
+#  endif
 #  define SPLASH_HOUSE_EMBLEM_W      160
 #  define SPLASH_HOUSE_EMBLEM_H      160
 #  define SPLASH_HOUSE_EMBLEM_TOP    30

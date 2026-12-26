@@ -118,6 +118,76 @@ needs visible light; enabling night wake does not add infrared or dark-room visi
 Both options default off on Tab5 and LCD-X, and on for JC. On one Tab5 (2026-10-05) covering the camera dropped the measured light factor from
 89 % to 27–28 %. More in [Cameras and chimes](hardware/peripherals.md#ambient-camera).
 
+## Wi-Fi CSI
+
+On camera-free panels, **Settings → Wi-Fi CSI** appears when the firmware supports channel measurements
+and the Wi-Fi station is enabled. The Guition and Waveshare S3 presets include this feature.
+The LCD-4B and both ETH-2RO presets require the [optional C6 firmware and host build](development/wifi-csi-c6.md).
+The stock C6 adapter cannot supply CSI. Camera-equipped panels use the camera controls above.
+
+1. Connect the panel to Wi-Fi. A setup access point or Ethernet alone cannot supply measurements.
+2. Enable motion wake and save. Stay still while the panel learns the baseline from 24 usable frames.
+3. Let the display dim, then walk across the path between the panel and the access point.
+   If you miss an approach, increase sensitivity from **5** towards **10**. Reduce it towards **1** for false wakes.
+4. Choose how long to keep the display active after movement, **5–300 seconds** (default **30**).
+   The normal dim delay follows that interval. Enable night wake separately to allow it during the Display night schedule.
+   Both switches start off. Brightness tests have priority.
+
+Refresh the status to compare the motion score with the threshold. Normally three changes in five
+samples confirm motion. Two changes in four slower readings can also confirm motion when the
+changes are at least half a second apart. Repeated frames can age a vote without shortening the
+measured interval between changes. While a single slow vote remains, the detector holds the
+reference steady so copies of a spike and the return to normal cannot confirm motion together.
+**Present** means recent movement, so a stationary person may stop registering.
+Fans, moving doors and activity in adjoining rooms may also trigger it. CSI cannot identify a person,
+measure distance or tell whether someone is approaching or leaving.
+
+On S3, saving starts detection immediately. If the display only wakes while the editor is open,
+restart the panel once with motion wake enabled. At startup it can prefer Wi-Fi rates that carry
+channel measurements. If it cannot connect, it retries with the default rates. Saving settings
+does not disconnect an active Wi-Fi session to change rates. Rolling back a network trial restores
+the station's previous rate preference, including a fallback to default rates.
+
+If the S3 receives regular Wi-Fi acknowledgements addressed to the panel, it can use their
+channel measurements. An acknowledgement identifies the receiver only. The panel checks its
+own station address, keeps ordinary data samples restricted to the connected access point and
+learns the two baselines separately. A faster, calibrated source can take over even when the first
+source still delivers occasional frames. When both sources deliver a sample in the same millisecond,
+the panel counts the current source first. During a pause, a calibrated second source can confirm a
+crossing before it takes over. That confirmation keeps its original time and cannot restart the
+hold on takeover. Short bursts do not erase an existing baseline. Each baseline
+expires after two seconds without samples from that source. A two-second gap across both sources
+also clears the presence hold. The panel never reads packet content for motion sensing.
+
+Open **Signal diagnostics** under **Last reading** to inspect the sample rate and counters. Take a reading,
+leave the editor closed for a minute, then reopen it and refresh. Valid frames should increase and resets
+should stay unchanged. During calibration the reading shows progress out of 24 usable frames.
+Valid frames and the rate refer to the selected source. The settings API counts samples from the other
+source separately in `standby_frames`. Switching sources can reuse a warm baseline. Calibration resets
+count lost active baselines. Frequent refreshes can supply extra Wi-Fi traffic and hide gaps. Probe replies
+count distinct, checksum-valid responses within two seconds, which may not contain usable measurements. Rejected samples are invalid,
+weak or from a different access point. Dropped samples indicate a full queue. Counters restart after
+reconnection, a CSI setting change or a reboot.
+
+A wake request can arrive while the screen is already bright. The settings API counts a screen wake
+only when the UI raises the backlight for motion. `wake_source` distinguishes saver dismissal from
+a direct backlight change. `wake_latency_ms` measures the time from that request to the software
+brightness change. Neither value measures light output. The API's `motion_events` counts confirmations
+spaced at least one second apart. A single walk can produce several confirmations.
+
+While enabled, the panel sends ICMP echo requests to its Wi-Fi gateway about eight times per second
+to obtain regular replies. Processing stays on the panel and its radio. If the router filters ICMP, other
+traffic from the connected access point may still provide samples.
+Reconnecting or changing access points restarts calibration. Turning off Wi-Fi hides this page and stops
+detection while preserving the saved options. Re-enable the station to finish any pending CSI edits.
+The editor keeps the draft during a failed device check. If Save skips motion settings, the editor
+warns you and keeps Save highlighted. Retry hardware detection and save again. Only changed motion
+settings are sent.
+If a backup omits the station state, the editor uses the last confirmed network settings for restore.
+
+If a paired C6 disconnects, the editor hides the CSI page until the radio responds again.
+Saved tuning stays in backups during the interruption. Pending edits remain in the editor.
+
 ## Display rotation
 
 Choose **Settings → Display → Orientation → Display rotation** in the editor,

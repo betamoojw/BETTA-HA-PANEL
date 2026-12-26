@@ -95,6 +95,8 @@ nav = [
     { "Development" = "development.md" },
     { "Build and release" = [
       { "Build and flash" = "development/build.md" },
+      { "Wi-Fi CSI on ESP32-C6" = "development/wifi-csi-c6.md" },
+      { "Wi-Fi CSI validation" = "development/wifi-csi-validation.md" },
       { "Releases, OTA and rollback" = "development/release.md" },
     ] },
     { "Quality" = [

@@ -1,0 +1,2 @@
+# Optional P4 overlay for panel4 and panel86 with the matching C6 CSI firmware.
+CONFIG_ESP_HOSTED_HOST_FEAT_PEER_DATA=y

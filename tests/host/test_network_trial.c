@@ -5,12 +5,15 @@
 #include <string.h>
 typedef struct cJSON cJSON;
 #include "net/network_service.h"
+#include "../../main/net/wifi_mgr.h"
 #include "device_capabilities.h"
 
 typedef enum
 {
     TRIAL_IDLE, TRIAL_PENDING, TRIAL_APPLYING, TRIAL_AWAITING, TRIAL_COMMITTING, TRIAL_CONFIRMED, TRIAL_ROLLBACK, TRIAL_ROLLED_BACK, TRIAL_FAILED
 } trial_state_t;
+
+typedef enum { PROFILE_BOOT, PROFILE_TRIAL, PROFILE_ROLLBACK, PROFILE_RETRY } profile_mode_t;
 
 static const int64_t APPLY_DELAY_US = 400000;
 static trial_state_t s_state;
@@ -25,9 +28,22 @@ static const int s_lock = 1, s_worker = 1;
 static uint32_t addresses[3];
 static unsigned applied;
 static uint32_t live_address, wired_address;
+static bool live_ofdm, legacy_ap, reject_ofdm;
+static unsigned station_starts, boot_waits;
+static esp_err_t s_sta_error;
+static int64_t s_ap_retry_at;
+static struct {
+    const char *ssid, *password, *country, *bssid;
+    ipv4_profile_t sta, eth;
+} s_config;
 
+#define APP_WIFI_CSI_NATIVE 1
+#define CONFIG_APP_ETHERNET_IP101 1
+#define APP_NETWORK_AP 1
+#define DRIVER_RETRY_US 60000000
 #define portMAX_DELAY 0
 #define ESP_LOGE(...) ((void) 0)
+#define ESP_LOGW(...) ((void) 0)
 #define xSemaphoreTake(m, t) (assert(m && !locked), locked = true)
 #define xSemaphoreGive(m) (assert(m && locked), locked = false)
 #define xTaskNotifyGive(t) assert(t)
@@ -35,21 +51,38 @@ static uint32_t live_address, wired_address;
 static int64_t esp_timer_get_time(void) { return clock_us; }
 static uint32_t interface_address(unsigned mask) { return addresses[mask == NETWORK_CHANGE_STA ? 0 : mask == NETWORK_CHANGE_ETH ? 1 : 2]; }
 static bool station_expected(const runtime_settings_t *settings);
-static esp_err_t apply_profiles(const runtime_settings_t *settings, unsigned changes, bool boot)
+static void adopt_profiles(const runtime_settings_t *settings)
 {
-    assert(!boot && !locked);
+    assert(!locked);
     ++applied;
     clock_us += apply_time;
     /* The worker loads both profiles, including the unchanged side of a handoff. */
     s_sta_expected = station_expected(settings);
     s_eth_enabled = settings->ethernet_ipv4.enabled;
     s_ap_always = settings->wifi_ap_always;
-    if (changes & NETWORK_CHANGE_ETH)
-    {
-        wired_address = settings->ethernet_ipv4.address;
-    }
-    if (!(changes & NETWORK_CHANGE_STA)) return ESP_OK;
-    live_address = settings->wifi_ipv4.address;
+    s_config.ssid = settings->wifi_ssid;
+    s_config.sta = settings->wifi_ipv4;
+    s_config.eth = settings->ethernet_ipv4;
+}
+static esp_err_t eth_mgr_configure(const ipv4_profile_t *profile) { wired_address = profile->address; return ESP_OK; }
+static bool eth_mgr_has_ip(void) { return false; }
+static esp_err_t eth_mgr_wait_for_ip(unsigned timeout) { assert(timeout); return ESP_OK; }
+static bool net_mgr_is_connected(void) { return true; }
+static void net_mgr_sync_default_route(void) {}
+static esp_err_t configure_ap(bool reconfigure) { (void)reconfigure; return ESP_OK; }
+bool wifi_mgr_is_setup_ap_active(void) { return false; }
+esp_err_t wifi_mgr_wait_for_ip(uint32_t timeout)
+{
+    assert(timeout == APP_WIFI_CONNECT_TIMEOUT_MS);
+    ++boot_waits;
+    return legacy_ap && live_ofdm ? ESP_ERR_TIMEOUT : ESP_OK;
+}
+esp_err_t wifi_mgr_init(const wifi_mgr_config_t *cfg)
+{
+    ++station_starts;
+    live_address = cfg->ipv4.address;
+    live_ofdm = cfg->csi_ofdm;
+    if (reject_ofdm && live_ofdm) return ESP_FAIL;
     if (cancel_during_apply)
     {
         cancel_during_apply = false;
@@ -142,6 +175,31 @@ static void start_candidate(void)
     network_service_release(start_reply, true);
     clock_us += APPLY_DELAY_US;
     network_trial_step(clock_us);
+}
+
+static void test_station_rate_rollback(void)
+{
+    for (unsigned scenario = 0; scenario < 3; ++scenario)
+    {
+        prepare();
+        legacy_ap = scenario == 1;
+        reject_ofdm = scenario == 2;
+        const bool fallback = legacy_ap || reject_ofdm;
+        station_starts = boot_waits = 0;
+        s_trial.settings[1].wifi_csi.enabled = true;
+        assert(apply_profiles(&s_trial.settings[1], NETWORK_CHANGE_STA, PROFILE_BOOT) == ESP_OK);
+        assert(live_ofdm == !fallback && station_starts == 1U + fallback && boot_waits == 1U + legacy_ap);
+        /* A live CSI edit may disagree with the working station rate policy. */
+        s_trial.settings[1].wifi_csi.enabled = fallback;
+        s_trial.settings[0].wifi_csi.enabled = true;
+        start_candidate();
+        assert(live_address == 2 && !live_ofdm && s_state == TRIAL_AWAITING);
+        clock_us = s_deadline;
+        network_trial_step(clock_us);
+        assert(s_state == TRIAL_ROLLED_BACK && live_address == 1 && live_ofdm == !fallback);
+        assert(station_starts == 3U + fallback && boot_waits == 1U + legacy_ap);
+    }
+    puts("PASS: station rollback restores pre-trial OFDM or boot fallback without another startup wait");
 }
 
 static void test_management_path(void)
@@ -387,5 +445,6 @@ int main(void)
     test_failed_replies();
     test_stalled_and_superseded_replies();
     test_management_path();
+    test_station_rate_rollback();
     puts("PASS: dual-interface reply ordering, arbitration, disconnects, allocation failures and deadlines");
 }

@@ -437,6 +437,9 @@ async function loadAppVersion() {
     renderDeviceBars(); // text sizes and the crash warning
   } catch (_) {
     if (request !== versionRequest || !userAccess.authenticated) return;
+    // An older discovery request can fail as a network write takes effect. Keep
+    // observing the trial unless a version reply or access change invalidates it.
+    if (networkAdmin() && (settingsSaving || networkProvisioningSaving || networkApplyActive())) return;
     acceptDeviceVersion(null);
     editor.appVersion = "";
     editor.appProject = "";

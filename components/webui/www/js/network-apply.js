@@ -42,9 +42,11 @@ function networkCapabilitiesChanged() {
 }
 
 function networkPollingNeeded() {
+  const monitorCsi = editor.activeSettingsSection === "settingsWifiCsiSection" &&
+    deviceCapability("hosted_c6") === true && wifiCsiSupported();
   return networkAdmin() && networkStatus.loaded && !document.hidden &&
     (networkApplyActive() || (networkEnhanced() && (editor.provisioningStage === "wifi" ||
-      (editor.activePane === "settings" && editor.activeSettingsSection === "settingsWifiSection"))));
+      (editor.activePane === "settings" && (editor.activeSettingsSection === "settingsWifiSection" || monitorCsi)))));
 }
 
 function syncNetworkStatusPoll(delay = 0) {
@@ -86,6 +88,7 @@ async function refreshNetworkStatus() {
   if (!networkPollingNeeded() || networkStatus.controller || networkStatus.busy) return;
   const controller = new AbortController();
   const revision = networkStatus.revision;
+  const csiRequest = ++wifiCsiRequest;
   const timeout = setTimeout(() => controller.abort(), 7000);
   networkStatus.controller = controller;
   try {
@@ -100,6 +103,8 @@ async function refreshNetworkStatus() {
     } else if (!networkApplyActive() && !wasConnected && data.network?.connected === true) {
       void advanceAfterNetworkProvisioning();
     }
+    // Peer availability is live status. Keep the device identity, trials and form drafts intact.
+    if (deviceCapability("hosted_c6") === true) updateWifiCsiAvailability(data.wifi_csi_available, csiRequest);
   } catch (_) {
     if (networkStatus.controller === controller && networkAdmin()) {
       networkStatus.unreachable = true;
@@ -278,6 +283,7 @@ function refreshAfterNetworkConfirmation() {
 async function refreshConfirmedNetworkDraft(safe) {
   const generation = deviceCapabilityGeneration();
   const revision = networkStatus.revision;
+  const csiRequest = ++wifiCsiRequest;
   networkStatus.refreshing = true;
   try {
     const result = await apiGet("/api/settings");
@@ -285,6 +291,16 @@ async function refreshConfirmedNetworkDraft(safe) {
     editor.settings.wifi = result.wifi;
     editor.settings.ethernet = result.ethernet;
     editor.settings.mdns_hostname = result.mdns_hostname;
+    if (result.wifi_csi) {
+      preserveNewerWifiCsiStatus(result, csiRequest);
+      editor.settings.wifi_csi = result.wifi_csi;
+      editor.settings.wifi_csi_status = result.wifi_csi_status;
+      editor.settings.wifi_csi_available = result.wifi_csi_available;
+      fillWifiCsi(result.wifi_csi);
+      renderWifiCsiStatus();
+    } else if (deviceCapability("hosted_c6") === true) {
+      updateWifiCsiAvailability(false, csiRequest);
+    }
     fillSettingsNetworkForm(result);
     resetSettingsDirty();
     networkReceiveSettings(result, revision);

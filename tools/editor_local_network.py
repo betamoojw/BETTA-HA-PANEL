@@ -358,6 +358,23 @@ class NetworkDemo:
                     raise NetworkError('invalid_hostname', 'mdns_hostname')
                 candidate['mdns_hostname'] = name.lower()
             changes = apply_patch(saved, candidate, body) if body.keys() & set(UPLINKS) else set()
+            if 'wifi_csi' in body:
+                update = body['wifi_csi']
+                if not isinstance(update, dict) or 'wifi_csi' not in saved:
+                    raise NetworkError('Unsupported Wi-Fi CSI settings', 'wifi_csi')
+                values = candidate['wifi_csi']
+                for key in ('enabled', 'night_wake'):
+                    if key in update:
+                        if type(update[key]) is not bool:
+                            raise NetworkError('invalid_type', f'wifi_csi.{key}')
+                        values[key] = update[key]
+                for key, low, high in (('sensitivity', 1, 10), ('hold_seconds', 5, 300)):
+                    if key in update:
+                        if type(update[key]) is not int or not low <= update[key] <= high:
+                            raise NetworkError('invalid_range', f'wifi_csi.{key}')
+                        values[key] = update[key]
+                if not candidate['wifi']['ipv4']['enabled'] and values != saved['wifi_csi']:
+                    raise NetworkError('Enable the Wi-Fi station first', 'wifi_csi')
             if not changes:
                 commit(candidate)
                 return None

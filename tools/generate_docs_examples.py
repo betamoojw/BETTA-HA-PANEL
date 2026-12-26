@@ -237,7 +237,7 @@ def demo_capabilities(variant, panel10_ethernet=False):
     voice = panel86 or variant == "panel10"
     ambient = jc or variant in ("panel10", "tab5")
     wired = panel86 or (variant == "panel10" and panel10_ethernet)
-    features = dict(wifi=True, ethernet=wired, wifi_ipv4=True, ethernet_ipv4=wired, wifi_ap=True,
+    features = dict(wifi=True, wifi_csi=variant in ('panels3', 'panels3-ws4'), ethernet=wired, wifi_ipv4=True, ethernet_ipv4=wired, wifi_ap=True,
                     sound=panel86 or variant in ("tab5", "panel4"),
                     local_camera=variant == "panel10", ambient_camera=ambient, auto_brightness=ambient,
                     presence_detection=ambient, rotation=True, auto_rotation=variant == "tab5",

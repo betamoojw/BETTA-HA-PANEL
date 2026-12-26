@@ -53,6 +53,34 @@ class Panels3ConfigTests(unittest.TestCase):
         self.assertIn("regenerate build/panels3-ws4/sdkconfig", result.stderr)
         self.assert_safe(variant, {"CONFIG_LCD_RGB_RESTART_IN_VSYNC": 1})
 
+    def test_csi_requires_external_bss_on_both_s3_profiles(self):
+        variant = "CONFIG_APP_PANEL_VARIANT_S3_480"
+        for ws4 in (False, True):
+            with self.subTest(ws4=ws4):
+                flags = {"CONFIG_ESP_WIFI_CSI_ENABLED": 1, "CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE": 4096}
+                if ws4:
+                    flags["CONFIG_APP_PANEL_S3_WS4"] = 1
+                rejected = self.compile_config(variant, flags)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY", rejected.stderr)
+                self.assert_safe(variant, {**flags, "CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY": 1})
+
+    def test_csi_requires_event_stack_headroom_on_both_s3_profiles(self):
+        variant = "CONFIG_APP_PANEL_VARIANT_S3_480"
+        stack = "CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE"
+        for ws4 in (False, True):
+            board = {"CONFIG_APP_PANEL_S3_WS4": 1} if ws4 else {}
+            flags = {**board, "CONFIG_ESP_WIFI_CSI_ENABLED": 1, "CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY": 1}
+            for size in (None, 2304, 4095):
+                with self.subTest(ws4=ws4, size=size):
+                    rejected = self.compile_config(variant, flags if size is None else {**flags, stack: size})
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(stack, rejected.stderr)
+            with self.subTest(ws4=ws4):
+                self.assert_safe(variant, {**flags, stack: 4096})
+                self.assert_safe(variant, {**flags, stack: 5120})
+                self.assert_safe(variant, {**board, "CONFIG_ESP_WIFI_CSI_ENABLED": 0, stack: 2304})
+
     def test_explicit_zero_values_are_accepted(self):
         self.assert_safe("CONFIG_APP_PANEL_VARIANT_S3_480", {
             "CONFIG_ESP_WIFI_IRAM_OPT": 0, "CONFIG_ESP_WIFI_RX_IRAM_OPT": 0})

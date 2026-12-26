@@ -43,7 +43,10 @@ code at exact rounding midpoints.
 
 The conversion rounds the 370 × 340 JPEG to RGB565 once. The simulator and
 the firmware fallback use its little-endian bytes in `SMART86OS_Betta.c`.
-For firmware with `CONFIG_LV_USE_LODEPNG`, CMake selects
+For Guition S3, the generator resizes the master to 160 × 148 before converting
+it to little-endian RGB565 in `SMART86OS_Betta_s3.rgb565`. The boot and OTA
+views draw these 47,360 bytes directly without a runtime decoder or transform.
+Other firmware with `CONFIG_LV_USE_LODEPNG` selects
 `SMART86OS_Betta.png` and its descriptor in `SMART86OS_Betta_png.c`.
 The PNG losslessly stores those same pixels expanded to RGB888 by repeating
 the high bits. A firmware build links one representation and uses the
@@ -51,7 +54,7 @@ checked-in files directly.
 
 The generator rewrites the pixel array inside the checked-in C descriptor
 and encodes the PNG from the same RGB565 values. Run these commands from
-the repository root to regenerate both assets and verify them against the master.
+the repository root to regenerate all three assets and verify them against the master.
 
 ```sh
 uv run --locked --only-group checks python tools/generate_brand_logo.py

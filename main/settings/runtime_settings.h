@@ -8,6 +8,7 @@
 #pragma once
 #include "settings/display_clock.h"
 #include "settings/network_settings.h"
+#include "settings/wifi_csi_settings.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -29,6 +30,7 @@ typedef struct runtime_settings
     char wifi_bssid[APP_WIFI_BSSID_MAX_LEN];
     ipv4_profile_t wifi_ipv4;
     ipv4_profile_t ethernet_ipv4;
+    wifi_csi_settings_t wifi_csi; /**< Optional station-based movement wake preferences. */
     bool wifi_ap_always;
     char wifi_ap_password[NETWORK_AP_PASSWORD_CAPACITY];
     char mdns_hostname[NETWORK_MDNS_HOSTNAME_CAPACITY]; /**< Single DNS label, without .local. Empty disables mDNS. */

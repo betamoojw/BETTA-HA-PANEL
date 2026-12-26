@@ -193,11 +193,16 @@ static lv_obj_t *ota_ui_create_logo_locked(lv_obj_t *parent)
 #if APP_HAVE_SMART86OS_BETTA_IMAGE
     lv_obj_t *logo = lv_image_create(parent);
     lv_image_set_src(logo, &SMART86OS_Betta);
-#  if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
+#  if defined(APP_GUITION_NATIVE_LOGO)
+    /* Center the native artwork in the original 184 px high logo slot. */
+    lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 34 + (184 - 148) / 2);
+#  else
+#    if defined(CONFIG_APP_PANEL_VARIANT_S3_480)
     lv_obj_set_size(logo, 200, 184);
     lv_image_set_inner_align(logo, LV_IMAGE_ALIGN_CONTAIN);
-#  endif
+#    endif
     lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 34);
+#  endif
     return logo;
 #else
     lv_obj_t *logo = lv_label_create(parent);

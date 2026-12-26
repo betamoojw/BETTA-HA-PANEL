@@ -176,6 +176,44 @@
           </div>
         </section>
 
+        <section data-requires-capability="wifi_csi" hidden>
+          <h2 id="settingsWifiCsiHeading" data-i18n-key="settings.csi.title">Wi-Fi CSI</h2>
+          <div class="form">
+            <div class="meta no-shorten" data-i18n-key="settings.csi.hint">The panel uses changes in the Wi-Fi signal to detect movement. Pets and moving objects can also wake the display.</div>
+            <label class="row"><input id="settingsWifiCsiEnabled" type="checkbox" />
+              <span data-i18n-key="settings.hardware.presence_wake">Wake on approach</span>
+            </label>
+            <div class="form" id="settingsWifiCsiFields" hidden>
+              <label class="row" id="settingsWifiCsiNightRow"><input id="settingsWifiCsiNight" type="checkbox" />
+                <span data-i18n-key="settings.hardware.night_presence_wake">Also wake at night</span>
+              </label>
+              <label class="field-slider"><span data-i18n-key="settings.hardware.presence_sensitivity">Presence sensitivity (1 low, 10 high)</span>
+                <span class="range-field">
+                  <input id="settingsWifiCsiSensitivity" type="range" min="1" max="10" step="1" value="5" />
+                  <output id="settingsWifiCsiSensitivityValue" for="settingsWifiCsiSensitivity">5</output>
+                </span>
+              </label>
+              <label class="field-slider"><span data-i18n-key="settings.csi.hold">Keep presence active after movement (seconds)</span>
+                <span class="range-field">
+                  <input id="settingsWifiCsiHold" type="range" min="5" max="300" step="1" value="30" />
+                  <output id="settingsWifiCsiHoldValue" for="settingsWifiCsiHold">30</output>
+                </span>
+              </label>
+              <div class="meta no-shorten" data-i18n-key="settings.csi.calibration">After enabling detection, save and stay still while the panel collects 24 valid samples.</div>
+            </div>
+            <button id="settingsWifiCsiReset" class="btn small" type="button" data-i18n-key="settings.reset.button">Reset to defaults</button>
+          </div>
+          <h2 data-i18n-key="settings.csi.reading">Last reading</h2>
+          <div class="form">
+            <div id="settingsWifiCsiStatus" class="meta no-shorten" role="status"></div>
+            <button id="settingsWifiCsiRefresh" class="btn small" type="button" data-i18n-key="live.refresh">Refresh</button>
+            <details id="settingsWifiCsiDiagnostics" class="network-details" hidden>
+              <summary data-i18n-key="settings.csi.diagnostics">Signal diagnostics</summary>
+              <dl id="settingsWifiCsiMetrics" class="kv-list"></dl>
+            </details>
+          </div>
+        </section>
+
         <section>
           <h2 id="settingsAppearanceHeading">Appearance</h2>
           <div class="form">

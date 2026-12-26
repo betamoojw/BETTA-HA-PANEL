@@ -1222,3 +1222,838 @@ test("backup sanitizes secrets and legacy restore omits unsupported network sect
     if (features.wifi_ap) assert.match(d.html.settingsBackupMsg.textContent, /Confirm the network changes/);
   }
 });
+
+const csiFeatures = { ...fullFeatures, wifi_csi: true, ambient_camera: false, local_camera: false };
+const nativeCsi = { ...csiFeatures, ethernet_ipv4: false, hosted_c6: false };
+const csiConfig = { enabled: true, night_wake: true, sensitivity: 8, hold_seconds: 95 };
+const hostedCsi = { ...csiFeatures, hosted_c6: true };
+const hostedSettings = { ...saved, wifi_csi: csiConfig, wifi_csi_available: true, wifi_csi_status: { state: "idle" } };
+
+test("a delayed version failure on Wi-Fi-only S3 keeps AP trial polling, confirmation and rollback", async () => {
+  for (const outcome of ["confirmed", "rolled_back"]) {
+    const s = setup(nativeCsi, { ...saved, ethernet: undefined, wifi_csi: csiConfig });
+    let finishVersion, apply = { state: "pending", seconds_remaining: 180 };
+    s.response((path, options) => {
+      if (path === "/api/version") return new Promise(resolve => { finishVersion = resolve; });
+      if (options.method === "PUT") {
+        if (JSON.parse(options.body).network_confirm) apply = { state: "confirmed" };
+        return { ok: true, json: async () => ({ ok: true, rebooting: false, network_apply: apply }) };
+      }
+      return { ok: true, json: async () => ({ ...saved, ethernet: undefined, wifi_csi: csiConfig,
+        wifi: { ...saved.wifi, ap: { policy: "always" } }, network: { apply } }) };
+    });
+    const opening = s.run("refreshSettingsForDevice(true)");
+    s.html.settingsNetworkApPolicy.value = "always";
+    s.html.settingsNetworkApPolicy.fire("change");
+    await s.save();
+    assert.deepEqual(s.payloads()[0].wifi, { ap: { policy: "always" } });
+    const settle = s.run("networkStatus.settle");
+    assert.equal(typeof settle, "function");
+    finishVersion({ ok: false, status: 503 });
+    await opening;
+    assert.equal(s.run("networkStatus.settle"), settle);
+    assert.equal(s.timers.has(s.run("networkStatus.timer")), true);
+    assert.equal(s.run("el.saveSettingsBtn.disabled"), true);
+    apply = { state: "awaiting_confirmation", confirmable: true, seconds_remaining: 150 };
+    await s.poll();
+    const confirm = s.html.settingsNetworkApply.querySelector("[data-network-confirm]");
+    assert.equal(s.html.settingsNetworkApply.hidden, false);
+    assert.equal(confirm.hidden || confirm.disabled, false);
+    if (outcome === "confirmed") {
+      await confirm.onclick();
+      assert.deepEqual(s.payloads()[1], { network_confirm: true });
+    } else {
+      apply = { state: "rolled_back" };
+      await s.poll();
+    }
+    assert.equal(s.run("networkStatus.apply.state"), outcome);
+    assert.equal(s.run("networkStatus.settle"), null);
+    assert.equal(s.run("settingsHaveDraft()"), outcome === "rolled_back");
+    assert.equal(s.run("networkDrafts.settings.apPolicy"), outcome === "confirmed" ? "always" : "auto");
+  }
+});
+
+test("a changed device or lost admin access still clears an AP trial during version discovery", async () => {
+  for (const change of ["device", "role", "logout"]) {
+    const s = setup(nativeCsi, { ...saved, ethernet: undefined });
+    let finishVersion;
+    s.response(path => path === "/api/version" ? new Promise(resolve => { finishVersion = resolve; }) :
+      { ok: true, json: async () => ({ network_apply: { state: "pending", seconds_remaining: 180 } }) });
+    const opening = s.run("refreshSettingsForDevice(true)");
+    s.html.settingsNetworkApPolicy.value = "always";
+    s.html.settingsNetworkApPolicy.fire("change");
+    await s.save();
+    assert.equal(s.run("networkApplyActive()"), true);
+    if (change === "role") s.run('userAccess.role = "installer"; invalidateDeviceCapabilities()');
+    if (change === "logout") s.run("userAccess.authenticated = false; invalidateDeviceCapabilities()");
+    finishVersion(change === "device" ? { ok: true, json: async () => ({
+      version: "other", capabilities: { schema_version: 1, features: nativeCsi },
+    }) } : { ok: false, status: 503 });
+    await opening;
+    assert.equal(s.run("networkStatus.settle"), null);
+    assert.equal(s.run("networkApplyActive()"), false);
+    assert.equal(s.html.settingsNetworkApply.hidden, true);
+    assert.equal(s.run("networkStatus.timer"), null);
+    if (change === "device") assert.equal(s.run("editor.appVersion"), "other");
+  }
+});
+
+test("version failure while the AP write is in flight cannot orphan its trial or CSI edits", async () => {
+  const s = setup(nativeCsi, { ...saved, ethernet: undefined, wifi_csi: csiConfig });
+  let finishVersion, finishWrite;
+  s.response(path => new Promise(resolve => {
+    if (path === "/api/version") finishVersion = resolve;
+    else finishWrite = resolve;
+  }));
+  const opening = s.run("refreshSettingsForDevice(true)");
+  s.run('el.settingsWifiCsiHold.value = "60"; el.settingsWifiCsiHold.dispatchEvent(new Event("input"))');
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPolicy.fire("change");
+  const writing = s.save();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(s.payloads()[0].wifi_csi, { hold_seconds: 60 });
+  finishVersion({ ok: false, status: 503 });
+  await opening;
+  finishWrite({ ok: true, json: async () => ({ network_apply: { state: "pending", seconds_remaining: 180 } }) });
+  await writing;
+  assert.equal(s.run("networkApplyActive()"), true);
+  assert.equal(s.run("settingsHaveDraft()"), false);
+  s.response(() => ({ ok: true, json: async () => ({ network: { apply: { state: "rolled_back" } } }) }));
+  await s.poll();
+  assert.equal(s.run("settingsHaveDraft()"), true);
+  assert.equal(s.run("wifiCsiDraft().hold_seconds"), 60);
+});
+
+test("a backup network trial survives an earlier version failure but cannot cross devices or roles", async () => {
+  for (const outcome of ["confirmed", "rolled_back", "device", "role", "failure"]) {
+    const s = setup(nativeCsi, { ...saved, ethernet: undefined, wifi_csi: csiConfig });
+    const doc = { format: "betta-panel-backup", layout: { pages: [] },
+      settings: { wifi: { ap: { policy: "always" } }, wifi_csi: { sensitivity: 7 } } };
+    s.html.settingsBackupFile.files = [{ text: async () => JSON.stringify(doc) }];
+    s.run('el.settingsDeviceRoom.value = "Draft"; updateSettingsDirty()');
+    let finishVersion, finishWrite;
+    s.response(path => {
+      if (path === "/api/version") return new Promise(resolve => { finishVersion = resolve; });
+      if (path === "/api/settings") return new Promise(resolve => { finishWrite = resolve; });
+      return { ok: true, json: async () => ({ ok: true }) };
+    });
+    const opening = s.run("refreshSettingsForDevice()");
+    const restoring = s.run("restoreBackup()");
+    await new Promise(resolve => setImmediate(resolve));
+    await s.save();
+    await s.run("restoreBackup()");
+    assert.deepEqual(s.requests.map(r => r.path), ["/api/version", "/api/layout", "/api/settings"]);
+    assert.deepEqual(s.payloads()[0].wifi_csi, { sensitivity: 7 });
+    if (outcome === "role") s.run('userAccess.role = "installer"; invalidateDeviceCapabilities()');
+    finishVersion(outcome === "device" ? { ok: true, json: async () => ({
+      version: "other", capabilities: { schema_version: 1, features: nativeCsi },
+    }) } : { ok: false, status: 503 });
+    await opening;
+    finishWrite(outcome === "failure" ? { ok: false, status: 503 } :
+      { ok: true, json: async () => ({ network_apply: { state: "pending", seconds_remaining: 180 } }) });
+    await restoring;
+    assert.equal(s.run("settingsSaving"), false);
+    assert.notEqual(s.html.settingsBackupMsg.textContent, s.run('t("settings.backup.restoring")'));
+    if (["device", "role", "failure"].includes(outcome)) {
+      assert.equal(s.run("networkApplyActive()"), false);
+      assert.equal(s.run("networkStatus.settle"), null);
+      continue;
+    }
+    assert.equal(s.run("networkApplyActive()"), true);
+    assert.equal(s.timers.has(s.run("networkStatus.timer")), true);
+    assert.equal(typeof s.run("networkStatus.settle"), "function");
+    assert.equal(s.html.settingsNetworkApply.hidden, false);
+    s.response(() => ({ ok: true, json: async () => ({ network: { apply: { state: outcome } } }) }));
+    await s.poll();
+    assert.equal(s.run("networkStatus.settle"), null);
+    assert.equal(s.run("el.settingsDeviceRoom.value"), "Draft");
+    assert.equal(s.html.settingsBackupMsg.textContent, outcome === "confirmed" ?
+      s.run('t("settings.backup.restored")') : s.run('t("network.backup_not_kept")'));
+  }
+});
+
+test("a backup stops before the next write when the destination changes midway", async () => {
+  const s = setup(nativeCsi, { ...saved, ethernet: undefined, wifi_csi: csiConfig });
+  const doc = { format: "betta-panel-backup", layout: { pages: [] },
+    settings: { wifi_csi: { sensitivity: 7 } }, languages: { custom: { en: {}, de: {} } } };
+  s.html.settingsBackupFile.files = [{ text: async () => JSON.stringify(doc) }];
+  s.response(() => {
+    s.run("invalidateDeviceCapabilities()");
+    return { ok: true, json: async () => ({ ok: true }) };
+  });
+  await s.run("restoreBackup()");
+  assert.deepEqual(s.requests.map(r => r.path), ["/api/i18n/custom?lang=en"]);
+  assert.equal(s.run("settingsSaving"), false);
+  assert.notEqual(s.html.settingsBackupMsg.textContent, s.run('t("settings.backup.restoring")'));
+});
+
+test("saving without a manifest keeps a lone CSI draft protected after discovery recovers", async () => {
+  const initial = { ...saved, ethernet: undefined, wifi_csi: csiConfig };
+  const s = setup(nativeCsi, initial);
+  let highlighted;
+  s.run("el.saveSettingsBtn.classList").toggle = (name, state) => {
+    if (name === "unsaved-highlight") highlighted = state;
+  };
+  s.run(`el.settingsWifiCsiHold.value = "60";
+    el.settingsWifiCsiHold.dispatchEvent(new Event("input")); updateSettingsDirty();`);
+  let offline = true;
+  s.response((path, options) => {
+    if (path === "/api/version") return offline ? { ok: false, status: 503 } :
+      { ok: true, json: async () => ({ version: "synthetic", capabilities: { schema_version: 1, features: nativeCsi } }) };
+    return { ok: true, json: async () => options.method === "PUT" ? { ok: true, rebooting: false } : initial };
+  });
+  await s.run("refreshSettingsForDevice(true)");
+  assert.equal(s.run("wifiCsiAvailable()"), false);
+  await s.save();
+  assert.equal(s.payloads()[0].wifi_csi, undefined);
+  assert.equal(s.run("settingsHaveDraft()"), true);
+  assert.equal(highlighted, true);
+  assert.equal(s.run("el.status.textContent"), s.run('t("settings.csi.save_pending")'));
+  for (const lang of ["en", "de", "es", "fr", "pl", "zh-cn", "zh-tw"])
+    assert.ok(s.run(`WEB_I18N_BUILTIN["${lang}"]["settings.csi.save_pending"]`));
+  offline = false;
+  await s.run("refreshSettingsForDevice()");
+  assert.equal(s.run("wifiCsiAvailable()"), true);
+  assert.equal(s.run("settingsHaveDraft()"), true);
+  assert.equal(highlighted, true);
+  s.run('el.settingsWifiCsiHold.value = "95"; updateSettingsDirty()');
+  assert.equal(s.run("settingsHaveDraft()"), false);
+  assert.equal(highlighted, false);
+  s.run('el.settingsWifiCsiHold.value = "60"; updateSettingsDirty()');
+  await s.run("refreshSettingsForDevice(true)");
+  let prompts = 0;
+  s.run("window").confirm = () => { prompts++; return false; };
+  await s.run("el.reloadSettingsBtn.onclick()");
+  assert.equal(prompts, 1);
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "60");
+  assert.equal(s.run("editor.settings.wifi_csi.hold_seconds"), 95);
+  assert.equal(s.requests.some(r => r.path === "/api/settings" && !r.body), false);
+  await s.save();
+  assert.deepEqual(s.payloads()[1].wifi_csi, { hold_seconds: 60 });
+  assert.equal(s.run("settingsHaveDraft()"), false);
+  assert.equal(highlighted, false);
+  assert.equal(s.run("el.status.textContent"), s.run('t("status.settings_saved")'));
+  await s.save();
+  assert.equal(s.payloads()[2].wifi_csi, undefined);
+});
+
+test("CSI refresh wins over an older settings read waiting for translations, including failed refresh", async () => {
+  for (const failed of [false, true]) {
+    const s = setup(nativeCsi, { ...saved, ethernet: undefined, wifi_csi: csiConfig });
+    const idle = { state: "idle", score: 3, threshold: 10, valid_frames: 3 };
+    const motion = { state: "motion", score: 50, threshold: 10, valid_frames: 50 };
+    s.response(() => ({ ok: true, json: async () => ({ ...saved, ethernet: undefined, device: { room: "Study" },
+      wifi_csi: csiConfig, wifi_csi_status: idle }) }));
+    await s.run(`let releaseLanguage;
+      const translating = new Promise(started => {
+        loadI18nLanguage = () => new Promise(done => { releaseLanguage = done; started(); });
+      });
+      const loading = loadSettings(true);
+      translating`);
+    s.response(() => failed ? { ok: false, status: 503 } :
+      { ok: true, json: async () => ({ wifi_csi: csiConfig, wifi_csi_status: motion }) });
+    await s.run("el.settingsWifiCsiRefresh.onclick()");
+    const refreshed = failed ? { refresh_failed: true } : motion;
+    assert.deepEqual(JSON.parse(s.run("JSON.stringify(editor.settings.wifi_csi_status)")), refreshed);
+    s.run("releaseLanguage()");
+    await s.run("loading");
+    assert.equal(s.run("el.settingsDeviceRoom.value"), "Study");
+    assert.deepEqual(JSON.parse(s.run("JSON.stringify(editor.settings.wifi_csi_status)")), refreshed);
+    assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), failed);
+    if (failed) assert.equal(s.run("el.settingsWifiCsiStatus.textContent"), s.run('t("common.request_failed")'));
+    else assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /Movement detected.*50.*10/);
+    assert.equal(s.run("settingsHaveDraft()"), false);
+    s.run("loadI18nLanguage = async () => {}");
+    s.response(() => ({ ok: true, json: async () => ({ ...saved, wifi_csi: csiConfig, wifi_csi_status: idle }) }));
+    await s.run("loadSettings(true)");
+    assert.equal(s.run("editor.settings.wifi_csi_status.score"), 3);
+  }
+});
+
+test("an older confirmation read cannot replace a manual CSI result or revoke a newer hosted lease", async () => {
+  for (const older of [hostedSettings, saved]) {
+    const s = setup(hostedCsi, hostedSettings);
+    let finish;
+    s.response(() => new Promise(resolve => { finish = resolve; }));
+    const confirmation = s.run("refreshAfterNetworkConfirmation()");
+    s.response(() => ({ ok: true, json: async () => ({ ...hostedSettings,
+      wifi_csi_status: { state: "motion", score: 50, threshold: 10 } }) }));
+    await s.run("el.settingsWifiCsiRefresh.onclick()");
+    finish({ ok: true, json: async () => structuredClone(older) });
+    await confirmation;
+    assert.equal(s.run("wifiCsiAvailable()"), true);
+    assert.equal(s.run("editor.settings.wifi_csi_status.score"), 50);
+    assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /Movement detected.*50.*10/);
+  }
+});
+
+test("CSI refresh can finish after an older full or confirmation read replaces the settings object", async () => {
+  for (const read of ["loadSettings(true)", "refreshAfterNetworkConfirmation()"]) {
+    for (const outcome of ["motion", "failure", "changed"]) {
+      const initial = { ...saved, ethernet: undefined, wifi_csi: csiConfig };
+      const s = setup(nativeCsi, initial);
+      let finishRead, finishRefresh;
+      s.response(() => new Promise(resolve => { finishRead = resolve; }));
+      const loading = s.run(read);
+      s.response(() => new Promise(resolve => { finishRefresh = resolve; }));
+      const refreshing = s.run("el.settingsWifiCsiRefresh.onclick()");
+      const profile = outcome === "changed" ? { ...csiConfig, sensitivity: 3 } : { ...csiConfig };
+      const idle = { state: "idle", score: 3, threshold: 10 };
+      const motion = { state: "motion", score: 50, threshold: 10, valid_frames: 50 };
+      finishRead({ ok: true, json: async () => ({ ...initial, wifi_csi: profile, wifi_csi_status: idle }) });
+      await loading;
+      finishRefresh(outcome === "failure" ? { ok: false, status: 503 } :
+        { ok: true, json: async () => ({ ...initial, wifi_csi_status: motion }) });
+      await refreshing;
+      assert.deepEqual(JSON.parse(s.run("JSON.stringify(editor.settings.wifi_csi_status)")),
+        outcome === "failure" ? { refresh_failed: true } : outcome === "changed" ? idle : motion);
+      assert.equal(s.run("el.settingsWifiCsiRefresh.disabled"), false);
+      assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), outcome !== "motion");
+      assert.equal(s.run("settingsHaveDraft()"), false);
+    }
+  }
+});
+
+test("an old manual CSI refresh cannot overwrite a newer settings read or a confirmed change", async () => {
+  for (const action of ["reload", "save", "logout"]) {
+    const s = setup(nativeCsi, { ...saved, ethernet: undefined, wifi_csi: csiConfig });
+    let finish;
+    s.response(() => new Promise(resolve => { finish = resolve; }));
+    const refreshing = s.run("el.settingsWifiCsiRefresh.onclick()");
+    s.response(() => ({ ok: true, json: async () => structuredClone(hostedSettings) }));
+    if (action === "reload") await s.run("loadSettings(true)");
+    if (action === "save") {
+      s.run('el.settingsWifiCsiEnabled.checked = false; updateSettingsDirty()');
+      await s.save();
+    }
+    if (action === "logout") s.run("userAccess.authenticated = false; invalidateDeviceCapabilities()");
+    finish({ ok: true, json: async () => ({ wifi_csi_status: { state: "motion" } }) });
+    await refreshing;
+    assert.equal(s.run("editor.settings.wifi_csi_status?.state"),
+      action === "reload" ? "idle" : action === "save" ? "off" : undefined);
+    assert.equal(s.run("el.settingsWifiCsiRefresh.disabled"), false);
+  }
+});
+
+test("an older hosted availability poll still updates the network without hiding a manual CSI reading", async () => {
+  for (const pollFirst of [true, false]) {
+    const s = setup(hostedCsi, hostedSettings);
+    s.run('editor.activePane = "settings"; editor.activeSettingsSection = "settingsWifiCsiSection"');
+    let finishPoll, finishRefresh;
+    s.response(path => new Promise(resolve => {
+      if (path.includes("network_only")) finishPoll = resolve;
+      else finishRefresh = resolve;
+    }));
+    const poll = s.poll();
+    const manual = s.run("el.settingsWifiCsiRefresh.onclick()");
+    const releasePoll = async () => {
+      finishPoll({ ok: true, json: async () => ({ network: { connected: true }, wifi_csi_available: false }) });
+      await poll;
+    };
+    if (pollFirst) await releasePoll();
+    finishRefresh({ ok: true, json: async () => ({ ...hostedSettings, wifi_csi_status: { state: "motion" } }) });
+    await manual;
+    if (!pollFirst) await releasePoll();
+    assert.equal(s.run("networkStatus.network.connected"), true);
+    assert.equal(s.run("wifiCsiAvailable()"), true);
+    assert.equal(s.run("editor.settings.wifi_csi_status.state"), "motion");
+    assert.equal(s.run("editor.activeSettingsSection"), "settingsWifiCsiSection");
+    s.response(() => ({ ok: true, json: async () => ({ network: saved.network, wifi_csi_available: false }) }));
+    await s.poll();
+    assert.equal(s.run("wifiCsiAvailable()"), false);
+    assert.equal(s.run("editor.activeSettingsSection"), "settingsWifiSection");
+  }
+});
+
+test("an unchanged CSI lease poll supersedes a contradictory manual reply but keeps a valid reading", async () => {
+  for (const available of [false, true]) {
+    const s = setup(hostedCsi, hostedSettings);
+    s.run(`editor.activePane = "settings"; editor.activeSettingsSection = "settingsWifiCsiSection";
+      el.settingsWifiCsiHold.value = "45"; updateSettingsDirty();`);
+    let finish;
+    s.response(path => path.includes("network_only") ?
+      { ok: true, json: async () => ({ network: saved.network, wifi_csi_available: true }) } :
+      new Promise(resolve => { finish = resolve; }));
+    const manual = s.run("el.settingsWifiCsiRefresh.onclick()");
+    await s.poll();
+    finish({ ok: true, json: async () => ({ wifi_csi_available: available,
+      wifi_csi_status: available ? { state: "motion" } : undefined }) });
+    await manual;
+    assert.equal(s.run("wifiCsiAvailable()"), true);
+    assert.equal(s.run("editor.activeSettingsSection"), "settingsWifiCsiSection");
+    assert.equal(s.run("editor.settings.wifi_csi_status.state"), available ? "motion" : "idle");
+    assert.equal(s.run("el.settingsWifiCsiHold.value"), "45");
+    assert.equal(s.run("settingsHaveDraft()"), true);
+    assert.equal(s.run("el.settingsWifiCsiRefresh.disabled"), false);
+  }
+});
+
+test("an unchanged CSI lease poll wins over an older full settings response in either direction", async () => {
+  for (const online of [false, true]) {
+    const s = setup(hostedCsi, { ...hostedSettings, wifi_csi_available: online,
+      wifi_csi_status: online ? { state: "idle" } : undefined });
+    s.run('editor.activePane = "settings"; editor.activeSettingsSection = "settingsWifiSection"');
+    let finish;
+    s.response(path => path.includes("network_only") ?
+      { ok: true, json: async () => ({ network: saved.network, wifi_csi_available: online }) } :
+      new Promise(resolve => { finish = resolve; }));
+    const loading = s.run("loadSettings(true)");
+    await s.poll();
+    finish({ ok: true, json: async () => ({ ...hostedSettings, device: { room: "Study" },
+      wifi_csi_available: !online, wifi_csi_status: online ? undefined : { state: "motion" } }) });
+    await loading;
+    assert.equal(s.run("wifiCsiAvailable()"), online);
+    assert.equal(s.run("editor.settings.wifi_csi_status?.state"), online ? "idle" : undefined);
+    assert.equal(s.run("el.settingsDeviceRoom.value"), "Study");
+  }
+});
+
+test("CSI and room drafts survive failed version discovery, retry and explicit reload cancellation", async () => {
+  const features = { ...csiFeatures, ethernet_ipv4:false };
+  const s = setup(features, { ...saved, wifi_csi:csiConfig });
+  s.run(`setActivePane = pane => { editor.activePane = pane; };
+    el.settingsWifiCsiHold.value = "61";
+    el.settingsDeviceRoom.value = "Workshop";
+    updateSettingsDirty();`);
+  let offline = true;
+  s.response(path => {
+    if (path === "/api/version") return offline ? { ok:false, status:503, text:async () => "Busy" } :
+      { ok:true, json:async () => ({version:"synthetic", capabilities:{schema_version:1, features}}) };
+    return { ok:true, json:async () => ({...saved, wifi_csi:csiConfig}) };
+  });
+  await s.run("el.settingsTabBtn.onclick()");
+  assert.equal(s.run("wifiCsiAvailable()"), false);
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "61");
+  assert.equal(s.run("el.settingsDeviceRoom.value"), "Workshop");
+  offline = false;
+  await s.run("el.settingsTabBtn.onclick()");
+  assert.equal(s.run("wifiCsiAvailable()"), true);
+  assert.equal(s.run("networkStatus.loaded"), true);
+  assert.equal(s.run("settingsHaveDraft()"), true);
+  s.run("window").confirm = () => false;
+  await s.run("el.reloadSettingsBtn.onclick()");
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "61");
+  assert.equal(s.run("el.settingsDeviceRoom.value"), "Workshop");
+  assert.deepEqual(s.requests.map(r => r.path), ["/api/version", "/api/version"]);
+  s.run("window").confirm = () => true;
+  await s.run("el.reloadSettingsBtn.onclick()");
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "95");
+  assert.equal(s.run("settingsHaveDraft()"), false);
+});
+
+test("CSI never writes another client's changes when a room edit interrupts translation loading", async () => {
+  for (const editCsi of [false, true]) {
+    const s = setup(csiFeatures, { ...saved, wifi_csi:csiConfig });
+    const remote = { ...csiConfig, enabled:false, hold_seconds:210 };
+    s.response((_path, options) => ({ ok:true, json:async () => options.method === "PUT" ?
+      {ok:true, rebooting:false} : {...saved, wifi_csi:remote} }));
+    await s.run(`let releaseLanguage;
+      const translating = new Promise(started => {
+        loadI18nLanguage = () => new Promise(done => { releaseLanguage = done; started(); });
+      });
+      const loading = loadSettings(true);
+      translating`);
+    s.run(`el.settingsDeviceRoom.value = "Kitchen";
+      ${editCsi ? 'el.settingsWifiCsiSensitivity.value = "4";' : ""}
+      updateSettingsDirty(); releaseLanguage();`);
+    await s.run("loading");
+    await s.save();
+    const [payload] = s.payloads();
+    assert.equal(payload.device.room, "Kitchen");
+    assert.deepEqual(payload.wifi_csi, editCsi ? { sensitivity:4 } : undefined);
+    assert.deepEqual({ ...remote, ...payload.wifi_csi }, { ...remote, sensitivity:editCsi ? 4 : 8 });
+    await s.save();
+    assert.equal(s.payloads()[1].wifi_csi, undefined);
+  }
+});
+
+test("CSI partial backup checks the confirmed station, ignoring hidden drafts and rolled back trials", async () => {
+  for (const state of ["confirmed", "rolled_back"]) {
+    const s = setup(csiFeatures, { ...saved, wifi_csi:csiConfig });
+    s.run('el.settingsWifiCsiHold.value = "25"; updateSettingsDirty()');
+    s.html.settingsNetworkWifi.edit("enabled", false);
+    s.response(() => ({ ok:true, json:async () => ({ network_apply:{state:"pending"} }) }));
+    await s.save();
+    s.run(`receiveNetworkStatus({apply:{state:"${state}"}})`);
+    assert.equal(s.run("settingsHaveDraft()"), true);
+    const settings = {wifi_csi:{...csiConfig, sensitivity:3}};
+    const doc = { format:"betta-panel-backup", layout:{pages:[]}, settings };
+    s.html.settingsBackupFile.files = [{ text:async () => JSON.stringify(doc) }];
+    let prompt;
+    s.run("window").confirm = message => { prompt = message; return true; };
+    s.response(() => ({ ok:true, json:async () => ({ok:true}) }));
+    await s.run("restoreBackup()");
+    assert.equal(prompt.includes("wifi_csi"), state === "confirmed");
+    assert.deepEqual(s.payloads()[1].wifi_csi, state === "confirmed" ? undefined : settings.wifi_csi);
+  }
+});
+
+test("CSI navigation follows the station draft, independently of connectivity, and fails closed", async () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi: csiConfig });
+  s.run(`const csiButton = {dataset:{settingsSection:"settingsWifiCsiSection"}, classList:{toggle(){}},setAttribute(){}};
+    el.settingsNavButtons = [csiButton]; syncSettingsNavigation();
+    setActiveSettingsSection("settingsWifiCsiSection");`);
+  assert.equal(s.run("editor.activeSettingsSection"), "settingsWifiCsiSection");
+  assert.equal(s.run("csiButton.hidden"), false);
+  s.html.settingsNetworkWifi.edit("enabled", false);
+  assert.equal(s.run("csiButton.hidden"), true);
+  assert.equal(s.run("editor.activeSettingsSection"), "settingsWifiSection");
+  s.run("el.settingsWifiCsiHold.value = '75'");
+  await s.save();
+  assert.equal(s.payloads()[0].wifi_csi, undefined);
+  s.html.settingsNetworkWifi.edit("enabled", true);
+  assert.equal(s.run("csiButton.hidden"), false);
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "75");
+  for (const feature of [{ wifi_csi: undefined }, { wifi_csi: false }, { wifi: false }, { wifi_ipv4: false },
+    { ambient_camera: true }, { local_camera: true }, { ambient_camera: undefined }]) {
+    s.run(`acceptDeviceVersion({capabilities:{schema_version:1,features:${JSON.stringify({...csiFeatures, ...feature})}}})`);
+    assert.equal(s.run("csiButton.hidden"), true);
+    assert.equal(s.run("wifiCsiPayload().wifi_csi"), undefined);
+  }
+  s.run(`acceptDeviceVersion({capabilities:{schema_version:1,features:${JSON.stringify(csiFeatures)}}});
+    userAccess.role = "installer"; applyCapabilityVisibility();`);
+  assert.equal(s.run("csiButton.hidden"), true);
+});
+
+test("hidden CSI drafts survive Ethernet-only confirmation and reopening Settings until Wi-Fi returns", async () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi:csiConfig });
+  s.run(`el.settingsWifiCsiHold.value = "20";
+         el.settingsWifiCsiHold.dispatchEvent(new Event("input"));
+         el.settingsWifiCsiEnabled.checked = false;
+         el.settingsWifiCsiEnabled.dispatchEvent(new Event("change"));`);
+  s.html.settingsNetworkWifi.edit("enabled", false);
+  s.response(() => ({ ok:true, json:async () => ({ network_apply:{state:"pending"} }) }));
+  await s.save();
+  assert.equal(s.payloads()[0].wifi_csi, undefined);
+  s.run(`settingsFixture.wifi.ipv4.enabled = false;
+         receiveNetworkStatus({ apply: { state: "confirmed" } });
+         apiGet = async () => settingsFixture;`);
+  assert.equal(s.run("editor.settingsDirty"), false);
+  assert.equal(s.run("settingsHaveDraft()"), true);
+  await s.run("refreshAfterNetworkConfirmation()");
+  await reopenNetwork(s, "none");
+  s.html.settingsNetworkWifi.edit("enabled", true);
+  assert.equal(s.run("el.settingsWifiCsiEnabled.checked"), false);
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "20");
+  await s.save();
+  assert.deepEqual(s.payloads()[1].wifi_csi, { enabled:false, hold_seconds:20 });
+  s.run('receiveNetworkStatus({ apply: { state: "confirmed" } })');
+  assert.equal(s.run("settingsHaveDraft()"), false);
+  s.html.settingsNetworkWifi.edit("enabled", false);
+  await s.save();
+  s.run('receiveNetworkStatus({ apply: { state: "confirmed" } })');
+  assert.equal(s.run("settingsHaveDraft()"), false);
+});
+
+test("CSI discovery on a compiled host shows retained tuning without reloading the editor", async () => {
+  const s = setup(hostedCsi, { ...saved, wifi_csi: csiConfig, wifi_csi_available: false });
+  s.run('editor.activePane = "settings"; editor.activeSettingsSection = "settingsWifiSection"');
+  s.response(() => ({ ok:true, json:async () => ({network:saved.network, wifi_csi_available:true}) }));
+  const generation = s.run("deviceCapabilityGeneration()");
+  assert.equal(s.run("wifiCsiAvailable()"), false);
+  await s.poll();
+  assert.equal(s.run("wifiCsiAvailable()"), true);
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "95");
+  assert.equal(s.run("deviceCapabilityGeneration()"), generation);
+  assert.equal(s.run("settingsHaveDraft()"), false);
+  assert.deepEqual(s.requests.map(r => r.path), ["/api/settings?network_only=1"]);
+});
+
+test("CSI lease loss and return preserve unrelated drafts, CSI edits and the original baseline", async () => {
+  for (const manual of [false, true]) {
+    const s = setup(hostedCsi, hostedSettings);
+    s.run('editor.activePane = "settings"; editor.activeSettingsSection = "settingsWifiCsiSection"');
+    const baseline = s.run("editor.settingsBaseline");
+    const generation = s.run("deviceCapabilityGeneration()");
+    s.run('el.settingsWifiCsiSensitivity.value = "3"; el.settingsMqttHost.value = "draft.test"; updateSettingsDirty()');
+    let available = false;
+    s.response(() => ({ ok:true, json:async () => ({ ...saved, wifi_csi:csiConfig, wifi_csi_available:available }) }));
+    if (manual) await s.run("el.settingsWifiCsiRefresh.onclick()");
+    else await s.poll();
+    assert.equal(s.run("wifiCsiAvailable()"), false);
+    assert.equal(s.run("editor.activeSettingsSection"), "settingsWifiSection");
+    assert.equal(s.run("editor.settings.wifi_csi_status"), undefined);
+    assert.equal(s.run("settingsHaveDraft()"), true);
+    available = true;
+    await s.poll();
+    assert.equal(s.run("wifiCsiAvailable()"), true);
+    assert.equal(s.run("el.settingsWifiCsiSensitivity.value"), "3");
+    assert.equal(s.run("el.settingsMqttHost.value"), "draft.test");
+    assert.equal(s.run("editor.settingsBaseline"), baseline);
+    assert.equal(s.run("deviceCapabilityGeneration()"), generation);
+    assert.deepEqual(s.requests.map(r => r.path), [manual ? "/api/settings" : "/api/settings?network_only=1",
+      "/api/settings?network_only=1"]);
+    await s.save();
+    assert.deepEqual(s.payloads()[0].wifi_csi, { sensitivity:3 });
+    assert.equal(s.payloads()[0].mqtt.broker_host, "draft.test");
+  }
+});
+
+test("CSI readiness changes do not reset an active network trial or its rollback callback", async () => {
+  const s = setup(hostedCsi, hostedSettings);
+  s.html.settingsNetworkApPolicy.value = "always";
+  s.html.settingsNetworkApPolicy.fire("change");
+  let state = "pending";
+  s.response((_path, options) => ({ ok:true, json:async () => options.method === "PUT" ?
+    { network_apply:{state} } : { network:{apply:{state}}, wifi_csi_available:false } }));
+  await s.save();
+  const settle = s.run("networkStatus.settle");
+  assert.equal(typeof settle, "function");
+  await s.poll();
+  assert.equal(s.run("wifiCsiAvailable()"), false);
+  assert.equal(s.run("networkStatus.settle"), settle);
+  state = "rolled_back";
+  await s.poll();
+  assert.equal(s.run("networkStatus.settle"), null);
+  assert.equal(s.run("settingsHaveDraft()"), true);
+});
+
+test("returning to Settings after CSI loss preserves pending edits and saves them while offline", async () => {
+  const s = setup(hostedCsi, hostedSettings);
+  s.run(`editor.activePane = "settings"; editor.activeSettingsSection = "settingsWifiCsiSection";
+    el.settingsWifiCsiHold.value = "70"; el.settingsDeviceRoom.value = "Studio"; updateSettingsDirty();`);
+  s.response((path, options) => ({ ok:true, json:async () => {
+    if (path.includes("network_only")) return {network:saved.network, wifi_csi_available:false};
+    if (path === "/api/version") return {version:"synthetic", capabilities:{schema_version:1, features:hostedCsi}};
+    if (options.method === "PUT") return {ok:true, rebooting:false};
+    return {...saved, wifi_csi:csiConfig, wifi_csi_available:false};
+  }}));
+  await s.poll();
+  s.run('editor.activePane = "layout"; setActivePane = pane => { editor.activePane = pane; }');
+  await s.run("el.settingsTabBtn.onclick()");
+  assert.equal(s.run("wifiCsiAvailable()"), false);
+  assert.deepEqual(s.requests.map(r => r.path), ["/api/settings?network_only=1", "/api/version"]);
+  assert.equal(s.run("settingsHaveDraft()"), true);
+  await s.save();
+  assert.equal(s.payloads()[0].device.room, "Studio");
+  assert.deepEqual(s.payloads()[0].wifi_csi, { hold_seconds:70 });
+  assert.equal(s.run("settingsHaveDraft()"), false);
+  await s.save();
+  assert.equal(s.payloads()[1].wifi_csi, undefined);
+});
+
+test("CSI status from a previous lease cannot replace a fresh reading after reconnection", async () => {
+  const s = setup(hostedCsi, hostedSettings);
+  s.run('editor.activePane = "settings"; editor.activeSettingsSection = "settingsWifiCsiSection"');
+  let done, available = false;
+  s.response(path => path.includes("network_only") ?
+    { ok:true, json:async () => ({network:saved.network, wifi_csi_available:available}) } :
+    new Promise(resolve => { done = resolve; }));
+  const inFlight = s.run("el.settingsWifiCsiRefresh.onclick()");
+  await s.poll();
+  available = true;
+  await s.poll();
+  done({ ok:true, json:async () => ({ ...hostedSettings, wifi_csi_status:{state:"motion"} }) });
+  await inFlight;
+  assert.equal(s.run("wifiCsiAvailable()"), true);
+  assert.equal(s.run("editor.settings.wifi_csi_status"), undefined);
+  assert.equal(s.run("el.settingsWifiCsiRefresh.disabled"), false);
+  assert.equal(s.run("settingsHaveDraft()"), false);
+});
+
+test("CSI older hosted responses require confirmed settings and do not submit placeholders", async () => {
+  const legacy = setup(hostedCsi, { ...saved, wifi_csi:csiConfig, wifi_csi_status:{state:"idle"} });
+  assert.equal(legacy.run("wifiCsiAvailable()"), true);
+  legacy.run('el.settingsWifiCsiHold.value = "15"');
+  await legacy.save();
+  assert.equal(legacy.run("wifiCsiAvailable()"), true);
+  for (const profile of [undefined, {enabled:true}]) {
+    const s = setup(hostedCsi, { ...saved, wifi_csi:profile, wifi_csi_available:true });
+    assert.equal(s.run("wifiCsiAvailable()"), false);
+    s.run('el.settingsWifiCsiHold.value = "15"');
+    await s.save();
+    assert.equal(s.payloads()[0].wifi_csi, undefined);
+  }
+});
+
+test("CSI controls save, reload, retain dependent values when disabled, and reset together", async () => {
+  const s = setup(csiFeatures);
+  const edit = (page, key, value) => {
+    const check = typeof value === "boolean";
+    page.run(`el.settingsWifiCsi${key}.${check ? "checked" : "value"} = ${JSON.stringify(value)};
+      el.settingsWifiCsi${key}.dispatchEvent(new Event("${check ? "change" : "input"}"));`);
+  };
+  assert.equal(s.run("el.settingsWifiCsiFields.hidden"), true);
+  edit(s, "Enabled", true);
+  assert.equal(s.run("el.settingsWifiCsiFields.hidden"), false);
+  edit(s, "Sensitivity", "8");
+  edit(s, "Hold", "95");
+  edit(s, "Night", true);
+  assert.equal(s.run("el.settingsWifiCsiHoldValue.textContent"), "95");
+  assert.equal(s.run("el.settingsWifiCsiSensitivityValue.textContent"), "8");
+  s.run("el.settingsHardwareNightEnabled.checked = false; syncDisplayFields()");
+  assert.equal(s.run("el.settingsWifiCsiNightRow.hidden"), true);
+  await s.save();
+  assert.deepEqual(s.payloads()[0].wifi_csi, csiConfig);
+  assert.equal(s.payloads()[0].hardware.presence_wake, undefined);
+  const reload = setup(csiFeatures, { ...saved, wifi_csi: s.payloads()[0].wifi_csi });
+  assert.equal(reload.run("el.settingsWifiCsiNight.checked"), true);
+  assert.equal(reload.run("el.settingsWifiCsiNightRow.hidden"), false);
+  edit(reload, "Enabled", false);
+  assert.equal(reload.run("el.settingsWifiCsiFields.hidden"), true);
+  await reload.save();
+  assert.deepEqual(reload.payloads()[0].wifi_csi, { enabled: false });
+  const disabled = { ...csiConfig, ...reload.payloads()[0].wifi_csi };
+  assert.deepEqual(JSON.parse(reload.run("JSON.stringify(editor.settings.wifi_csi)")), disabled);
+  const off = setup(csiFeatures, { ...saved, wifi_csi: disabled });
+  edit(off, "Enabled", true);
+  await off.save();
+  assert.deepEqual(off.payloads()[0].wifi_csi, { enabled:true });
+  assert.deepEqual(JSON.parse(off.run("JSON.stringify(editor.settings.wifi_csi)")), csiConfig);
+  off.run("el.settingsWifiCsiReset.onclick()");
+  assert.equal(off.run("editor.settingsDirty"), true);
+  await off.save();
+  assert.deepEqual(off.payloads()[1].wifi_csi, { enabled: false, night_wake: false, sensitivity: 5, hold_seconds: 30 });
+  await off.save();
+  assert.equal(off.payloads()[2].wifi_csi, undefined);
+});
+
+test("CSI status refresh preserves drafts and ignores a reply after a capability change", async () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi: csiConfig, wifi_csi_status: { state: "waiting" } });
+  assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /traffic/);
+  s.run("el.settingsWifiCsiSensitivity.value = '3'");
+  s.response(() => ({ ok: true, json: async () => ({ wifi_csi_status: { state: "motion", score: 16, threshold: 10 } }) }));
+  await s.run("el.settingsWifiCsiRefresh.onclick()");
+  assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /Movement detected.*16.*10/);
+  assert.equal(s.run("el.settingsWifiCsiSensitivity.value"), "3");
+  let done;
+  s.response(() => new Promise(resolve => { done = resolve; }));
+  const inFlight = s.run("el.settingsWifiCsiRefresh.onclick()");
+  s.run("invalidateDeviceCapabilities()");
+  done({ ok: true, json: async () => ({ wifi_csi_status: { state: "error" } }) });
+  await inFlight;
+  assert.equal(s.run("editor.settings.wifi_csi_status.state"), "motion");
+});
+
+test("CSI diagnostics render one optional snapshot without changing motion status, drafts or requests", async () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi:csiConfig, wifi_csi_status:{state:"idle"} });
+  const metrics = () => Array.from(s.run("el.settingsWifiCsiMetrics.children"), cell => cell.textContent);
+  assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), true);
+  s.run(`editor.i18nLanguage = "en"; el.settingsWifiCsiHold.value = "80"; updateSettingsDirty()`);
+  const status = {state:"motion", score:17, threshold:11, valid_frames:24, sample_rate_hz:7.25,
+    last_sample_age_ms:135, samples_rejected:0, samples_dropped:2, gap_resets:1, source_switches:3,
+    calibration_resets:4, probe_sent:30, probe_replies:27};
+  s.response(() => ({ok:true, json:async () => ({wifi_csi_status:status})}));
+  await s.run("el.settingsWifiCsiRefresh.onclick()");
+  assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /Movement detected.*17.*11/);
+  assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), false);
+  s.run('el.settingsWifiCsiDiagnostics.open = true; el.settingsWifiCsiDiagnostics.dispatchEvent(new Event("toggle"))');
+  assert.deepEqual(metrics(), ["Valid frames", "24", "Sample rate", "7.25 Hz", "Last sample age", "135 ms",
+    "Rejected samples", "0", "Dropped samples", "2", "Resets after gaps", "1", "Source changes", "3",
+    "Calibration resets", "4", "Gateway probes sent", "30", "Probe replies", "27"]);
+  for (const lang of ["en", "de", "fr", "es", "pl", "zh-cn", "zh-tw"]) {
+    s.run(`editor.i18nLanguage = "${lang}"; editor.i18nMap = WEB_I18N_BUILTIN["${lang}"]; renderWifiCsiStatus()`);
+    assert.equal(metrics()[3], (7.25).toLocaleString(lang) + " Hz");
+    for (const key of ["diagnostics", "no_sample", ...Object.keys(status).slice(3)])
+      assert.ok(s.run(`editor.i18nMap["settings.csi.${key}"]`), lang + " " + key);
+  }
+  assert.equal(s.run("el.settingsWifiCsiHold.value"), "80");
+  assert.equal(s.run("settingsHaveDraft()"), true);
+  assert.deepEqual(s.requests.map(r => r.path), ["/api/settings"]);
+});
+
+test("CSI calibration uses usable samples instead of assuming a fixed duration", () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi:csiConfig, wifi_csi_status:{state:"calibrating"} });
+  for (const lang of ["en", "de", "fr", "es", "pl", "zh-cn", "zh-tw"]) {
+    s.run(`editor.i18nMap = WEB_I18N_BUILTIN["${lang}"]`);
+    assert.match(s.run('t("settings.csi.calibration")'), /24/);
+    for (const count of [undefined, -1, 0, 17, 25]) {
+      s.run(`editor.settings.wifi_csi_status.calibration_samples = ${count}; renderWifiCsiStatus()`);
+      const suffix = count >= 0 && count <= 24 ? ` · ${count}/24` : "";
+      assert.equal(s.run("el.settingsWifiCsiStatus.textContent"), s.run('t("settings.csi.calibrating")') + suffix);
+    }
+  }
+});
+
+test("CSI failed refresh clears the cached reading across translations and allows retry", async () => {
+  for (const features of [csiFeatures, hostedCsi]) {
+    const s = setup(features, { ...saved, wifi_csi:csiConfig, wifi_csi_status:{state:"motion", valid_frames:40} });
+    s.response(() => ({ok:false, status:503}));
+    await s.run("el.settingsWifiCsiRefresh.onclick()");
+    assert.equal(s.run("el.settingsWifiCsiStatus.textContent"), s.run('t("common.request_failed")'));
+    s.run('editor.i18nMap = WEB_I18N_BUILTIN.de; renderWifiCsiStatus()');
+    assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), true);
+    assert.equal(s.run("el.settingsWifiCsiStatus.textContent"), s.run('t("common.request_failed")'));
+    assert.equal(s.run("wifiCsiAvailable()"), true);
+    s.response(() => ({ok:true, json:async () => ({wifi_csi_status:{state:"idle"}})}));
+    await s.run("el.settingsWifiCsiRefresh.onclick()");
+    assert.equal(s.run("el.settingsWifiCsiStatus.textContent"), s.run('t("settings.csi.idle")'));
+  }
+});
+
+test("CSI diagnostics omit invalid counters, handle missing samples and clear on unavailable data", async () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi:csiConfig, wifi_csi_status:{
+    state:"waiting", last_sample_age_ms:-1, valid_frames:0, samples_dropped:"1", gap_resets:-2, probe_sent:1.5,
+  } });
+  const metrics = () => Array.from(s.run("el.settingsWifiCsiMetrics.children"), cell => cell.textContent);
+  assert.deepEqual(metrics(), ["Valid frames", "0", "Last sample age", "No samples yet"]);
+  s.response(() => ({ok:false, status:503}));
+  await s.run("el.settingsWifiCsiRefresh.onclick()");
+  assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), true);
+  assert.deepEqual(metrics(), []);
+  for (const status of [{state:"idle"}, {state:"off", valid_frames:0, local_only:true}, null]) {
+    s.run(`editor.settings.wifi_csi_status = ${JSON.stringify(status)}; renderWifiCsiStatus()`);
+    assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), true);
+    assert.deepEqual(metrics(), []);
+  }
+  s.run('userAccess.role = "installer"; editor.settings.wifi_csi_status = {state:"idle",valid_frames:30}; renderWifiCsiStatus()');
+  assert.equal(s.run("el.settingsWifiCsiDiagnostics.hidden"), true);
+});
+
+test("CSI backup keeps only saved tuning if the version manifest fails, without enabling restore", () => {
+  const s = setup(csiFeatures, { ...hostedSettings, wifi_csi:{...csiConfig, other:"ignore"} });
+  s.run("invalidateDeviceCapabilities()");
+  const backup = JSON.parse(s.run("JSON.stringify(settingsForBackup(editor.settings))"));
+  assert.deepEqual(backup.wifi_csi, csiConfig);
+  assert.equal(backup.wifi_csi_status, undefined);
+  assert.equal(backup.wifi_csi_available, undefined);
+  assert.equal(s.run("wifiCsiAvailable()"), false);
+  assert.equal(s.run("const copy = settingsForBackup(editor.settings); sanitizeWifiCsiRestore(copy, []); copy.wifi_csi"), undefined);
+  assert.equal(s.run("settingsForBackup({}).wifi_csi"), undefined);
+});
+
+test("CSI backup retains offline preferences and restore omits telemetry and checks the proposed station", async () => {
+  const source = setup(hostedCsi, { ...saved, wifi_csi:csiConfig, wifi_csi_available:false });
+  const backup = JSON.parse(source.run("JSON.stringify(settingsForBackup(editor.settings))"));
+  assert.equal(backup.wifi_csi_status, undefined);
+  assert.equal(backup.wifi_csi_available, undefined);
+  assert.deepEqual(backup.wifi_csi, csiConfig);
+  for (const [features, station, keep] of [[fullFeatures, true, false], [csiFeatures, false, false],
+    [csiFeatures, true, true], [hostedCsi, true, true]]) {
+    const target = setup(features, { ...saved, wifi_csi_available:false });
+    const settings = { wifi_csi: backup.wifi_csi, wifi_csi_status:{state:"motion"}, wifi_csi_available:true,
+      wifi: { ipv4: {enabled:station} } };
+    const doc = { format: "betta-panel-backup", layout: { pages: [] }, settings };
+    target.html.settingsBackupFile.files = [{ text: async () => JSON.stringify(doc) }];
+    target.response(() => ({ ok: true, json: async () => ({ ok: true }) }));
+    await target.run("restoreBackup()");
+    const [payload] = target.payloads();
+    assert.deepEqual(payload.wifi_csi, keep ? csiConfig : undefined);
+    assert.equal(payload.wifi_csi_status, undefined);
+    assert.equal(payload.wifi_csi_available, undefined);
+    assert.equal(target.html.settingsBackupMsg.textContent.includes("wifi_csi"), !keep);
+  }
+});
+
+test("CSI simulator retains its label after saving and resetting detection", async () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi:csiConfig, wifi_csi_status:{local_only:true, state:"waiting"} });
+  s.run('el.settingsWifiCsiHold.value = "15"');
+  await s.save();
+  assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /simulator/);
+  s.run("el.settingsWifiCsiReset.onclick()");
+  await s.save();
+  assert.equal(s.payloads()[1].wifi_csi.enabled, false);
+  assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /simulator/);
+});
+
+test("CSI simulation is labelled and malformed backups fail before the first write", async () => {
+  const s = setup(csiFeatures, { ...saved, wifi_csi_status: { local_only: true, state: "waiting" } });
+  assert.match(s.run("el.settingsWifiCsiStatus.textContent"), /simulator/);
+  for (const csi of [{enabled:1}, {night_wake:"true"}, {sensitivity:0}, {sensitivity:11}, {hold_seconds:4},
+    {hold_seconds:301}, {hold_seconds:10.5}, null]) {
+    const doc = { format: "betta-panel-backup", layout: { pages: [] }, settings: { wifi_csi:csi } };
+    s.html.settingsBackupFile.files = [{ text: async () => JSON.stringify(doc) }];
+    await s.run("restoreBackup()");
+    assert.equal(s.requests.length, 0);
+  }
+});

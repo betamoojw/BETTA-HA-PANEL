@@ -225,6 +225,17 @@ function networkDraftAfterSave(scope, payload) {
   if (apPolicy) draft.apPolicy = apPolicy;
   return confirmed => {
     if (confirmed) {
+      // Hidden drafts can defer the next settings read. Partial backup restores
+      // need the confirmed uplinks even when that read has been skipped.
+      if (scope === "settings" && editor.settings) {
+        for (const iface of Object.keys(networkProfileFeatures)) {
+          const ipv4 = payload[iface]?.ipv4;
+          if (ipv4) {
+            const saved = editor.settings[iface] ??= {};
+            saved.ipv4 = { ...saved.ipv4, ...ipv4 };
+          }
+        }
+      }
       if (payload.mdns_hostname !== undefined) {
         draft.mdns = payload.mdns_hostname;
         editor.settings.mdns_hostname = draft.mdns;
@@ -401,6 +412,11 @@ function syncNetworkFormVisibility() {
     networkDrafts.settings.profiles.wifi?.fields.enabled.checked === false));
   hidden("provWifiStationFields", networkSupported("wifi_ipv4") &&
     networkDrafts.provisioning.profiles.wifi?.fields.enabled.checked === false);
+  if (el.settingsNavButtons?.length && deviceCapability("wifi_csi") === true) {
+    syncSettingsNavigation();
+    if (editor.activeSettingsSection === "settingsWifiCsiSection" && !wifiCsiAvailable())
+      setActiveSettingsSection("settingsWifiSection");
+  }
   const clear = networkNode(networkApInputs.clear_password);
   const password = networkNode(networkApInputs.password);
   if (password) password.disabled = clear?.checked === true;

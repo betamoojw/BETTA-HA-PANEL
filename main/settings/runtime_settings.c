@@ -290,6 +290,12 @@ static esp_err_t serialize_public_settings(const runtime_settings_t *settings, u
     {
         goto oom;
     }
+    /* Preserve the file budget for boards without CSI and installations using the defaults. */
+    const wifi_csi_settings_t defaults = wifi_csi_settings_defaults();
+    if (!wifi_csi_settings_equal(&settings->wifi_csi, &defaults) && !wifi_csi_settings_write(root, &settings->wifi_csi))
+    {
+        goto oom;
+    }
 
     if (cJSON_AddStringToObject(ha, "ws_url", settings->ha_ws_url) == NULL)
     {
@@ -561,6 +567,7 @@ static esp_err_t parse_settings_json(const char *json, runtime_settings_t *out, 
     const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "version");
     if ((version && (!cJSON_IsNumber(version) || (version->valuedouble != 1 && version->valuedouble != 2))) ||
         settings_generation(root, generation) != ESP_OK || network_settings_read(root, out, true, ap_secret).code ||
+        !wifi_csi_settings_parse(cJSON_GetObjectItemCaseSensitive(root, "wifi_csi"), &out->wifi_csi) ||
         network_settings_validate(out, true, false, false).code || network_settings_validate(out, false, true, false).code)
     {
         cJSON_Delete(root);
@@ -839,6 +846,7 @@ void runtime_settings_set_defaults(runtime_settings_t *out)
     memset(out, 0, sizeof(*out));
     out->topbar_sonos_alarm_wake = true;
     out->wifi_ipv4.enabled = true;
+    out->wifi_csi = wifi_csi_settings_defaults();
     out->ethernet_ipv4.enabled = true;
     /* Missing fields inherit this label. An explicitly saved empty string disables mDNS. */
     strcpy(out->mdns_hostname, s_default_mdns_hostname);

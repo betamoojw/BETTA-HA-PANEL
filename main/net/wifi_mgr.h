@@ -47,6 +47,7 @@ typedef struct
     const char *bssid;        /**< Optional access point lock; absent or invalid text leaves it unlocked. */
     int max_retries;          /**< Station retry budget; zero uses the default and negative is invalid. */
     ipv4_profile_t ipv4;
+    bool csi_ofdm; /**< Prefer native OFDM training fields on startup or restore the pre-trial station rate policy. */
 } wifi_mgr_config_t;
 
 /** @brief Snapshot of the associated station AP, independent of DHCP. */
@@ -81,6 +82,10 @@ esp_err_t wifi_mgr_init(const wifi_mgr_config_t *cfg);
 esp_err_t wifi_mgr_wait_for_ip(uint32_t timeout_ms);
 /** @brief Initialize the serialization lock before the HTTP and network tasks start. */
 esp_err_t wifi_mgr_control_init(void);
+/** @brief Try to serialize CSI commands with scans, reconfiguration and transport recovery. */
+bool wifi_mgr_csi_lock(void);
+/** @brief Release a successful wifi_mgr_csi_lock(). */
+void wifi_mgr_csi_unlock(void);
 /** @brief Prevent late radio initialization during a trial from initiating a coprocessor update. */
 void wifi_mgr_finish_boot(void);
 /** @return Tracked station connectivity, not whether the setup AP is running. */

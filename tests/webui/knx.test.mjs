@@ -450,13 +450,14 @@ test("after refusing a 513-object backup the bound 512th object still sends comm
   const translations=loadEditor();
   const s=setup({enabled:true,configuration:structuredClone(full),layout:structuredClone(layout)},
     {t:translations.fn("t"),localizedRequestError:translations.fn("localizedRequestError")});
-  for (const file of ["network-settings.js", "network-apply.js", "settings-backup.js"])
+  for (const file of ["capabilities.js", "network-settings.js", "network-apply.js", "settings.js", "settings-backup.js"])
     s.run(fs.readFileSync(new URL(`../../components/webui/www/js/${file}`, import.meta.url), "utf8"));
   await s.poll();
   s.node("knxObject").value="511";await s.fire("knxObject","change");
   s.node("settingsBackupFile").files=[{text:async()=>JSON.stringify(backup)}];
   await s.run("restoreBackup()");
   assert.match(s.node("settingsBackupMsg").textContent,/at most 512 communication objects/);
+  assert.equal(s.run("settingsSaving"), false);
   assert.deepEqual(s.requests.filter(r=>r.method!=="GET"),[]);
   assert.deepEqual(s.model.configuration,full);assert.deepEqual(s.model.layout,layout);assert.equal(s.model.enabled,true);
   assert.equal(s.node("knxObject").value,"511");

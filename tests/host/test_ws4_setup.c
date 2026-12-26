@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1 | Copyright (c) 2026 andre68723 */
-/* Exercise the WS4 setup allocations and the existing AP watchdog without a radio. */
+/* Exercise the S3 setup allocations and the existing AP watchdog without a radio. */
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -76,6 +76,6 @@ int main(void)
     assert(net_wd_step(&state, &ap, 100) == NET_WD_OK);
     assert(net_wd_step(&state, &ap, 399) == NET_WD_OK);
     assert(net_wd_step(&state, &ap, 400) == NET_WD_RESTART_HTTP);
-    puts("PASS: WS4 setup JSON, PSRAM fallback, event queue and AP watchdog recovery");
+    puts("PASS: S3 setup JSON, PSRAM fallback, event queue and AP watchdog recovery");
     return 0;
 }

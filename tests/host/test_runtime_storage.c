@@ -336,6 +336,56 @@ static void check_network_persistence(void)
     puts("Network settings: DHCP migration, validation, isolated profiles, generation protection and secret clearing passed");
 }
 
+static void check_wifi_csi_settings(void)
+{
+    baseline();
+    runtime_settings_t settings, loaded;
+    assert(runtime_settings_load(&settings) == ESP_OK);
+    assert(!settings.wifi_csi.enabled && !settings.wifi_csi.night_wake);
+    assert(settings.wifi_csi.sensitivity == 5 && settings.wifi_csi.hold_seconds == 30);
+    assert(runtime_settings_save(&settings) == ESP_OK && !strstr(public_file, "\"wifi_csi\""));
+
+    cJSON *patch = cJSON_Parse("{\"enabled\":true,\"night_wake\":true,\"sensitivity\":10,\"hold_seconds\":300}");
+    assert(patch && wifi_csi_settings_parse(patch, &settings.wifi_csi));
+    cJSON_Delete(patch);
+    assert(settings.wifi_csi.enabled && settings.wifi_csi.night_wake);
+    assert(settings.wifi_csi.sensitivity == 10 && settings.wifi_csi.hold_seconds == 300);
+    for (int step = 0; step < 3; ++step)
+    {
+        settings.wifi_ipv4.enabled = step != 1;
+        assert(runtime_settings_save(&settings) == ESP_OK && strstr(public_file, "\"wifi_csi\""));
+        assert(!strstr(public_file, "\"wifi_csi_status\""));
+        memset(&loaded, 0, sizeof(loaded));
+        assert(runtime_settings_load(&loaded) == ESP_OK);
+        assert(loaded.wifi_ipv4.enabled == settings.wifi_ipv4.enabled);
+        assert(wifi_csi_settings_equal(&settings.wifi_csi, &loaded.wifi_csi));
+    }
+    patch = cJSON_Parse("{\"enabled\":false}");
+    assert(patch && wifi_csi_settings_parse(patch, &settings.wifi_csi));
+    cJSON_Delete(patch);
+    assert(runtime_settings_save(&settings) == ESP_OK && runtime_settings_load(&loaded) == ESP_OK);
+    assert(!loaded.wifi_csi.enabled && loaded.wifi_csi.night_wake);
+    assert(loaded.wifi_csi.sensitivity == 10 && loaded.wifi_csi.hold_seconds == 300);
+
+    const char *invalid[] = {"null", "[]", "{\"enabled\":1}", "{\"night_wake\":\"true\"}", "{\"sensitivity\":0}",
+                             "{\"sensitivity\":11}", "{\"sensitivity\":2.5}", "{\"hold_seconds\":4}", "{\"hold_seconds\":301}",
+                             "{\"enabled\":true,\"hold_seconds\":5.5}", "{\"hold_seconds\":null}"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+    {
+        patch = cJSON_Parse(invalid[i]);
+        assert(patch && !wifi_csi_settings_parse(patch, &loaded.wifi_csi));
+        assert(wifi_csi_settings_equal(&settings.wifi_csi, &loaded.wifi_csi));
+        cJSON_Delete(patch);
+    }
+    patch = cJSON_Parse("{\"sensitivity\":1,\"hold_seconds\":5}");
+    assert(patch && wifi_csi_settings_parse(patch, &loaded.wifi_csi));
+    cJSON_Delete(patch);
+    assert(!loaded.wifi_csi.enabled && loaded.wifi_csi.night_wake);
+    assert(loaded.wifi_csi.sensitivity == 1 && loaded.wifi_csi.hold_seconds == 5);
+    baseline();
+    puts("Wi-Fi CSI: opt-in migration, partial updates, range checks and retained station/detector preferences passed");
+}
+
 static void check_network_size(void)
 {
     runtime_settings_t settings;
@@ -369,6 +419,8 @@ static void check_network_size(void)
     settings.ethernet_ipv4 = settings.wifi_ipv4;
     settings.ethernet_ipv4.address -= 1;
     settings.wifi_ap_always = true;
+    settings.wifi_csi.sensitivity = 10;
+    settings.wifi_csi.hold_seconds = 300;
     assert(runtime_settings_check_size(&settings) == ESP_OK);
     char *public_text = NULL;
     assert(serialize_public_settings(&settings, UINT32_MAX, &public_text) == ESP_OK);
@@ -528,6 +580,7 @@ int main(void)
     check_network_size();
     check_mdns_persistence();
     check_network_persistence();
+    check_wifi_csi_settings();
     check_clock_persistence();
     check_ha_setup();
     check_popup_endpoints();
@@ -583,6 +636,7 @@ int main(void)
     assert(!loaded.wifi_password[0] && !loaded.ha_access_token[0] && !loaded.mqtt_password[0]);
     baseline(); fail_public_write = true; assert(runtime_settings_save(&next) != ESP_OK); expect_old();
     baseline(); json_alloc = 0; fail_json = 0;
+    next.wifi_csi.enabled = true; /* Include the optional object in the allocation fault sweep. */
     cJSON_Hooks count_hooks = {json_malloc, free}; cJSON_InitHooks(&count_hooks);
     assert(runtime_settings_save(&next) == ESP_OK);
     unsigned allocation_count = json_alloc; cJSON_InitHooks(NULL);

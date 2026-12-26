@@ -543,6 +543,7 @@ setTextById("addBambuPrinterBtn", "layout.widgets.add_bambu_printer");
 
   setTextById("remoteTabBtn", "remote.title");
   translateMarkedLabels();
+  renderWifiCsiStatus();
   for (const input of document.querySelectorAll("[data-secret-flag]")) {
     if (input._secret) renderSecretField(input);
   }

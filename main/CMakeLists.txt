@@ -332,6 +332,7 @@ idf_component_register(
         "layout/evcc_slots.c"
         "settings/runtime_settings.c"
         "settings/network_settings.c"
+        "settings/wifi_csi_settings.c"
         "settings/display_clock.c"
         "settings/screen_settings_model.c"
         "settings/screen_settings_service.c"
@@ -339,6 +340,10 @@ idf_component_register(
             "settings/runtime_secrets.c"
         "settings/i18n_store.c"
         "net/wifi_mgr.c"
+        "net/wifi_csi.c"
+        "net/wifi_csi_probe.c"
+        "net/wifi_csi_detector.c"
+        "net/wifi_csi_peer.c"
         "net/eth_mgr.c"
         "net/net_mgr.c"
         "net/ipv4_client.c"
@@ -751,7 +756,19 @@ set(SPLASH_SMART86_BETTA_SOURCE "${CMAKE_CURRENT_LIST_DIR}/ui/assets/SMART86OS_B
 set(SPLASH_SMART86_BETTA_PNG "${CMAKE_CURRENT_LIST_DIR}/ui/assets/SMART86OS_Betta.png")
 set(SPLASH_SMART86_BETTA_PNG_SOURCE "${CMAKE_CURRENT_LIST_DIR}/ui/assets/SMART86OS_Betta_png.c")
 set(SPLASH_SMART86_BETTA_AVAILABLE 0)
-if(EXISTS "${SPLASH_SMART86_BETTA_PNG}" AND EXISTS "${SPLASH_SMART86_BETTA_PNG_SOURCE}" AND CONFIG_LV_USE_LODEPNG)
+if(CONFIG_APP_PANEL_VARIANT_S3_480 AND NOT CONFIG_APP_PANEL_S3_WS4)
+    # Decode and resize offline. Boot and OTA draw directly from the mapped image.
+    set(guition_logo "${CMAKE_CURRENT_LIST_DIR}/ui/assets/SMART86OS_Betta_s3.rgb565")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${guition_logo}")
+    file(SIZE "${guition_logo}" logo_size)
+    if(NOT logo_size EQUAL 47360)
+        message(FATAL_ERROR "Expected a 160 x 148 RGB565 Guition logo")
+    endif()
+    target_add_binary_data(${COMPONENT_LIB} "${guition_logo}" BINARY)
+    target_sources(${COMPONENT_LIB} PRIVATE "ui/assets/SMART86OS_Betta_s3.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE APP_GUITION_NATIVE_LOGO=1)
+    set(SPLASH_SMART86_BETTA_AVAILABLE 1)
+elseif(EXISTS "${SPLASH_SMART86_BETTA_PNG}" AND EXISTS "${SPLASH_SMART86_BETTA_PNG_SOURCE}" AND CONFIG_LV_USE_LODEPNG)
     # The descriptor must track the embedded length even on an incremental build.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SPLASH_SMART86_BETTA_PNG}")
     file(SIZE "${SPLASH_SMART86_BETTA_PNG}" SPLASH_SMART86_BETTA_PNG_SIZE)
@@ -910,6 +927,16 @@ if(TARGET __idf_lvgl__lvgl)
 endif()
 
 # Recompile build_stamp.c on every build so /api/version reports the real build time.
+if(CONFIG_APP_PANEL_VARIANT_S3_480)
+    # Tie the effective compiler header to the linked application, even after
+    # copying a matched binary/ELF pair between same-version build trees.
+    set(s3_config_header "${CMAKE_BINARY_DIR}/config/sdkconfig.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${s3_config_header}")
+    file(SHA256 "${s3_config_header}" s3_header_sha256)
+    set_property(SOURCE "build_stamp.c" APPEND PROPERTY
+        COMPILE_DEFINITIONS "APP_S3_CONFIG_SHA256=\"${s3_header_sha256}\"")
+    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--undefined=app_s3_config_stamp")
+endif()
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     add_custom_target(app_touch_build_stamp
         COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_LIST_DIR}/build_stamp.c")

@@ -334,8 +334,13 @@ class EditorBrowserTest(unittest.TestCase):
         field.press('Tab')
         self.assertEqual((page.evaluate('selectedWidget().rect.x'), field.input_value()), (238, '238'))
 
-    def open_variant(self, variant, width=1440, height=900):
+    def open_variant(self, variant, width=1440, height=900, *, hosted_csi=False):
         server = build_server(port=0, variant=variant, state_path=Path(self.temp.name) / f'{variant}.json', reset=True)
+        if hosted_csi:
+            # The stock Panel86 profile has no paired CSI radio.
+            responses = server.local_store.responses
+            responses['/api/version']['capabilities']['features']['wifi_csi'] = True
+            responses['/api/settings']['wifi_csi'] = dict(enabled=False, night_wake=False, sensitivity=5, hold_seconds=30)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
@@ -344,6 +349,95 @@ class EditorBrowserTest(unittest.TestCase):
         page.goto(f'http://127.0.0.1:{server.server_port}/', wait_until='networkidle')
         page.wait_for_function('editor.editorStarted && editor.entities.length > 0')
         return page
+
+    def test_wifi_csi_native_controls_save_and_reload(self):
+        for variant, width in (('panels3', 1440), ('panels3-ws4', 390)):
+            with self.subTest(variant=variant):
+                page = self.open_variant(variant, width)
+                page.locator('#settingsTabBtn').click()
+                page.locator('[data-settings-section="settingsWifiCsiSection"]').click()
+                enabled = page.locator('#settingsWifiCsiEnabled')
+                night = page.locator('#settingsWifiCsiNight')
+                sensitivity = page.locator('#settingsWifiCsiSensitivity')
+                hold = page.locator('#settingsWifiCsiHold')
+                self.assertFalse(enabled.is_checked())
+                self.assertFalse(hold.is_visible())
+                enabled.check()
+                night.check()
+                sensitivity.press('ArrowRight')
+                hold.press('ArrowLeft')
+                enabled.uncheck()
+                self.assertFalse(night.is_visible())
+                enabled.check()
+                for language in ('en', 'de', 'es', 'fr', 'pl', 'zh-cn', 'zh-tw'):
+                    page.evaluate('lang => loadI18nLanguage(lang)', language)
+                    self.assertEqual(page.evaluate('editor.i18nLanguage'), language)
+                    self.assertEqual(page.locator('#settingsWifiCsiStatus').inner_text(),
+                                     page.evaluate("t('settings.csi.simulation')"))
+                    self.assertTrue(page.locator('#settingsWifiCsiSection .settings-box').evaluate_all("""boxes =>
+                        boxes.length === 2 && boxes.every(box => box.clientWidth && box.scrollWidth <= box.clientWidth + 1)
+                        && document.documentElement.scrollWidth <= innerWidth"""), language)
+                expected = dict(enabled=True, night_wake=True, sensitivity=6, hold_seconds=29)
+                with page.expect_response(lambda r: r.request.method == 'PUT' and r.url.endswith('/api/settings')) as saved:
+                    page.locator('#stackedSaveBtn' if width == 390 else '#saveSettingsBtn').click()
+                self.assertEqual(saved.value.status, 200)
+                self.assertEqual(saved.value.request.post_data_json['wifi_csi'], expected)
+                page.reload(wait_until='networkidle')
+                night.wait_for()
+                self.assertEqual(page.evaluate('editor.settings.wifi_csi'), expected)
+                self.assertTrue(enabled.is_checked() and night.is_checked())
+                self.assertEqual((sensitivity.input_value(), hold.input_value()), ('6', '29'))
+
+    def test_wifi_csi_hidden_on_camera_and_stock_hosted_panels(self):
+        for variant in ('panel10', 'tab5', 'panel86-v1'):
+            with self.subTest(variant=variant):
+                page = self.open_variant(variant)
+                page.locator('#settingsTabBtn').click()
+                page.locator('[data-settings-section="settingsWifiSection"]').wait_for()
+                self.assertTrue(page.locator('[data-settings-section="settingsWifiCsiSection"]').is_hidden())
+
+    def test_wifi_csi_hosted_station_draft_and_delayed_radio_loss(self):
+        page = self.open_variant('panel86-v1', hosted_csi=True)
+        page.locator('#settingsTabBtn').click()
+        csi = page.locator('[data-settings-section="settingsWifiCsiSection"]')
+        csi.click()
+        page.locator('#settingsWifiCsiEnabled').check()
+        hold = page.locator('#settingsWifiCsiHold')
+        hold.press('ArrowRight')
+        page.locator('[data-settings-section="settingsWifiSection"]').click()
+        station = page.locator('#settingsNetworkWifi [data-network-field="enabled"]')
+        station.uncheck()
+        self.assertTrue(csi.is_hidden())
+        station.check()
+        csi.click()
+        self.assertEqual(hold.input_value(), '31')
+
+        def poll():
+            page.evaluate('async () => { stopNetworkStatusPoll(); await refreshNetworkStatus(); }')
+
+        # Let a new network poll confirm the radio before an older manual reading reports it missing.
+        pending = []
+        page.route('**/api/settings', lambda route: pending.append(route), times=1)
+        with page.expect_request('**/api/settings'):
+            page.locator('#settingsWifiCsiRefresh').click()
+        with page.expect_response('**/api/settings?network_only=1') as latest:
+            poll()
+        self.assertTrue(latest.value.json()['wifi_csi_available'])
+        self.assertEqual(len(pending), 1)
+        pending[0].fulfill(json={'wifi_csi_available': False})
+        page.wait_for_function('!el.settingsWifiCsiRefresh.disabled')
+        self.assertTrue(csi.is_visible() and hold.is_visible())
+        self.assertEqual(hold.input_value(), '31')
+        self.assertTrue(page.evaluate('settingsHaveDraft()'))
+
+        # A real lease loss must still hide the page, and its return must retain the draft.
+        page.route('**/api/settings?network_only=1', lambda route: route.fulfill(json={'wifi_csi_available': False}), times=1)
+        poll()
+        self.assertTrue(csi.is_hidden() and station.is_visible())
+        poll()
+        csi.click()
+        self.assertTrue(page.locator('#settingsWifiCsiEnabled').is_checked())
+        self.assertEqual(hold.input_value(), '31')
 
     def test_canvas_size_is_shown(self):
         def set_language(page, language):

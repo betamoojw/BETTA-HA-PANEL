@@ -62,6 +62,116 @@ static void dispatch_timers(uint32_t ms)
     lv_timer_handler();
 }
 
+#ifdef WIFI_CSI_TEST
+#include "net/wifi_csi_detector.h"
+#include "net/wifi_csi_probe.h"
+
+void wifi_csi_probe_update(bool capture, uint32_t epoch, wifi_csi_probe_stats_t *stats) {}
+
+/* Feed the production worker in four-frame batches. Leave the final request
+ * pending until the next real LVGL timer dispatch, half a second later. */
+static void queue_crossing(bool at_night, bool night_wake)
+{
+    static const uint8_t ap[] = {2, 0, 0, 0, 0, 1};
+    night = at_night;
+    saved.wifi_csi = wifi_csi_settings_defaults();
+    saved.wifi_csi.enabled = true;
+    saved.wifi_csi.night_wake = night_wake;
+    wifi_csi_configure(&saved);
+    wifi_csi_station_changed(ap);
+    wifi_csi_tick(true);
+    assert(ui_display_protection_reload());
+    dispatch_timers(15000);
+    bool saver = strcmp(saved.hardware_saver_mode, "disabled") != 0;
+    if (saver) {
+        assert(ui_display_protection_is_active() && !lv_obj_is_hidden(s_overlay));
+        assert(at_night ? (ui_display_protection_is_off() && brightness == 0) : (s_flip_clock && brightness == 17));
+    } else {
+        assert(!s_overlay && brightness == 15);
+    }
+    for (int i = 0; i < CSI_WARMUP + 4; ++i) {
+        dispatch_timers(125);
+        int8_t iq[CSI_LLTF_BYTES] = {0};
+        int shift = i < CSI_WARMUP ? 0 : (i % 2 ? 20 : -20);
+        for (int j = 0; j < CSI_LLTF_BYTES; j += 2) iq[j] = (int8_t)(40 + (j < 64 ? shift : -shift));
+        wifi_csi_receive(ap, iq, sizeof(iq));
+        if (i % 4 == 3) wifi_csi_tick(true);
+    }
+    assert(ui_display_protection_is_active() == saver);
+}
+
+static void check_csi_status(int requests, int blocked, const char *source)
+{
+    cJSON *root = cJSON_CreateObject();
+    assert(root && wifi_csi_add_status_json(root));
+    const cJSON *status = cJSON_GetObjectItemCaseSensitive(root, "wifi_csi_status");
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(status, "motion_events")) == 1);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(status, "wake_requests")) == requests);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(status, "night_wake_blocked")) == blocked);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(status, "actual_screen_wakes")) == (source != NULL));
+    const char *actual = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(status, "wake_source"));
+    assert(actual && !strcmp(actual, source ? source : "none"));
+    cJSON_Delete(root);
+}
+
+static void check_csi_wake(void)
+{
+    saved.display_clock.style = DISPLAY_CLOCK_FLIP;
+    ui_periodic_refresh_t refresh = {.enabled = true, .run = ui_display_protection_poll};
+    lv_timer_t *timer = ui_periodic_refresh_create(&refresh);
+    assert(timer);
+    display_set_brightness_percent(15);
+    queue_crossing(false, false);
+    dispatch_timers(500);
+    assert(!s_overlay && brightness == 60);
+    check_csi_status(1, 0, "csi_backlight");
+
+    strcpy(saved.hardware_saver_mode, "clock");
+    queue_crossing(false, false);
+    check_csi_status(1, 0, NULL);
+    dispatch_timers(500);
+    assert(!ui_display_protection_is_active() && lv_obj_is_hidden(s_overlay) && !s_flip_clock && brightness == 60);
+    check_csi_status(1, 0, "csi_saver");
+
+    queue_crossing(true, false);
+    dispatch_timers(500);
+    assert(ui_display_protection_is_off() && brightness == 0);
+    check_csi_status(0, 1, NULL);
+    queue_crossing(true, true);
+    dispatch_timers(500);
+    assert(!ui_display_protection_is_active() && brightness == 60);
+    check_csi_status(1, 0, "csi_saver");
+
+    queue_crossing(false, false);
+    assert(ui_display_brightness_test_start(23, 0));
+    dispatch_timers(500);
+    assert(ui_display_brightness_test_percent() == 23 && brightness == 23);
+    check_csi_status(1, 0, NULL);
+    ui_display_brightness_test_stop();
+
+    queue_crossing(false, false);
+    lv_obj_send_event(s_overlay, LV_EVENT_PRESSED, NULL);
+    dispatch_timers(500);
+    assert(ui_display_protection_is_active() && brightness == 17);
+    lv_obj_send_event(s_overlay, LV_EVENT_RELEASED, NULL);
+    assert(!ui_display_protection_is_active() && brightness == 60);
+    check_csi_status(1, 0, NULL);
+
+    queue_crossing(false, false);
+    dispatch_timers(CSI_STALE_MS);
+    assert(ui_display_protection_is_active() && brightness == 17);
+    check_csi_status(1, 0, NULL);
+    queue_crossing(false, false);
+    wifi_csi_station_changed(NULL);
+    dispatch_timers(500);
+    assert(ui_display_protection_is_active() && brightness == 17);
+    wifi_csi_tick(false);
+    lv_timer_delete(timer);
+    assert(ui_display_protection_reload());
+    puts("Wi-Fi CSI: synthetic motion, backlight, LVGL flip saver, night, preview, touch, stale and disconnected samples passed");
+}
+#endif
+
 static void check_periodic_flip_saver(void)
 {
     const display_clock_t original = saved.display_clock;
@@ -277,6 +387,17 @@ int main(int argc, char **argv)
     strcpy(saved.hardware_saver_mode, "clock"); display_clock_defaults(&saved.display_clock);
     saved.display_clock.start_seconds = 15; saved.display_clock.off_seconds = 30;
     saved.display_clock.brightness = 17;
+    if (argc == 4 && !strcmp(argv[3], "--wifi-csi")) {
+#ifdef WIFI_CSI_TEST
+        strcpy(saved.hardware_saver_mode, "disabled");
+        assert(ui_display_protection_init());
+        check_csi_wake();
+        lv_deinit();
+        return 0;
+#else
+        return 1;
+#endif
+    }
     ui_display_protection_init();
     advance(14999); assert(!ui_display_protection_is_active());
     advance(1); assert(ui_display_protection_is_active() && !ui_display_protection_is_off());

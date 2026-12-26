@@ -43,6 +43,9 @@ def check_overlay(simulator, variant, language, step):
     assert [r.get("text", r["kind"]) for r in children] == [
         "obj", *ota_labels(language), "bar", "50 %", "2.0 MB / 4.0 MB",
     ], children
+    if variant == "panels3":
+        logo = children[0]
+        assert (logo["x1"], logo["y1"], logo["x2"], logo["y2"]) == (160, 52, 319, 199), logo
     for item in children:
         assert screen["x1"] <= item["x1"] <= item["x2"] <= screen["x2"], item
         assert screen["y1"] <= item["y1"] <= item["y2"] <= screen["y2"], item

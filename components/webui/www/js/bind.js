@@ -36,18 +36,10 @@ function bindUi() {
   el.layoutTabBtn.onclick = () => setActivePane("layout");
   document.getElementById("remoteTabBtn")?.addEventListener("click", () => setActivePane("remote"));
   el.settingsTabBtn.onclick = async () => {
-    const generation = deviceCapabilityGeneration();
-    const revision = networkDraftReadRevision();
     setActivePane("settings");
-    await loadAppVersion();
-    if (generation !== deviceCapabilityGeneration() ||
-        (!settingsHaveDraft() && revision !== null && revision === networkDraftReadRevision()))
-      await loadSettings(true);
+    await refreshSettingsForDevice(true);
   };
-  document.getElementById("deviceCapabilityRetry")?.addEventListener("click", async () => {
-    await loadAppVersion();
-    if (deviceCapabilitiesLegacy()) await loadSettings(true);
-  });
+  document.getElementById("deviceCapabilityRetry")?.addEventListener("click", () => refreshSettingsForDevice());
   el.addPageBtn.onclick = addPage;
   if (el.addEnergyPageBtn) {
     el.addEnergyPageBtn.onclick = addEnergyPage;
@@ -624,6 +616,7 @@ if (el.addBambuPrinterBtn) {
     document.addEventListener("visibilitychange", () => { if (document.hidden) stopCameraTest(); });
   }
   bindHardwareLive();
+  bindWifiCsi();
   bindBrightnessTests();
   initEditorTheme();
   if (el.settingsDeviceRoom) el.settingsDeviceRoom.addEventListener("input", renderDeviceId);
@@ -859,12 +852,7 @@ async function bootstrap() {
     showBootError();
     return;
   }
-  const refreshDevice = async () => {
-    if (!userAccess.authenticated) return;
-    const generation = deviceCapabilityGeneration();
-    await loadAppVersion();
-    if (generation !== deviceCapabilityGeneration() && userAccess.authenticated) await loadSettings(true);
-  };
+  const refreshDevice = () => refreshSettingsForDevice();
   window.addEventListener("online", refreshDevice);
   window.addEventListener("pageshow", event => { if (event.persisted) void refreshDevice(); });
   const stage = userIsAdmin() ? provisioningStageForSettings(settings) : null;

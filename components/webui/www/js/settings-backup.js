@@ -49,12 +49,15 @@ async function backupGet(path) {
 
 function settingsForBackup(s) {
   const network = networkConfigForBackup(s);
+  // Archive the allowlisted settings even if version discovery failed. Restore checks the target.
+  const csi = networkFields(s.wifi_csi, wifiCsiKeys);
   const wifi = {
     ...(networkLegacyWifiAvailable() ? { ssid: s.wifi?.ssid || "", country_code: s.wifi?.country_code || "DE", bssid: s.wifi?.bssid || null } : {}),
     ...network.wifi,
   };
   return {
     ...(Object.keys(wifi).length ? { wifi } : {}),
+    ...(Object.keys(csi).length ? { wifi_csi: csi } : {}),
     ...networkFields(s, ["mdns_hostname"]),
     ...(network.ethernet ? { ethernet: network.ethernet } : {}),
     ha: { ws_url: s.ha?.ws_url || "", rest_enabled: !!s.ha?.rest_enabled,
@@ -166,10 +169,22 @@ async function filterRestoreCameraTiles(layout, skipped) {
 }
 
 async function restoreBackup() {
+  if (!userAccess.authenticated || !userIsAdmin() || networkApplyActive() || settingsSaving) return;
   const msg = document.getElementById("settingsBackupMsg");
   const input = document.getElementById("settingsBackupFile");
+  const generation = deviceCapabilityGeneration();
+  const checkDestination = () => {
+    if (generation !== deviceCapabilityGeneration() || !userAccess.authenticated || !userIsAdmin())
+      throw new Error(t("settings.capabilities.retry"));
+  };
+  const restorePart = (path, body) => {
+    checkDestination();
+    return backupSend(path, "PUT", body);
+  };
+  // A restore can start the same network trial as Save. Protect its writes from
+  // an older discovery failure until the trial takes over or the restore exits.
+  settingsSaving = true;
   try {
-    if (!userAccess.authenticated || !userIsAdmin() || networkApplyActive()) return;
     if (!input || !input.files || !input.files[0]) {
       if (msg) msg.textContent = t("settings.backup.no_file");
       return;
@@ -191,17 +206,19 @@ async function restoreBackup() {
       const destination = await backupGet("/api/camera/config");
       setLegacyDeviceCapabilities({local_camera:destination.supported, ambient_camera:destination.motion_supported});
     }
-    const generation = deviceCapabilityGeneration();
     const skipped = [];
     await filterRestoreCameraTiles(backup.layout, skipped);
     const settings = {...backup.settings, reboot:true};
     if (settings.hardware) settings.hardware = hardwareForDevice(settings.hardware, skipped);
     sanitizeNetworkRestore(settings, skipped);
+    sanitizeWifiCsiRestore(settings, skipped);
     const cameras = backup.cameras && cameraEditor.forWrite(backup.cameras);
     for (const field of Object.keys(backup.cameras?.local || {}))
       if (!Object.hasOwn(cameras.local || {}, field)) skipped.push("cameras.local." + field);
     const report = skipped.length ? "\n" + t("settings.backup.skipped", {fields:skipped.join(", ")}) : "";
-    if (!window.confirm(t("settings.backup.confirm") + report)) return;
+    checkDestination();
+    if (networkApplyActive() || !window.confirm(t("settings.backup.confirm") + report)) return;
+    networkDraftRevision++;
     if (msg) msg.textContent = t("settings.backup.restoring");
     normalizeLayoutWidgets(backup.layout);
     // Older backups omit KNX. Let the panel reject an invalid registry before any other write.
@@ -214,24 +231,23 @@ async function restoreBackup() {
         if (msg) msg.textContent = t("knx.restore_disable");
         return;
       }
-      await backupSend("/api/knx/config", "PUT", backup.knx.configuration);
-      await backupSend("/api/knx", "PUT", {enabled: backup.knx.enabled});
+      await restorePart("/api/knx/config", backup.knx.configuration);
+      await restorePart("/api/knx", {enabled: backup.knx.enabled});
     }
     for (const [code, texts] of Object.entries(backup.languages?.custom || {})) {
-      await backupSend(`/api/i18n/custom?lang=${encodeURIComponent(code)}`, "PUT", texts);
+      await restorePart(`/api/i18n/custom?lang=${encodeURIComponent(code)}`, texts);
     }
     for (const theme of backup.themes?.custom || []) {
-      await backupSend("/api/themes/custom", "PUT", theme);
+      await restorePart("/api/themes/custom", theme);
     }
     if (backup.themes?.active_id) {
-      await backupSend("/api/themes/active", "PUT", { id: backup.themes.active_id });
+      await restorePart("/api/themes/active", { id: backup.themes.active_id });
     }
-    if (generation !== deviceCapabilityGeneration()) throw new Error(t("settings.capabilities.retry"));
-    if (cameras) await backupSend("/api/camera/config", "PUT", cameras);
-    await backupSend("/api/layout", "PUT", backup.layout);
-    if (generation !== deviceCapabilityGeneration()) throw new Error(t("settings.capabilities.retry"));
+    if (cameras) await restorePart("/api/camera/config", cameras);
+    await restorePart("/api/layout", backup.layout);
+    checkDestination();
     const result = await putSettings(settings);
-    if (generation !== deviceCapabilityGeneration() || !userAccess.authenticated) return;
+    checkDestination();
     const settled = confirmed => {
       if (confirmed) storageSet(RESTORE_NOTICE_KEY, "1");
       if (msg) msg.textContent = t(confirmed ? "settings.backup.restored" : "network.backup_not_kept") + report;
@@ -245,6 +261,8 @@ async function restoreBackup() {
         ? t("knx.object_limit", {max: KNX_MAX_OBJECTS})
         : t("settings.backup.failed") + (networkFieldErrorText(err) || localizedRequestError(err));
     }
+  } finally {
+    settingsSaving = false;
   }
 }
 

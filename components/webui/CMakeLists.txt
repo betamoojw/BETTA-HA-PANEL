@@ -37,6 +37,7 @@ set(WEBUI_JS_SOURCES
     js/settings-workspace.js
     js/settings-provisioning.js
     js/settings-display.js
+    js/settings-wifi-csi.js
     js/settings-status.js
     js/settings-ota.js
     js/settings-alerts.js

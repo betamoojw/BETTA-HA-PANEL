@@ -80,7 +80,18 @@ Merging a pull request into `main` publishes the release; nothing is pushed or r
 The build workflow packages seven ESP32-P4 defaults and two ESP32-S3 profiles, `panels3` and `panels3-ws4`.
 Both S3 jobs check the compiler, configuration and shared S3 lock, use the same 16 MiB partition table
 and skip ESP-Hosted C6 and voice resources. Each S3 app must carry its own project name.
-Local and CI packaging both verify IDF's generated `config/sdkconfig.json` before accepting the images.
+For each S3 build, local and CI packaging use `--build-root` to check the generated
+`config/sdkconfig.json` against `config/sdkconfig.h`, the project description, the packaged application
+against its original binary and the embedded ELF digest against the matching ELF. Both the ELF and
+the packaged app must contain the SHA-256 digest of the compiler header. This catches cached
+image pairs from a different configuration. Rebuild if the header is newer than the ELF.
+
+For both S3 profiles, the Factory check walks the bootloader segments before the partition table
+at `0x8000`, verifies their XOR checksum and the appended SHA-256 digest, and requires erased gap bytes.
+With `--build-root`, the bootloader must also match `bootloader/bootloader.bin`. The merger can update
+the two SPI header bytes to the configured mode, size and frequency and recompute the digest.
+Checking an aggregate release without a build directory verifies image structure and checksums only.
+It cannot establish which local configuration produced an image.
 Both S3 profiles use 80 MHz octal PSRAM and disable per-frame RGB restarts. WS4 uses USB Serial/JTAG,
 external BSS and RGB bounce buffers. Guition keeps its UART console and direct scanout.
 IDF hashes Git component files after checkout. The locked `esp_knx_ip` hash uses CRLF.

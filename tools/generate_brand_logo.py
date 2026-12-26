@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MASTER = ROOT / "docs/img/brand/BETTA-OS.jpg"
 ASSETS = ROOT / "main/ui/assets"
 PNG = ASSETS / "SMART86OS_Betta.png"
+GUITION = ASSETS / "SMART86OS_Betta_s3.rgb565"
+GUITION_SIZE = (160, 148)
 FALLBACK = ASSETS / "SMART86OS_Betta.c"
 SIZE = (370, 340)
 ARRAY_START = "uint8_t SMART86OS_Betta_map[] = {\n"
@@ -47,9 +49,13 @@ def generate(check):
         if image.size != SIZE:
             raise ValueError(f"{MASTER.name} must be {SIZE[0]} by {SIZE[1]} pixels")
         packed, expanded = color_data(image)
+        # Native-size pixels keep the splash independent of free decoder memory.
+        small, _ = color_data(image.resize(GUITION_SIZE, Image.Resampling.LANCZOS))
     current = FALLBACK.read_text(encoding="utf-8")
     expected = fallback_source(current, packed)
     if check:
+        if GUITION.read_bytes() != small:
+            raise ValueError(f"{GUITION.name} differs from the native Guition artwork")
         if current != expected:
             raise ValueError(f"{FALLBACK.name} differs from {MASTER.name}")
         with Image.open(PNG) as image:
@@ -57,6 +63,7 @@ def generate(check):
                     or image.tobytes() != expanded):
                 raise ValueError(f"{PNG.name} differs from the RGB565 artwork")
     else:
+        GUITION.write_bytes(small)
         if current != expected:
             FALLBACK.write_text(expected, encoding="utf-8", newline="\n")
         Image.frombytes("RGB", SIZE, expanded).save(PNG, compress_level=9, compress_type=zlib.Z_DEFAULT_STRATEGY)

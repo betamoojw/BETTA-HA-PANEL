@@ -209,7 +209,6 @@ typedef struct {
     uint8_t energy_stats_batch_offset;
     int64_t next_energy_sync_unix_ms;
     ha_requests_t requests;
-    _Atomic uint32_t rx_drops;
     int64_t aux_http_pressure_until_unix_ms;
     ha_energy_stat_ref_t energy_stat_refs[HA_ENERGY_STAT_REF_MAX];
     uint8_t energy_stat_ref_count;
@@ -258,7 +257,10 @@ typedef struct {
 
 /** @brief Internal publication flag for the task-owned HA session and trace buffers. */
 static atomic_bool s_client_started;
-#if CONFIG_APP_PANEL_S3_WS4
+/** @brief Keep atomic read-modify-write operations in internal RAM on Xtensa. */
+static _Atomic uint32_t s_rx_drops;
+#if CONFIG_APP_PANEL_VARIANT_S3_480
+/* Both S3 panels need contiguous internal RAM for the HTTP server task. */
 static EXT_RAM_BSS_ATTR ha_client_state_t s_client;
 #else
 static ha_client_state_t s_client;
@@ -556,7 +558,7 @@ static void ha_client_enqueue_ws_text(const char *data, int len) {
         msg.payload = (char *) malloc((size_t) len + 1U);
     }
     if (msg.payload == NULL) {
-        atomic_fetch_add(&s_client.rx_drops, 1);
+        atomic_fetch_add(&s_rx_drops, 1);
         ESP_LOGW(TAG_HA_CLIENT, "Drop WS message: out of memory (len=%d)", len);
         return;
     }
@@ -568,14 +570,14 @@ static void ha_client_enqueue_ws_text(const char *data, int len) {
         /* Keep freshest state changes: drop oldest queued message and retry once. */
         ha_ws_rx_msg_t dropped = {0};
         if (xQueueReceive(s_client.ws_rx_queue, &dropped, 0) == pdTRUE) {
-            atomic_fetch_add(&s_client.rx_drops, 1);
+            atomic_fetch_add(&s_rx_drops, 1);
             ha_client_free_ws_msg(&dropped);
             if (xQueueSend(s_client.ws_rx_queue, &msg, 0) == pdTRUE) {
                 ESP_LOGW(TAG_HA_CLIENT, "WS rx queue full: dropped oldest message to keep latest (len=%d)", len);
                 return;
             }
         }
-        atomic_fetch_add(&s_client.rx_drops, 1);
+        atomic_fetch_add(&s_rx_drops, 1);
         ESP_LOGW(TAG_HA_CLIENT, "Drop WS message: rx queue full (len=%d)", len);
         ha_client_free_ws_msg(&msg);
     }
@@ -6462,7 +6464,7 @@ static void ha_client_suspend(void)
     ha_discovery_cancel(&s_client.discovery_guard);
     s_client.published_disconnect = false;
     s_client.requests = (ha_requests_t) {0};
-    atomic_store(&s_client.rx_drops, 0);
+    atomic_store(&s_rx_drops, 0);
     s_client.missing_entities_updated_unix_ms = 0;
     s_client.missing_entities_total = s_client.missing_entities_count = 0;
     s_client.energy_stats_batch_offset = 0;
@@ -6870,7 +6872,7 @@ void ha_client_get_diagnostics(ha_client_diagnostics_t *out) {
     out->requests = s_client.requests.health;
     out->busy_ms = s_client.requests.pending.id ? now_ms - s_client.requests.started_ms : 0;
     out->last_success_age_ms = out->requests.last_success_ms ? now_ms - out->requests.last_success_ms : -1;
-    out->rx_drops = atomic_load(&s_client.rx_drops);
+    out->rx_drops = atomic_load(&s_rx_drops);
     uint16_t listed = s_client.missing_entities_count;
     if (listed > HA_DIAGNOSTICS_MISSING_ENTITIES_CAP) {
         listed = HA_DIAGNOSTICS_MISSING_ENTITIES_CAP;

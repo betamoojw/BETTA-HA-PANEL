@@ -56,6 +56,7 @@
 #include "net/net_mgr.h"
 #include "net/network_info.h"
 #include "net/network_service.h"
+#include "net/wifi_csi.h"
 #include "net/network_support.h"
 #include "net/time_sync.h"
 #include "net/update_check.h"
@@ -364,6 +365,7 @@ void app_main(void)
     ambient_camera_configure(s_runtime_settings.hardware_auto_brightness, s_runtime_settings.hardware_presence_wake,
                              s_runtime_settings.hardware_presence_sensitivity, s_runtime_settings.hardware_night_presence_wake);
     ambient_camera_start();
+    wifi_csi_configure(&s_runtime_settings);
     (void) ui_boot_splash_show(ui_boot_splash_network_init_text(APP_NETWORK_ETHERNET && s_runtime_settings.ethernet_ipv4.enabled));
 #if CONFIG_APP_PANEL_S3_WS4
     /* Also release on splash failure so the setup page remains usable. */

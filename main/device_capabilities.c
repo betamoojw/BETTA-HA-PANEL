@@ -10,6 +10,7 @@
 #include "drivers/audio_out.h"
 #include "drivers/display_orientation.h"
 #include "net/network_support.h"
+#include "net/wifi_csi.h"
 #if CONFIG_APP_PANEL_86_ETH_2RO
 #  include "drivers/panel86_io.h"
 #endif
@@ -45,6 +46,7 @@ device_capabilities_t device_capabilities_get(void)
         .auto_rotation = display_orientation_auto_supported(),
         .ambient_camera = ambient_camera_available(),
         .local_camera = camera_output_available(),
+        .wifi_csi = APP_WIFI_CSI,
         .sound = audio_out_available(),
     };
 }
@@ -103,6 +105,17 @@ bool device_layout_adds_local_camera(const cJSON *proposed, const cJSON *previou
 const char *device_capabilities_settings_error(const runtime_settings_t *previous, const runtime_settings_t *next)
 {
     device_capabilities_t c = device_capabilities_get();
+    if (!wifi_csi_settings_equal(&previous->wifi_csi, &next->wifi_csi))
+    {
+        if (!c.wifi_csi)
+        {
+            return "Wi-Fi CSI is unsupported on this device";
+        }
+        if (!next->wifi_ipv4.enabled)
+        {
+            return "Enable the Wi-Fi station before changing Wi-Fi CSI settings";
+        }
+    }
     if (!c.sound && (previous->sound_enabled != next->sound_enabled || previous->sound_volume != next->sound_volume ||
                      previous->sound_night_mute != next->sound_night_mute))
     {
@@ -132,16 +145,16 @@ bool device_capabilities_add_json(cJSON *root)
     /* One bounded raw member avoids allocating separate nodes and keys for each boolean on the S3. */
     char manifest[640];
     int length = snprintf(manifest, sizeof(manifest),
-                          "{\"schema_version\":1,\"features\":{\"wifi\":%s,\"ethernet\":%s,\"hosted_c6\":%s,"
+                          "{\"schema_version\":1,\"features\":{\"wifi\":%s,\"wifi_csi\":%s,\"ethernet\":%s,\"hosted_c6\":%s,"
                           "\"wifi_ipv4\":%s,\"ethernet_ipv4\":%s,\"wifi_ap\":%s,"
                           "\"rotation\":%s,\"auto_rotation\":%s,\"sound\":%s,\"voice_assistant\":%s,\"wake_word\":%s,\"microphone\":%s,"
                           "\"local_camera\":%s,\"ambient_camera\":%s,\"auto_brightness\":%s,\"presence_detection\":%s,"
                           "\"local_relay\":%s,\"rs485\":%s,\"remote_display\":%s,\"remote_touch\":%s},"
                           "\"limits\":{\"relay_count\":%u,\"rs485_port_count\":%u},"
                           "\"defaults\":{\"auto_brightness\":%s,\"presence_wake\":%s,\"auto_rotation\":%s}}",
-                          json_bool(c.wifi), json_bool(c.ethernet), json_bool(c.hosted_c6), json_bool(c.wifi), json_bool(c.ethernet),
-                          json_bool(c.wifi_ap), json_bool(c.rotation), json_bool(c.auto_rotation), json_bool(c.sound),
-                          json_bool(c.voice_assistant), json_bool(c.voice_assistant), json_bool(c.voice_assistant),
+                          json_bool(c.wifi), json_bool(c.wifi_csi), json_bool(c.ethernet), json_bool(c.hosted_c6), json_bool(c.wifi),
+                          json_bool(c.ethernet), json_bool(c.wifi_ap), json_bool(c.rotation), json_bool(c.auto_rotation),
+                          json_bool(c.sound), json_bool(c.voice_assistant), json_bool(c.voice_assistant), json_bool(c.voice_assistant),
                           json_bool(c.local_camera), json_bool(c.ambient_camera), json_bool(c.ambient_camera), json_bool(c.ambient_camera),
                           json_bool(c.relay_count != 0), json_bool(c.rs485_port_count != 0), json_bool(c.remote_display),
                           json_bool(c.remote_display), c.relay_count, c.rs485_port_count, json_bool(APP_AMBIENT_DEFAULT_ON),

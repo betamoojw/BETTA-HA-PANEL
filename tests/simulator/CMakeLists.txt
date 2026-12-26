@@ -208,7 +208,6 @@ add_executable(betta-widget-sim
     "${REPO_ROOT}/main/ui/ui_ota_progress.c"
     "${REPO_ROOT}/main/ui/ui_wifi_setup_screen.c"
     "${REPO_ROOT}/main/net/wifi_qr.c"
-    "${REPO_ROOT}/main/ui/assets/SMART86OS_Betta.c"
     "${REPO_ROOT}/main/drivers/chime.c"
     "${REPO_ROOT}/main/util/chime_synth.c"
     "${REPO_ROOT}/main/util/entity_id.c"
@@ -378,6 +377,13 @@ add_executable(betta-clock-test clock_protection_regression.c screenshot_regress
 target_include_directories(betta-clock-test PRIVATE "${REPO_ROOT}/main" "${CMAKE_CURRENT_LIST_DIR}/stubs")
 target_include_directories(betta-clock-test BEFORE PRIVATE "${CMAKE_CURRENT_LIST_DIR}/screenshot_stubs")
 target_compile_definitions(betta-clock-test PRIVATE CONFIG_APP_PANEL_VARIANT_S3_480=1)
+if(SIM_VARIANT MATCHES "^panels3(-ws4)?$")
+    target_sources(betta-clock-test PRIVATE "${REPO_ROOT}/main/net/wifi_csi.c" "${REPO_ROOT}/main/net/wifi_csi_detector.c")
+    target_compile_definitions(betta-clock-test PRIVATE WIFI_CSI_TEST CONFIG_IDF_TARGET_ESP32S3=1 CONFIG_ESP_WIFI_CSI_ENABLED=1
+        CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=1 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096)
+    add_test(NAME wifi-csi-display-wake COMMAND betta-clock-test 480 480 --wifi-csi)
+    set_tests_properties(wifi-csi-display-wake PROPERTIES TIMEOUT 30)
+endif()
 if(MINGW)
     # Clock and saver screenshot fixtures call localtime_r from MinGW's time.h.
     target_compile_definitions(betta-clock-test PRIVATE _POSIX_C_SOURCE=200809L)
@@ -452,10 +458,29 @@ target_compile_definitions(betta-reply-font-test PRIVATE XIAOZHI_FONT_TEST=1)
 target_compile_options(betta-reply-font-test PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(betta-reply-font-test PRIVATE lvgl SDL2::SDL2 m)
 add_test(NAME xiaozhi-reply-font COMMAND betta-reply-font-test "${CMAKE_CURRENT_BINARY_DIR}/reply-font.ttf")
+set(guition_logo "${REPO_ROOT}/main/ui/assets/SMART86OS_Betta_s3.rgb565")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${guition_logo}")
+file(READ "${guition_logo}" guition_pixels HEX)
+string(REGEX REPLACE "(..)" "0x\\1," guition_pixels "${guition_pixels}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guition_pixels.c"
+    CONTENT "const unsigned char _binary_SMART86OS_Betta_s3_rgb565_start[] = {${guition_pixels}};\n")
+function(use_guition_logo target)
+    target_sources(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/guition_pixels.c"
+        "${REPO_ROOT}/main/ui/assets/SMART86OS_Betta_s3.c")
+    target_compile_definitions(${target} PRIVATE APP_GUITION_NATIVE_LOGO=1)
+endfunction()
+if(SIM_VARIANT STREQUAL "panels3")
+    use_guition_logo(betta-widget-sim)
+else()
+    target_sources(betta-widget-sim PRIVATE "${REPO_ROOT}/main/ui/assets/SMART86OS_Betta.c")
+endif()
 add_executable(betta-splash-test boot_splash_regression.c sim_clock.c
-    "${REPO_ROOT}/main/ui/ui_boot_splash.c" "${REPO_ROOT}/main/ui/ui_license_warning.c")
+    "${REPO_ROOT}/main/ui/ui_boot_splash.c" "${REPO_ROOT}/main/ui/ui_license_warning.c"
+    "${REPO_ROOT}/main/ui/ui_ota_progress.c")
+use_guition_logo(betta-splash-test)
 target_include_directories(betta-splash-test PRIVATE "${REPO_ROOT}/main" "${CMAKE_CURRENT_LIST_DIR}/stubs")
-target_compile_definitions(betta-splash-test PRIVATE CONFIG_APP_PANEL_VARIANT_S3_480=1)
+target_compile_definitions(betta-splash-test PRIVATE CONFIG_APP_PANEL_VARIANT_S3_480=1
+    APP_HAVE_SMART86OS_BETTA_IMAGE=1)
 target_compile_options(betta-splash-test PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter)
 target_link_libraries(betta-splash-test PRIVATE lvgl SDL2::SDL2 m)
 add_test(NAME boot-splash-deferred-hide COMMAND betta-splash-test)

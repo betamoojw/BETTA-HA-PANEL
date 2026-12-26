@@ -8,11 +8,14 @@
 
 typedef struct cJSON cJSON;
 
-/** @brief Static support only. No call probes a peripheral, starts a task or reads user settings. */
+/** @brief Compiled driver support, independent of the current connection or CSI lease.
+ * No call probes a peripheral, starts a task or reads user settings.
+ */
 typedef struct
 {
     bool wifi;                 /**< Native or hosted Wi-Fi station driver. */
     bool wifi_ap;              /**< AP mode through a native or remote Wi-Fi driver. */
+    bool wifi_csi;             /**< CSI display wake supported by the station driver on this camera-free board. */
     bool ethernet;             /**< IP101 Ethernet driver, independently of cable and DHCP. */
     bool hosted_c6;            /**< ESP-Hosted coprocessor transport and diagnostics. */
     bool rotation;             /**< Manual display orientation. */

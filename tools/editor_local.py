@@ -165,6 +165,8 @@ def demo_responses(variant, fixture_path=None, all_widgets=False, panel10_ethern
         'comObjects': []}
     features = version['capabilities']['features']
     seed_network(responses['/api/settings'], features['ethernet_ipv4'], scenario)
+    if features.get('wifi_csi'):
+        responses['/api/settings']['wifi_csi'] = dict(enabled=False, night_wake=False, sensitivity=5, hold_seconds=30)
     # The local server has no display transport. Preserve the distinction from compiled support.
     version['remote_display_supported'] = False
     if features['local_relay'] or features['rs485']:
@@ -231,6 +233,10 @@ class Store:
             # Migrate pre-trial fixtures. A state file cannot enable an uncompiled interface.
             settings, seed = responses['/api/settings'], self.seed['/api/settings']
             settings.setdefault('mdns_hostname', seed['mdns_hostname'])
+            if 'wifi_csi' in seed:
+                settings.setdefault('wifi_csi', copy.deepcopy(seed['wifi_csi']))
+            else:
+                settings.pop('wifi_csi', None)
             if 'ipv4' not in settings.get('wifi', {}):
                 settings['wifi'] = copy.deepcopy(seed['wifi'])
             if 'ethernet' in seed:
@@ -459,10 +465,15 @@ def build_server(port=8766, variant='paneljc', fixture_path=None, state_path=Non
                     if query.get('network_only') == ['1']:
                         current = network.status(responses[url.path])
                         if network.offline: return self.reply({'error': 'Simulated connection interrupted'}, 503)
-                        return self.reply(dict(ok=True, network=current))
+                        return self.reply(dict(ok=True, network=current, wifi_csi_available='wifi_csi' in responses[url.path]))
                     clock = local_clock_status(responses[url.path].get('time', {}).get('timezone', ''))
                     if query.get('time_only') == ['1']: return self.reply(dict(clock, **status))
                     value = network.full_settings(responses[url.path])
+                    if 'wifi_csi' in value:
+                        value['wifi_csi_available'] = True
+                        active = value['wifi_csi']['enabled'] and value['wifi']['ipv4']['enabled']
+                        value['wifi_csi_status'] = dict(state='waiting' if active else 'off', score=0, threshold=0,
+                                                        local_only=True)
                     value.setdefault('ha', {}).update(enabled=status['ha_enabled'], epoch=status['ha_epoch'],
                                                       connected=status['ha_connected'])
                     value.setdefault('time', {}).update(clock)

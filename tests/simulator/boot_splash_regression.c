@@ -10,8 +10,10 @@
 #include "sim_clock.h"
 #include "ui/periodic_refresh.h"
 #include "ui/text_font.h"
+#include "ui/theme/theme_palette.h"
 #include "ui/ui_boot_splash.h"
 #include "ui/ui_license_warning.h"
+#include "ui/ui_ota_progress.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 static bool fail_lock;
@@ -46,6 +48,18 @@ void display_note_activity(void) { ++activity_events; }
 int display_geometry_width(void) { return 480; }
 int display_geometry_height(void) { return 480; }
 const lv_font_t *ui_font_role(ui_text_role_t role) { (void)role; return LV_FONT_DEFAULT; }
+/* Font fitting and translated text bounds are covered by ota-progress-layout. */
+int ui_font_text_px_of(const lv_font_t *font) { (void)font; return 0; }
+text_board_t ui_fonts_board(void) { return TEXT_BOARD_S3; }
+int text_scale_floor_px(text_board_t board) { (void)board; return 16; }
+const lv_font_t *ui_font_text_px(int px) { (void)px; return LV_FONT_DEFAULT; }
+const lv_font_t *ui_font_probe(int px) { (void)px; return LV_FONT_DEFAULT; }
+const theme_palette_t *theme_palette_active(void)
+{
+    static const theme_palette_t palette = {.text_primary = 0xffffff, .text_soft = 0xdddddd,
+                                            .text_muted = 0xcccccc, .ok = 0x00ff00, .error = 0xff0000};
+    return &palette;
+}
 const char *ui_i18n_get(const char *key, const char *fallback) { (void)key; return fallback; }
 const char *ui_i18n_get_language(void) { return "en"; }
 const esp_app_desc_t *esp_app_get_description(void)
@@ -61,9 +75,25 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p)
     lv_display_flush_ready(d);
 }
 
-/* Use a white prefill so a missing strip cannot masquerade as black. */
+/* The progress bar can render even when the emblem is missing. Compare the
+ * flushed pixels against the actual Guition firmware descriptor. */
+static void check_native_logo(int top)
+{
+    extern const lv_image_dsc_t SMART86OS_Betta;
+    CHECK(SMART86OS_Betta.header.w == 160 && SMART86OS_Betta.header.h == 148);
+    CHECK(SMART86OS_Betta.header.cf == LV_COLOR_FORMAT_RGB565 && SMART86OS_Betta.header.stride == 320);
+    CHECK(SMART86OS_Betta.data_size == 160 * 148 * 2);
+    unsigned lit = 0;
+    for (int y = 0; y < 148; ++y) {
+        CHECK(!memcmp(&scanout[top + y][160], SMART86OS_Betta.data + y * 320, 320));
+        for (int x = 160; x < 320; ++x) lit += scanout[top + y][x] != 0;
+    }
+    CHECK(lit > 1000);
+}
+
 static void check_splash_frame(bool provisioning)
 {
+    if (!provisioning) check_native_logo(30);
     /* The setup timer draws the license warning across the top 60 rows. */
     for (int y = provisioning ? 60 : 0; y < 480; ++y) {
         CHECK(scanout[y][0] == 0 && scanout[y][479] == 0);
@@ -81,6 +111,38 @@ static void advance_time(uint32_t ms)
 {
     sim_virtual_delay(ms);
     lv_tick_inc(ms);
+}
+
+static void check_ota_frame(lv_display_t *display, int percent, const char *expected)
+{
+    CHECK(ui_ota_progress_is_active());
+    lv_obj_t *root = lv_obj_get_child(lv_layer_top(), -1);
+    lv_obj_t *bar = lv_obj_get_child_by_type(root, 0, &lv_bar_class);
+    lv_obj_t *status = lv_obj_get_child_by_type(root, 1, &lv_label_class);
+    CHECK(bar != NULL && lv_bar_get_value(bar) == percent);
+    CHECK(status != NULL && !strcmp(lv_label_get_text(status), expected));
+    /* Force a fresh redraw so a previous screen cannot supply missing pixels. */
+    unsigned before = completed_frames;
+    memset(scanout, 0xff, sizeof(scanout));
+    lv_obj_invalidate(root);
+    lv_refr_now(display);
+    CHECK(completed_frames > before);
+    check_native_logo(52);
+}
+
+static void check_ota_logo(lv_display_t *display, uint32_t children)
+{
+    ui_ota_progress_begin(false, 4096);
+    check_ota_frame(display, 0, "Receiving firmware...");
+    ui_ota_progress_update(2048, 4096);
+    check_ota_frame(display, 50, "Receiving firmware...");
+    ui_ota_progress_error();
+    check_ota_frame(display, 50, "Update failed");
+    /* Retry while the failure overlay is still visible. */
+    ui_ota_progress_begin(true, 4096);
+    ui_ota_progress_success();
+    check_ota_frame(display, 100, "Update written. Restarting...");
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == children + 1);
 }
 
 static void reshow_splash(void) { CHECK(ui_boot_splash_show(NULL) == ESP_OK); }
@@ -269,6 +331,8 @@ int main(void)
     check_periodic_refresh();
     check_initial_network_status(children, true, "Initializing system\nInitializing Ethernet");
     check_initial_network_status(children, false, "Initializing system\nInitializing Wi-Fi");
+    check_ota_logo(d, children);
+    puts("Guition RGB565: boot and OTA start, transfer, failure and retry success pixels passed");
     puts("boot splash: minimum time, provisioning, and lock-free dismiss passed");
     puts("boot splash: first refresh includes Ethernet or Wi-Fi status with one lock attempt");
     puts("periodic refresh: runtime start, LVGL dispatch, and no catch-up passed");

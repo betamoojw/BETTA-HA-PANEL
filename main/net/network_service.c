@@ -22,6 +22,8 @@
 #include "net/net_mgr.h"
 #include "net/network_support.h"
 #include "net/time_sync.h"
+#include "net/wifi_csi.h"
+#include "net/wifi_csi_probe.h"
 #include "net/wifi_mgr.h"
 
 #define AP_RECOVERY_DELAY_US (10LL * 1000000)
@@ -40,6 +42,14 @@ typedef enum
     TRIAL_ROLLED_BACK,
     TRIAL_FAILED,
 } trial_state_t;
+
+typedef enum
+{
+    PROFILE_BOOT,
+    PROFILE_TRIAL,
+    PROFILE_ROLLBACK,
+    PROFILE_RETRY,
+} profile_mode_t;
 
 static const char *TAG = "network";
 static const char *const s_state_names[] = {"idle",         "pending",     "applying", "awaiting_confirmation", "applying", "confirmed",
@@ -103,9 +113,20 @@ static void adopt_profiles(const runtime_settings_t *settings)
     s_ap_always = APP_NETWORK_AP && settings->wifi_ap_always;
 }
 
-static esp_err_t configure_station(bool boot)
+static esp_err_t configure_station(profile_mode_t mode, bool csi_enabled)
 {
-    const wifi_mgr_config_t cfg = {
+    /* Only the network worker applies profiles after startup. Preserve the
+     * last working rate choice across a trial, including a boot fallback
+     * to legacy rates or a live CSI edit that did not restart the radio. */
+    static bool active_ofdm, rollback_ofdm;
+    if (mode == PROFILE_TRIAL)
+    {
+        rollback_ofdm = active_ofdm;
+    }
+    const bool boot = mode == PROFILE_BOOT;
+    const bool prefer_ofdm = boot ? csi_enabled && APP_WIFI_WAIT_FOR_IP : mode == PROFILE_ROLLBACK && rollback_ofdm;
+    wifi_mgr_config_t cfg = {
+        .csi_ofdm = APP_WIFI_CSI_NATIVE && prefer_ofdm && s_sta_expected,
         .ssid = s_sta_expected ? s_config.ssid : NULL,
         .password = s_config.password,
         .country_code = s_config.country,
@@ -113,17 +134,31 @@ static esp_err_t configure_station(bool boot)
         .ipv4 = s_config.sta,
         .max_retries = APP_WIFI_MAX_RETRIES,
     };
-    esp_err_t err = wifi_mgr_init(&cfg);
-    s_sta_error = err;
-    if (err == ESP_OK && s_sta_expected && boot && APP_WIFI_WAIT_FOR_IP && !eth_mgr_has_ip())
+    for (;;)
     {
-        esp_err_t wait = wifi_mgr_wait_for_ip(APP_WIFI_CONNECT_TIMEOUT_MS);
-        if (wait != ESP_OK && !eth_mgr_has_ip())
+        esp_err_t err = wifi_mgr_init(&cfg);
+        active_ofdm = err == ESP_OK && cfg.csi_ofdm;
+        s_sta_error = err;
+        bool wait = boot && s_sta_expected && APP_WIFI_WAIT_FOR_IP && !eth_mgr_has_ip();
+        if (!wait)
         {
-            ESP_LOGW(TAG, "Wi-Fi address not ready at startup: %s", esp_err_to_name(wait));
+            return err;
         }
+        esp_err_t ready = err == ESP_OK ? wifi_mgr_wait_for_ip(APP_WIFI_CONNECT_TIMEOUT_MS) : err;
+        if (ready == ESP_OK || eth_mgr_has_ip())
+        {
+            return err;
+        }
+        if (!cfg.csi_ofdm)
+        {
+            ESP_LOGW(TAG, "Wi-Fi address not ready at startup: %s", esp_err_to_name(ready));
+            return err;
+        }
+        /* Some APs require legacy basic rates. Retry once with the normal
+         * station profile before entering the existing setup AP path. */
+        ESP_LOGW(TAG, "CSI station unavailable, retrying with default Wi-Fi rates");
+        cfg.csi_ofdm = false;
     }
-    return err;
 }
 
 static esp_netif_t *sta_netif(void)
@@ -196,7 +231,7 @@ static esp_err_t configure_ap(bool reconfigure)
     return s_ap_error = wifi_mgr_start_setup_ap(&cfg);
 }
 
-static esp_err_t apply_profiles(const runtime_settings_t *settings, unsigned changes, bool boot)
+static esp_err_t apply_profiles(const runtime_settings_t *settings, unsigned changes, profile_mode_t mode)
 {
     adopt_profiles(settings);
     esp_err_t eth = ESP_OK, sta = ESP_OK, ap = ESP_OK;
@@ -204,7 +239,7 @@ static esp_err_t apply_profiles(const runtime_settings_t *settings, unsigned cha
     if ((changes & NETWORK_CHANGE_ETH) != 0)
     {
         eth = eth_mgr_configure(&s_config.eth);
-        if (boot && eth == ESP_OK && s_eth_enabled)
+        if (mode == PROFILE_BOOT && eth == ESP_OK && s_eth_enabled)
         {
             (void) eth_mgr_wait_for_ip(2500);
         }
@@ -212,7 +247,7 @@ static esp_err_t apply_profiles(const runtime_settings_t *settings, unsigned cha
 #endif
     if (APP_NETWORK_WIFI && (changes & NETWORK_CHANGE_STA))
     {
-        sta = configure_station(boot);
+        sta = configure_station(mode, settings->wifi_csi.enabled);
     }
     if (APP_NETWORK_AP && (s_ap_always || !net_mgr_is_connected() || wifi_mgr_is_setup_ap_active()))
     {
@@ -317,7 +352,7 @@ static void maintain_network(void)
     mqtt_mgr_refresh_route();
     if (!network_service_busy() && s_sta_expected && s_sta_error != ESP_OK && !wifi_mgr_ap_clients() && now >= sta_retry_at)
     {
-        (void) configure_station(false);
+        (void) configure_station(PROFILE_RETRY, false);
         sta_retry_at = now + DRIVER_RETRY_US;
     }
     if (APP_NETWORK_ETHERNET && !network_service_busy() && s_eth_enabled && !eth_mgr_is_active() && eth_mgr_last_error() != ESP_OK &&
@@ -379,7 +414,7 @@ static void network_trial_step(int64_t now)
     {
         s_state = TRIAL_APPLYING;
         xSemaphoreGive(s_lock);
-        esp_err_t err = apply_profiles(&s_trial.settings[0], s_trial.changes, false);
+        esp_err_t err = apply_profiles(&s_trial.settings[0], s_trial.changes, PROFILE_TRIAL);
         xSemaphoreTake(s_lock, portMAX_DELAY);
         now = esp_timer_get_time();
         if (s_state == TRIAL_APPLYING)
@@ -396,7 +431,7 @@ static void network_trial_step(int64_t now)
     if (s_state == TRIAL_ROLLBACK && (now >= s_rollback_at || now >= s_deadline))
     {
         xSemaphoreGive(s_lock);
-        esp_err_t err = apply_profiles(&s_trial.settings[1], s_trial.changes, false);
+        esp_err_t err = apply_profiles(&s_trial.settings[1], s_trial.changes, PROFILE_ROLLBACK);
         xSemaphoreTake(s_lock, portMAX_DELAY);
         if (err != ESP_OK)
         {
@@ -413,9 +448,16 @@ static void network_worker(void *arg)
     (void) arg;
     for (;;)
     {
+#if APP_WIFI_CSI
+        wifi_csi_probe_wait();
+#else
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+#endif
         network_trial_step(esp_timer_get_time());
         maintain_network();
+#if APP_WIFI_CSI
+        wifi_csi_tick(s_sta_expected);
+#endif
         /* mDNS can wait for its responder task. Never hold the trial lock while advertising. */
         char hostname[sizeof(s_mdns_hostname)];
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -431,7 +473,7 @@ esp_err_t network_service_start(const runtime_settings_t *settings)
     {
         ESP_ERROR_CHECK_WITHOUT_ABORT(wifi_mgr_control_init());
     }
-    esp_err_t err = apply_profiles(settings, NETWORK_CHANGE_ETH | NETWORK_CHANGE_STA | NETWORK_CHANGE_AP, true);
+    esp_err_t err = apply_profiles(settings, NETWORK_CHANGE_ETH | NETWORK_CHANGE_STA | NETWORK_CHANGE_AP, PROFILE_BOOT);
     wifi_mgr_finish_boot();
     if (err != ESP_OK)
     {

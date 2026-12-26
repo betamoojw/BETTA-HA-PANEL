@@ -138,9 +138,9 @@ checks() {
       local dir=build/simulator/panels3 testcase
       REQUIRE='cmake ctest sdl2-config' step 'Guition simulator build' "$controls_inputs" bash -ec '
         cmake -S tests/simulator -B "$1" -DSIM_VARIANT=panels3 -DCMAKE_BUILD_TYPE=Debug
-        cmake --build "$1" --parallel --target betta-widget-sim betta-remote-test' _ "$dir"
-      # Select each case separately so a missing test fails even if the others pass.
-      for testcase in knx-layout-and-controls energy-480x480 ota-progress-layout screen-settings-events-and-layout screen-settings-fixed-clock-events-and-layout remote-480x480-{0..2}-{0..3} \
+        cmake --build "$1" --parallel --target betta-widget-sim betta-remote-test betta-splash-test betta-clock-test' _ "$dir"
+      for testcase in knx-layout-and-controls energy-480x480 ota-progress-layout boot-splash-deferred-hide wifi-csi-display-wake \
+          screen-settings-events-and-layout screen-settings-fixed-clock-events-and-layout remote-480x480-{0..2}-{0..3} \
           license-warning-lifecycle-and-layout weather-legacy-layout-compat alert-center-events-and-layout page-transition-lifecycle popup-transition-lifecycle; do
         verbose=$test_verbose REQUIRE='cmake ctest python3 sdl2-config' step "Guition CTest $testcase" "$controls_inputs $gate" python3 "$gate" "$dir" "$testcase"
       done
@@ -162,7 +162,7 @@ checks() {
       verbose=$test_verbose REQUIRE='cmake ctest python3 node' step 'KNX host CTest' \
         "tests/knx tests/host/stubs tests/webui components/webui main dependencies.lock tools/generate_component_versions.py tools/test_knx_host.py $gate managed_components/esp_knx_ip managed_components/espressif__cjson" python3 tools/test_knx_host.py
       for variant in panel4 paneljc; do
-        verbose=$test_verbose REQUIRE=cc step "host tests $variant" "main components/webui/webui_assets.h components/esp_cam_sensor/sensors/ov5647/private_include tests/host tests/simulator/stubs tests/simulator/generate_panel10_lock_fixture.py tools/apply_component_patches.py tools/test_host.sh tools/test_voice_host.sh tools/prepare_custom_wake_model.py tools/pack_i18n.py $voice_inputs managed_components/espressif__zlib/zlib managed_components/espressif__esp_codec_dev/include managed_components/espressif__esp_codec_dev/interface managed_components/espressif__esp-sr/src/include" env VARIANT="$variant" tools/test_host.sh
+        verbose=$test_verbose REQUIRE=cc step "host tests $variant" "main components/webui/webui_assets.h components/esp_cam_sensor/sensors/ov5647/private_include tests/host tests/simulator/stubs tests/simulator/generate_panel10_lock_fixture.py tools/apply_component_patches.py tools/wifi_csi_c6/main/csi_filter.h tools/test_host.sh tools/test_voice_host.sh tools/prepare_custom_wake_model.py tools/pack_i18n.py $voice_inputs managed_components/espressif__zlib/zlib managed_components/espressif__esp_codec_dev/include managed_components/espressif__esp_codec_dev/interface managed_components/espressif__esp-sr/src/include" env VARIANT="$variant" tools/test_host.sh
       done
     fi
   fi

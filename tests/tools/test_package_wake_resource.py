@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 from operator import xor
+import os
 from pathlib import Path
 import re
 import shlex
@@ -18,6 +19,9 @@ import unittest
 from zipfile import ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+from check_release_assets import check_assets, check_s3_config
+
 BASH = shutil.which('bash')
 VOICE_VARIANTS = ('panel10', 'panel86-v1', 'panel86-v3')
 PROJECTS = {
@@ -42,24 +46,198 @@ def s3_config(variant):
     return {
         'IDF_TARGET': 'esp32s3', 'APP_PANEL_VARIANT_S3_480': True, 'APP_PANEL_S3_WS4': ws4,
         'ESPTOOLPY_FLASHSIZE_16MB': True, 'PARTITION_TABLE_CUSTOM_FILENAME': 'config/partitions.panels3.csv',
+        'ESPTOOLPY_FLASHMODE': 'dio', 'ESPTOOLPY_FLASHFREQ': '80m',
         'BOOTLOADER_APP_ROLLBACK_ENABLE': True, 'SPIRAM_BOOT_INIT': True,
         'ESP_CONSOLE_USB_SERIAL_JTAG': ws4, 'ESP_CONSOLE_UART_DEFAULT': not ws4,
         'SPIRAM_MODE_OCT': True, 'SPIRAM_SPEED_80M': True, 'SPIRAM_XIP_FROM_PSRAM': True,
-        'SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY': ws4, 'LCD_RGB_ISR_IRAM_SAFE': True,
+        'SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY': True, 'ESP_WIFI_CSI_ENABLED': True,
+        'ESP_SYSTEM_EVENT_TASK_STACK_SIZE': 4096, 'LCD_RGB_ISR_IRAM_SAFE': True,
         'LCD_RGB_RESTART_IN_VSYNC': False,
     }
 
 
-def esp_image(chip, project=None, *, version=VERSION, flash_mb=16):
+def write_s3_config(build, variant):
+    directory = build / 'config'
+    directory.mkdir(exist_ok=True)
+    config = s3_config(variant)
+    (directory / 'sdkconfig.json').write_text(json.dumps(config), encoding='utf-8')
+    header = ''.join(f'#define CONFIG_{key} {1 if value is True else json.dumps(value)}\n'
+                     for key, value in config.items() if value is not False)
+    (directory / 'sdkconfig.h').write_text(header, encoding='utf-8')
+
+
+def write_build(build, variant, *, elf=b'synthetic ELF'):
+    project = PROJECTS[variant]
+    s3 = variant in ('panels3', 'panels3-ws4')
+    if s3:
+        write_s3_config(build, variant)
+        (build / 'bootloader').mkdir(exist_ok=True)
+        (build / 'bootloader/bootloader.bin').write_bytes(esp_image(9))
+        digest = hashlib.sha256((build / 'config/sdkconfig.h').read_bytes()).hexdigest()
+        marker = b'BETTA-S3-CONFIG:' + digest.encode('ascii') + b'\0'
+        elf += marker
+    (build / 'project_description.json').write_text(json.dumps({
+        'project_version': VERSION, 'target': 'esp32s3' if s3 else 'esp32p4',
+        'project_name': project, 'app_bin': f'{project}.bin', 'app_elf': f'{project}.elf',
+    }), encoding='utf-8')
+    (build / f'{project}.elf').write_bytes(elf)
+    image = esp_image(9 if s3 else 18, project, flash_mb=16 if variant in PARTITIONS else 32,
+                      elf=elf, extra=marker if s3 else b'')
+    (build / f'{project}.bin').write_bytes(image)
+    return image
+
+
+def write_s3_assets(output, variant, app, boot):
+    base = f'betta86-ha-panel-{VERSION}-{variant}'
+    (output / f'{base}.ota.bin').write_bytes(app)
+    factory = boot.ljust(0x8000, b'\xff') + partition_table(variant)
+    (output / f'{base}.factory.bin').write_bytes(factory.ljust(0x20000, b'\xff') + app)
+    sums = ''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n'
+                   for p in output.glob('*.bin'))
+    (output / 'SHA256SUMS').write_text(sums, encoding='ascii')
+
+
+class S3ReleaseConfigTests(unittest.TestCase):
+    def test_both_release_profiles_require_csi_and_the_event_stack_preset(self):
+        with tempfile.TemporaryDirectory(prefix='betta-s3-release-') as tmp:
+            build = Path(tmp)
+            path = build / 'config/sdkconfig.json'
+            for variant in ('panels3', 'panels3-ws4'):
+                config = s3_config(variant)
+                write_s3_config(build, variant)
+                check_s3_config(build, variant)
+                for key, value in (('ESP_WIFI_CSI_ENABLED', False), ('ESP_WIFI_CSI_ENABLED', None),
+                                   ('ESP_SYSTEM_EVENT_TASK_STACK_SIZE', 2304)):
+                    with self.subTest(variant=variant, key=key, value=value):
+                        stale = config.copy()
+                        if value is None:
+                            del stale[key]
+                        else:
+                            stale[key] = value
+                        path.write_text(json.dumps(stale), encoding='utf-8')
+                        with self.assertRaisesRegex(ValueError, f'CONFIG_{key}'):
+                            check_s3_config(build, variant)
+
+    def test_release_requires_matching_local_build_even_at_the_same_version(self):
+        for variant in ('panels3', 'panels3-ws4'):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix='betta-s3-release-') as tmp:
+                root = Path(tmp)
+                output = root / 'dist'
+                output.mkdir()
+                build = root / variant
+                build.mkdir()
+                project = PROJECTS[variant]
+                image = write_build(build, variant)
+                write_s3_assets(output, variant, image, esp_image(9))
+                check_assets(output, VERSION, [variant], root)
+                # Restore a different compiler header beside an otherwise
+                # matching pair. Preserve the original mtime as a cache may.
+                header = build / 'config/sdkconfig.h'
+                timestamp = header.stat().st_mtime_ns
+                header.write_bytes(header.read_bytes() + b'#define CONFIG_OTHER_SETTING 1\n')
+                os.utime(header, ns=(timestamp, timestamp))
+                with self.assertRaisesRegex(ValueError, 'embedded sdkconfig.h digest mismatch'):
+                    check_assets(output, VERSION, [variant], root)
+                write_build(build, variant, elf=b'another valid build')
+                check_assets(output, VERSION, [variant])  # Merged CI assets have no local builds.
+                with self.assertRaisesRegex(ValueError, 'packaged OTA differs'):
+                    check_assets(output, VERSION, [variant], root)
+                (build / f'{project}.bin').write_bytes(image)
+                with self.assertRaisesRegex(ValueError, 'ELF SHA-256'):
+                    check_assets(output, VERSION, [variant], root)
+                write_build(build, variant)
+                header = build / 'config/sdkconfig.h'
+                elf_time = (build / f'{project}.elf').stat().st_mtime_ns
+                os.utime(header, ns=(elf_time, elf_time + 5_000_000_000))
+                with self.assertRaisesRegex(ValueError, 'newer than the ELF'):
+                    check_assets(output, VERSION, [variant], root)
+                header.write_text(header.read_text().replace('4096', '2304'), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'sdkconfig.h.*CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE'):
+                    check_assets(output, VERSION, [variant], root)
+                write_build(build, variant)
+                metadata = build / 'project_description.json'
+                metadata.write_text(metadata.read_text().replace(f'{project}.bin', '../other.bin'), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'project_description.json'):
+                    check_assets(output, VERSION, [variant], root)
+
+    def test_factory_requires_a_complete_s3_bootloader_even_without_build_root(self):
+        variant = 'panels3'
+        with tempfile.TemporaryDirectory(prefix='betta-s3-boot-') as tmp:
+            root = Path(tmp)
+            build = root / variant
+            build.mkdir()
+            output = root / 'dist'
+            output.mkdir()
+            app = write_build(build, variant)
+            boot = esp_image(9, second_segment=b'abcd')
+            # Keep the digest correct after damaging the XOR checksum.
+            bad_xor = boot[:-33] + bytes([boot[-33] ^ 1])
+            bad_xor += hashlib.sha256(bad_xor).digest()
+            for broken, error in (
+                (boot[:24], 'segment length'),
+                (boot[:1] + b'\x11' + boot[2:], 'bootloader header'),
+                (boot[:23] + b'\0' + boot[24:], 'bootloader header'),
+                (boot[:28] + struct.pack('<I', 35) + boot[32:], 'segment length'),
+                (boot[:28] + struct.pack('<I', 0x8000) + boot[32:], 'segment length'),
+                (boot[:68] + struct.pack('<I', 0x8000) + boot[72:], 'segment length'),
+                (bad_xor, 'bootloader checksum'),
+                (boot[:-32], 'bootloader digest'),
+                (boot[:-1] + bytes([boot[-1] ^ 1]), 'bootloader digest'),
+                (boot + b'\x00', 'unexpected data after the bootloader'),
+            ):
+                with self.subTest(error=error, length=len(broken)):
+                    write_s3_assets(output, variant, app, broken)
+                    with self.assertRaisesRegex(ValueError, error):
+                        check_assets(output, VERSION, [variant])
+
+    def test_local_bootloader_match_allows_only_esptool_flash_header_updates(self):
+        def reheader(boot, params):
+            updated = boot[:2] + params + boot[4:-32]
+            return updated + hashlib.sha256(updated).digest()
+
+        for variant in ('panels3', 'panels3-ws4'):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix='betta-s3-boot-') as tmp:
+                root = Path(tmp)
+                output = root / 'dist'
+                output.mkdir()
+                build = root / variant
+                build.mkdir()
+                app = write_build(build, variant)
+                source = build / 'bootloader/bootloader.bin'
+                boot = esp_image(9, extra=b'ABCD')
+                # The merged flash parameters are DIO, 16 MiB and 80 MHz.
+                source.write_bytes(reheader(boot, b'\x00\x30'))
+                write_s3_assets(output, variant, app, boot)
+                check_assets(output, VERSION, [variant], root)
+                write_s3_assets(output, variant, app, reheader(boot, b'\x02\x40'))
+                with self.assertRaisesRegex(ValueError, 'flash parameters disagree'):
+                    check_assets(output, VERSION, [variant], root)
+                # A different, independently valid image of the same length and chip.
+                write_s3_assets(output, variant, app, esp_image(9, extra=b'DCBA'))
+                check_assets(output, VERSION, [variant])
+                with self.assertRaisesRegex(ValueError, 'packaged bootloader differs'):
+                    check_assets(output, VERSION, [variant], root)
+                write_s3_assets(output, variant, app, boot)
+                source.write_bytes(boot[:-1] + bytes([boot[-1] ^ 1]))
+                with self.assertRaisesRegex(ValueError, 'bootloader digest'):
+                    check_assets(output, VERSION, [variant], root)
+
+
+def esp_image(chip, project=None, *, version=VERSION, flash_mb=16, elf=b'synthetic ELF', extra=b'', second_segment=b''):
     header = bytearray(24)
     header[0:2] = b'\xe9\x01'
-    header[3] = (4 if flash_mb == 16 else 5) << 4
+    header[2] = 2
+    header[3] = ((4 if flash_mb == 16 else 5) << 4) | 15
     header[12:14] = chip.to_bytes(2, 'little')
     header[23] = 1
-    data = (struct.pack('<I12x32s32s176x', 0xABCD5432, version.encode(), project.encode())
+    data = (struct.pack('<I12x32s32s64x32s80x', 0xABCD5432, version.encode(), project.encode(), hashlib.sha256(elf).digest())
             if project else bytes(32))
+    data += extra
     image = header + struct.pack('<II', 0x3C000020 if chip == 9 else 0x40000020, len(data)) + data
-    image += bytes(15 - len(image) % 16) + bytes([reduce(xor, data, 0xEF)])
+    if second_segment:
+        image[1] = 2
+        image += struct.pack('<II', 0x403C8700, len(second_segment)) + second_segment
+    image += bytes(15 - len(image) % 16) + bytes([reduce(xor, data + second_segment, 0xEF)])
     return bytes(image) + hashlib.sha256(image).digest()
 
 
@@ -129,18 +307,12 @@ class ReleasePackagingTests(unittest.TestCase):
                 project = PROJECTS[variant]
                 chip, boot_offset = (9, '0x0') if variant in ('panels3', 'panels3-ws4') else (18, '0x2000')
                 flash_mb = 16 if variant in PARTITIONS else 32
-                if chip == 9:
-                    (build / 'config').mkdir()
-                    (build / 'config/sdkconfig.json').write_text(json.dumps(s3_config(variant)))
-                (build / 'project_description.json').write_text(json.dumps({
-                    'project_version': VERSION, 'target': 'esp32s3' if chip == 9 else 'esp32p4',
-                    'project_name': project, 'app_bin': f'{project}.bin',
-                }))
+                write_build(build, variant)
+                bootloader = 'bootloader/bootloader.bin' if chip == 9 else 'bootloader.bin'
                 (build / 'flash_args').write_text(f'--flash-mode dio --flash-freq 80m --flash-size {flash_mb}MB\n'
-                                                  f'{boot_offset} bootloader.bin\n0x8000 partitions.bin\n'
+                                                  f'{boot_offset} {bootloader}\n0x8000 partitions.bin\n'
                                                   f'0x20000 {project}.bin\n0xf000 ota-data.bin\n')
-                (build / f'{project}.bin').write_bytes(esp_image(chip, project, flash_mb=flash_mb))
-                (build / 'bootloader.bin').write_bytes(esp_image(chip, flash_mb=flash_mb))
+                (build / bootloader).write_bytes(esp_image(chip, flash_mb=flash_mb))
                 (build / 'partitions.bin').write_bytes(partition_table(variant))
                 (build / 'ota-data.bin').write_bytes(b'\xff' * 0x2000)
                 if model is not None:
@@ -224,6 +396,8 @@ class ReleasePackagingTests(unittest.TestCase):
                 ('panels3', 'LCD_RGB_RESTART_IN_VSYNC'),
                 ('panels3', 'ESP_CONSOLE_UART_DEFAULT'),
                 ('panels3', 'SPIRAM_MODE_OCT'),
+                ('panels3', 'SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY'),
+                ('panels3', 'ESP_SYSTEM_EVENT_TASK_STACK_SIZE'),
                 ('panels3', 'ESP_HOSTED'),
             ):
                 with self.subTest(variant=variant, key=key):

@@ -28,6 +28,7 @@
 #include "drivers/display_init.h"
 #include "drivers/display_policy.h"
 #include "ha/ha_model.h"
+#include "net/wifi_csi.h"
 #include "settings/night_mode.h"
 #include "settings/runtime_settings.h"
 #include "ui/theme/ui_typography.h"
@@ -604,7 +605,7 @@ bool ui_display_protection_reload(void)
 
 void ui_display_protection_poll(void)
 {
-    if (!s_ready || s_overlay == NULL)
+    if (!s_ready)
     {
         return;
     }
@@ -627,7 +628,15 @@ void ui_display_protection_poll(void)
             hide_overlay();
         }
     }
-    if (strcmp(s_settings.hardware_saver_mode, "disabled") == 0)
+#if APP_WIFI_CSI
+    if (!s_touch_pending)
+    {
+        wifi_csi_display_tick(s_state != SAVER_ACTIVE ? hide_overlay : NULL);
+        activity = __atomic_load_n(&s_last_activity_ms, __ATOMIC_RELAXED);
+        now = now_ms();
+    }
+#endif
+    if (s_overlay == NULL || strcmp(s_settings.hardware_saver_mode, "disabled") == 0)
     {
         return;
     }

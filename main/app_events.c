@@ -7,7 +7,7 @@
  */
 #include "app_events.h"
 
-#if CONFIG_APP_PANEL_S3_WS4
+#if CONFIG_APP_PANEL_VARIANT_S3_480
 #  include "esp_attr.h"
 #endif
 #include "esp_log.h"
@@ -31,7 +31,7 @@ esp_err_t app_events_init(void)
     {
         return ESP_OK;
     }
-#if CONFIG_APP_PANEL_S3_WS4
+#if CONFIG_APP_PANEL_VARIANT_S3_480
     /* Only tasks copy events. Keep the FreeRTOS control block in internal RAM. */
     static StaticQueue_t control;
     static EXT_RAM_BSS_ATTR uint8_t storage[APP_EVENT_QUEUE_LENGTH * sizeof(app_event_t)];

@@ -45,6 +45,7 @@ class OfflineNetworkTest(unittest.TestCase):
 
     def start(self, variant='panel86-v1', scenario='dhcp', *, wired=False, reset=True, manual=True):
         self.stop()
+        self.csi_supported = variant in ('panels3', 'panels3-ws4')
         self.server = build_server(0, variant, state_path=self.path, reset=reset, network_scenario=scenario,
                                    panel10_ethernet=wired, manual_clock=manual, language='zh-cn')
         self.assertEqual(self.server.server_address[0], '127.0.0.1')
@@ -72,7 +73,8 @@ class OfflineNetworkTest(unittest.TestCase):
 
     def network(self):
         result = self.request(STATUS)
-        self.assertEqual(set(result), {'network', 'ok'})
+        self.assertEqual(set(result), {'network', 'ok', 'wifi_csi_available'})
+        self.assertIs(result['wifi_csi_available'], self.csi_supported)
         self.assertTrue(result['ok'])
         return result['network']
 

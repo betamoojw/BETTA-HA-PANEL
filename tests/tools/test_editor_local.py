@@ -59,6 +59,34 @@ class LocalCapacityHandlerTest(unittest.TestCase):
         handler.rfile = io.BytesIO(raw)
         return handler.do_GET() if method == 'GET' else handler.mutation()
 
+    def test_csi_settings_and_local_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for board in ('panels3', 'panels3-ws4', 'panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'tab5', 'paneljc', 'paneljc-v2'):
+                with self.subTest(board=board):
+                    handler = self.handler(board, directory)
+                    features = self.request(handler, '/api/version')[1]['capabilities']['features']
+                    path = '/api/settings'
+                    supported = board in ('panels3', 'panels3-ws4')
+                    self.assertEqual(features['wifi_csi'], supported)
+                    initial = self.request(handler, path)[1]
+                    self.assertEqual('wifi_csi' in initial, supported)
+                    self.assertEqual(initial.get('wifi_csi_available', False), supported)
+                    poll = self.request(handler, path + '?network_only=1')[1]
+                    self.assertIs(poll['wifi_csi_available'], supported)
+                    self.assertNotIn('wifi_csi', poll)
+                    options = dict(enabled=True, sensitivity=9, hold_seconds=60, night_wake=True)
+                    result = self.request(handler, path, 'PUT', {'wifi_csi': options})
+                    if not supported:
+                        self.assertEqual(result[0], 400)
+                        continue
+                    self.assertEqual(result[0], 200)
+                    self.assertEqual(initial['wifi_csi_status']['state'], 'off')
+                    for invalid in ({'sensitivity': True}, {'hold_seconds': 3}, {'enabled': 1}, {'night_wake': 'yes'}):
+                        self.assertEqual(self.request(handler, path, 'PUT', {'wifi_csi': invalid})[0], 400)
+                    saved = self.request(self.handler(board, directory), path)[1]
+                    self.assertEqual(saved['wifi_csi'], options)
+                    self.assertEqual(saved['wifi_csi_status']['state'], 'waiting')
+
     def test_default_board_capabilities_and_external_camera_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             for variant in ('panel4', 'panel86-v1', 'panel86-v3', 'panel10', 'paneljc', 'paneljc-v2', 'tab5', 'panels3', 'panels3-ws4'):

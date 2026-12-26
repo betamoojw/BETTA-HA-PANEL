@@ -229,6 +229,21 @@ SDIO_REG_RECOVERY = SDIO_REG_FAILURE.replace(
 )
 
 
+# ESP-Hosted 3.1.0 hands the peer-data copy to the event dispatcher only
+# when the post succeeds. Keep the original path for all other profiles.
+PEER_DATA_POST = """    esp_event_post(EH_HOST_EVENT,
+                             (int32_t)EH_HOST_EVENT_PEER_DATA_RX,
+                             &evt, sizeof(evt), 0);"""
+CSI_PEER_DATA_POST = """#if CONFIG_ESP_HOSTED_HOST_FEAT_PEER_DATA && CONFIG_APP_PANEL_VARIANT_4INCH_720
+    /* BETTA: a full event queue drops the sample before the dispatcher takes ownership. */
+    if (esp_event_post(EH_HOST_EVENT, (int32_t)EH_HOST_EVENT_PEER_DATA_RX, &evt, sizeof(evt), 0) != ESP_OK) {
+        free(data_copy);
+    }
+#else
+""" + PEER_DATA_POST + """
+#endif"""
+
+
 # (component directory, file inside it, what, edit function, its arguments[, optional: the place may not exist])
 PATCHES = [
     # A DNS label is at most 63 bytes even after conflict resolution. The
@@ -280,6 +295,9 @@ PATCHES = [
     ("espressif__esp_hosted", "host/eh_host_config/include/eh_host_port_master_config.h",
      "esp_hosted: SDIO byte mode TX (workaround for esp-hosted-mcu#167), all P4 variants",
      replace, ("#define EH_HOST_PORT_SDIO_TX_BLOCK_ONLY_XFER (1)", "#define EH_HOST_PORT_SDIO_TX_BLOCK_ONLY_XFER (0)")),
+    ("espressif__esp_hosted", "host/features/eh_host_feat_peer_data/src/eh_host_peer_data.c",
+     "Wi-Fi CSI: release a dropped Hosted peer-data copy",
+     replace, (PEER_DATA_POST, CSI_PEER_DATA_POST)),
     ("espressif__esp_hosted", "host/mcu/eh_host_mcu_transport/src/eh_host_bus_sdio.c",
      "panel86-v1: let bounded C6 bring-up handle a pre-INIT SDIO register timeout",
      replace, (SDIO_REG_FAILURE, SDIO_REG_RECOVERY)),

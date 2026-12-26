@@ -10,6 +10,11 @@
 
 /* Switch the lightweight driver support queries without running any peripheral or HTTP server. */
 static bool ambient, output, automatic, sound;
+#ifdef EXPECT_WIFI_CSI
+static const bool csi = true;
+#else
+static const bool csi = false;
+#endif
 bool display_orientation_supported(void) { return true; }
 bool display_orientation_auto_supported(void) { return automatic; }
 bool ambient_camera_available(void) { return ambient; }
@@ -69,6 +74,8 @@ static void manifest(void)
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "wifi_ipv4")) == APP_NETWORK_WIFI);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "ethernet_ipv4")) == APP_NETWORK_ETHERNET);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "wifi_ap")) == APP_NETWORK_AP);
+    assert(cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(f, "wifi_csi")));
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "wifi_csi")) == csi);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "ambient_camera")) == ambient);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "auto_brightness")) == ambient);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "presence_detection")) == ambient);
@@ -110,10 +117,34 @@ static void layout_bindings(void)
     cJSON_Delete(external);
 }
 
+static void csi_settings(void)
+{
+    runtime_settings_t old = {.wifi_ipv4.enabled = true, .wifi_csi = wifi_csi_settings_defaults()}, edit = old;
+    edit.wifi_csi.enabled = true;
+    if (!csi)
+    {
+        assert(device_capabilities_settings_error(&old, &edit));
+        edit = old;
+        assert(!device_capabilities_settings_error(&old, &edit));
+        return;
+    }
+    /* A CSI-capable build can retain preferences without a live radio lease. */
+    assert(!device_capabilities_settings_error(&old, &edit));
+    old = edit;
+    edit.wifi_ipv4.enabled = false;
+    assert(!device_capabilities_settings_error(&old, &edit)); /* Dormant settings are retained. */
+    old = edit;
+    edit.wifi_csi.night_wake = true;
+    assert(device_capabilities_settings_error(&old, &edit));
+    edit.wifi_ipv4.enabled = true;
+    assert(!device_capabilities_settings_error(&old, &edit));
+}
+
 int main(void)
 {
     manifest();
     manifest_allocation_failures();
+    csi_settings();
     runtime_settings_t old = {.hardware_presence_sensitivity = 5, .sound_volume = 60}, edit = old;
     edit.hardware_active_brightness_percent = 70;
     assert(!device_capabilities_settings_error(&old, &edit));

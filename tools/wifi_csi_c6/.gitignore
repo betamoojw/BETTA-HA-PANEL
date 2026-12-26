@@ -1,0 +1,5 @@
+/dependencies.lock
+/managed_components/
+/build/
+/sdkconfig
+/sdkconfig.old

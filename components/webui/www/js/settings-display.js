@@ -293,6 +293,7 @@ function syncDisplayFields() {
   if (el.settingsPresenceFields) el.settingsPresenceFields.hidden = deviceCapability("presence_detection") !== true ||
     !el.settingsHardwarePresenceWake?.checked;
   if (el.settingsNightPresenceRow) el.settingsNightPresenceRow.hidden = !night;
+  if (el.settingsWifiCsiNightRow) el.settingsWifiCsiNightRow.hidden = !night;
   if (!el.settingsHardwareAutoBrightness?.checked && el.settingsCameraBrightnessStatus) {
     el.settingsCameraBrightnessStatus.textContent = "";
   }

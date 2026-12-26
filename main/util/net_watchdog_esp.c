@@ -15,18 +15,24 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "lwip/ip_addr.h"
-#include "ping/ping_sock.h"
 
 #include "app_config.h"
 #include "ha/ha_client.h"
 #include "net/c6_memory.h"
 #include "net/net_mgr.h"
 #include "net/network_service.h"
+#include "net/wifi_csi.h"
 #include "net/wifi_mgr.h"
 #include "util/log_tags.h"
 #include "util/net_watchdog.h"
 #include "util/reboot_log_esp.h"
+
+#if APP_WIFI_CSI
+#  include "util/net_watchdog_probe.h"
+#else
+#  include "lwip/ip_addr.h"
+#  include "ping/ping_sock.h"
+#endif
 
 /** @brief Delay in milliseconds between policy evaluations and loopback probes. */
 #define NET_WD_POLL_MS 30000
@@ -46,14 +52,23 @@ static RTC_NOINIT_ATTR net_wd_rtc_t s_rtc;
 static net_wd_state_t s_state;
 static bool s_ha_expected;
 static volatile int s_ping_result = -1; /**< Latest gateway result: 1 answered, 0 failed, -1 unknown. */
-/** @brief Callback signal that the probe session ended, independent of whether it got a reply. */
-static volatile bool s_ping_done;
 /** @brief A reply on this connection makes later gateway silence meaningful. */
 static bool s_ping_ever_ok;
 /** @brief Uptime seconds of the latest probe start; initialized early enough to allow an immediate probe. */
 static int64_t s_last_ping_s = -1000;
 static net_wd_decision_t s_last_decision = NET_WD_OK;
 static int s_http_result = -1; /**< Latest loopback result, kept separate from network and gateway status. */
+
+#if APP_WIFI_CSI
+/** @brief Bound the default-route probe even while CSI receives continuous Wi-Fi gateway replies. */
+static void ping_gateway(void)
+{
+    uint32_t gateway = 0;
+    s_ping_result = net_mgr_get_gateway(&gateway) ? net_watchdog_probe(gateway, &s_ping_ever_ok) : -1;
+}
+#else
+/** @brief Callback signal that the probe session ended, independent of whether it got a reply. */
+static volatile bool s_ping_done;
 
 /** @brief Record a reply and qualify the current gateway for transport failure detection. */
 static void ping_success(esp_ping_handle_t hdl, void *args)
@@ -62,14 +77,6 @@ static void ping_success(esp_ping_handle_t hdl, void *args)
     (void) args;
     s_ping_result = 1;
     s_ping_ever_ok = true;
-}
-
-/** @brief Record a failed echo without forgetting a previous successful echo. */
-static void ping_timeout(esp_ping_handle_t hdl, void *args)
-{
-    (void) hdl;
-    (void) args;
-    s_ping_result = 0;
 }
 
 /** @brief Let the polling task clean up the completed session. */
@@ -96,7 +103,7 @@ static void ping_gateway(void)
     config.data_size = 16;
     config.task_stack_size = 3072;
     ip_addr_set_ip4_u32(&config.target_addr, gateway);
-    const esp_ping_callbacks_t callbacks = {.on_ping_success = ping_success, .on_ping_timeout = ping_timeout, .on_ping_end = ping_end};
+    const esp_ping_callbacks_t callbacks = {.on_ping_success = ping_success, .on_ping_end = ping_end};
     esp_ping_handle_t session = NULL;
     s_ping_done = false;
     s_ping_result = 0; /* stays 0 unless a reply arrives */
@@ -113,6 +120,7 @@ static void ping_gateway(void)
     esp_ping_stop(session);
     esp_ping_delete_session(session);
 }
+#endif
 
 /** @brief Probe the local server over loopback to distinguish it from a failed network link.
  * @return 1 for the expected status, 0 for a failed request, or -1 when the client cannot be created.

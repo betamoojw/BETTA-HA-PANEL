@@ -170,6 +170,16 @@ Builds reject old sdkconfigs with these enabled. Reconfiguration alone retains s
 Preserve the ELF and sdkconfig, move `build/panels3` aside, rebuild from defaults and compare before
 reapplying essential overrides.
 
+Both S3 presets enable Wi-Fi CSI in fresh builds. CSI requires
+`CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y` on S3. Eligible network data, HA client state
+and event queue storage use PSRAM to leave room for the HTTP task in internal RAM.
+Keep `CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096` in both S3 presets. The previous 2304-byte
+setting left 16 bytes free on a Guition running CSI before an OTA and the event task overflowed.
+Native S3 CSI builds reject smaller event stacks. Both standard S3 release profiles require CSI
+when validating the generated configuration. A development build can still opt out.
+For motion-wake tests, confirm `CONFIG_ESP_WIFI_CSI_ENABLED=y` in the selected build's
+`sdkconfig`. Older configurations can leave the driver off. Motion wake defaults to off in the editor.
+
 ```bash
 scripts/build.sh panels3 build
 scripts/build.sh panels3 -p <port> flash monitor

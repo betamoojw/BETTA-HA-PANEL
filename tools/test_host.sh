@@ -9,7 +9,8 @@ set -eu
 cd "$(dirname "$0")/.."
 variant="${VARIANT:-panel4}"
 cjson="managed_components/espressif__cjson/cJSON"
-panels3_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1)
+panels3_flags=(-DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_APP_PANEL_VARIANT_S3_480=1
+               -DCONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=1 -DCONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096)
 panel86_flags=(-DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1 -DCONFIG_APP_PANEL_86_ETH_2RO=1 -DCONFIG_APP_ETHERNET_IP101=1)
 case "$variant" in
   panels3-ws4) variant_flags=("${panels3_flags[@]}" -DCONFIG_APP_PANEL_S3_WS4=1) ;;
@@ -47,6 +48,12 @@ cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/c6_image_stubs -I tests/
   "${zlib_sources[@]}" "${zlib_libs[@]}" -o "$c6_test"
 "$c6_test"
 rm -f "$c6_test"
+
+# Replay synthetic channel profiles without a radio or FreeRTOS.
+csi_test="${TMPDIR:-/tmp}/betta-test-wifi-csi-$$"
+cc -std=c11 -Wall -Wextra -Werror -I main tests/host/test_wifi_csi.c main/net/wifi_csi_detector.c -lm -o "$csi_test"
+"$csi_test"
+rm -f "$csi_test"
 
 # Ambient sensing decisions and the OV5647 register readback need no device.
 ambient_test="${TMPDIR:-/tmp}/betta-test-ambient-$$"
@@ -87,6 +94,28 @@ cc -std=c11 -Wall -Wextra -Werror -I main "${cjson_flags[@]}" \
   tests/host/test_camera_config.c main/camera/camera_config.c main/camera/camera_motion.c main/camera/camera_image.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_camera_config"
 "$out/test_camera_config"
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host -I tests/host/stubs -I tests/host/screenshot_stubs \
+  "${panels3_flags[@]}" -DSOC_WIFI_SUPPORTED=1 -DCONFIG_ESP_WIFI_CSI_ENABLED=1 -DWIFI_CSI_TEST "${cjson_flags[@]}" \
+  tests/host/test_wifi_csi_runtime.c main/net/wifi_csi_detector.c "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_wifi_csi_runtime"
+"$out/test_wifi_csi_runtime"
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host -I tests/host/stubs -I tests/host/screenshot_stubs \
+  "${panels3_flags[@]}" -DSOC_WIFI_SUPPORTED=1 -DCONFIG_ESP_WIFI_CSI_ENABLED=1 -DWIFI_CSI_TEST \
+  tests/host/test_wifi_csi_probe.c -o "$out/test_wifi_csi_probe"
+"$out/test_wifi_csi_probe"
+
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/stubs -DWIFI_CSI_PEER_TEST \
+  -DCONFIG_ESP_HOSTED_HOST_FEAT_PEER_DATA=1 -DCONFIG_APP_PANEL_VARIANT_4INCH_720=1 \
+  tests/host/test_wifi_csi_peer.c -o "$out/test_wifi_csi_peer"
+"$out/test_wifi_csi_peer"
+cc -std=c11 -Wall -Wextra -Werror -I main tests/host/test_wifi_csi_watchdog.c -o "$out/test_wifi_csi_watchdog"
+"$out/test_wifi_csi_watchdog"
+# Compile the real conditional and callbacks without pulling in the IDF-only watchdog task.
+sed -n '/^static volatile int s_ping_result/,/^#endif/p' main/util/net_watchdog_esp.c > "$out/gateway_watchdog.inc"
+cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/stubs -I tests/host/screenshot_stubs -I "$out" \
+  "${panel86_flags[@]}" -DCONFIG_ESP_HOSTED=1 -DCONFIG_ESP_WIFI_REMOTE_ENABLED=1 \
+  -DCONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=1 tests/host/test_gateway_watchdog.c -o "$out/test_gateway_watchdog"
+"$out/test_gateway_watchdog"
+
 check_device_capabilities() {
   cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/stubs -I tests/host/screenshot_stubs "$@" "${cjson_flags[@]}" \
     tests/host/test_device_capabilities.c main/device_capabilities.c "${cjson_sources[@]}" "${cjson_libs[@]}" -o "$out/test_device_capabilities"
@@ -94,6 +123,10 @@ check_device_capabilities() {
 }
 check_device_capabilities "${variant_flags[@]}"
 if [[ "$variant" == panel4 ]]; then
+  check_device_capabilities "${panels3_flags[@]}" -DSOC_WIFI_SUPPORTED=1 -DCONFIG_ESP_WIFI_CSI_ENABLED=1 -DEXPECT_WIFI_CSI
+  check_device_capabilities "${panel86_flags[@]}" -DCONFIG_ESP_HOSTED=1 \
+    -DCONFIG_ESP_WIFI_REMOTE_ENABLED=1 -DCONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=1 \
+    -DCONFIG_ESP_HOSTED_HOST_FEAT_PEER_DATA=1 -DEXPECT_WIFI_CSI
   echo "Panel86 ETH-2RO capabilities with Ethernet and hosted Wi-Fi"
   check_device_capabilities "${panel86_flags[@]}" -DCONFIG_ESP_HOSTED=1 \
     -DCONFIG_ESP_WIFI_REMOTE_ENABLED=1 -DCONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=1
@@ -303,11 +336,15 @@ done
 cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/ws4_stubs -I tests/host/stubs \
   tests/host/test_panels3_ws4.c main/drivers/panels3_ws4.c -o "$out/test_panels3_ws4"
 for mode in v1 v23 v4 absent conflict timeout timeout-second timeout-v1 reset-error; do "$out/test_panels3_ws4" "$mode"; done
-cc -std=gnu11 -Wall -Wextra -Werror -DESP_PLATFORM -DCONFIG_APP_PANEL_VARIANT_S3_480=1 -DCONFIG_APP_PANEL_S3_WS4=1 \
-  -I tests/host/storage_stubs -I main -I tests/host/stubs "${cjson_flags[@]}" \
-  tests/host/test_ws4_setup.c main/app_events.c main/util/json_util.c main/util/net_watchdog.c \
-  "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_ws4_setup"
-"$out/test_ws4_setup"
+for profile in panels3 panels3-ws4; do
+  setup_flags=("${panels3_flags[@]}" -DCONFIG_ESP_WIFI_CSI_ENABLED=1)
+  if [[ "$profile" == panels3-ws4 ]]; then setup_flags+=(-DCONFIG_APP_PANEL_S3_WS4=1); fi
+  cc -std=gnu11 -Wall -Wextra -Werror -DESP_PLATFORM "${setup_flags[@]}" \
+    -I tests/host/storage_stubs -I main -I tests/host/stubs "${cjson_flags[@]}" \
+    tests/host/test_ws4_setup.c main/app_events.c main/util/json_util.c main/util/net_watchdog.c \
+    "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_${profile}_setup"
+  "$out/test_${profile}_setup"
+done
 # Electricity price lists: both source shapes, the regular grid, the attribute budget, day statistics and cheap windows.
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs \
   -DCONFIG_IDF_TARGET_ESP32P4=1 "${cjson_flags[@]}" \
@@ -574,7 +611,7 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main "${cjson_flags[@]}" \
 cc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g \
   -I tests/host/storage_stubs -I main -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
   tests/host/test_runtime_storage.c main/util/sha256_soft.c main/ui/text_scale.c main/settings/brightness_model.c main/util/panel_date.c main/settings/display_clock.c main/ui/theme/ui_style_registry.c \
-  main/settings/network_settings.c \
+  main/settings/network_settings.c main/settings/wifi_csi_settings.c \
   main/layout/widget_types.c \
   "${cjson_sources[@]}" "${cjson_libs[@]}" -lm -o "$out/test_runtime_storage"
 "$out/test_runtime_storage"

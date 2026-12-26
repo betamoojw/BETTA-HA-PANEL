@@ -66,6 +66,8 @@ function renderSettings() {
   const ui = settings.ui || {};
 
   fillSettingsNetworkForm(settings);
+  fillWifiCsi(settings.wifi_csi);
+  renderWifiCsiStatus();
   el.settingsHaUrl.value = ha.ws_url || "";
   el.settingsHaToken.value = "";
   if (el.settingsHaRestEnabled) {
@@ -210,9 +212,31 @@ function renderSettings() {
   renderWifiScanResults();
 }
 
+// Discovery can temporarily hide fields and change the capability generation.
+// Neither losing nor recovering the manifest is permission to discard a draft.
+async function refreshSettingsForDevice(reopen = false) {
+  const revision = networkDraftReadRevision();
+  if (!userAccess.authenticated || revision === null || networkApplyActive()) return;
+  const generation = deviceCapabilityGeneration();
+  const hadDraft = settingsHaveDraft();
+  await loadAppVersion();
+  if (!userAccess.authenticated) return;
+  const changed = generation !== deviceCapabilityGeneration();
+  if (!reopen && !changed) return;
+  if (!hadDraft && !settingsHaveDraft() && revision === networkDraftReadRevision()) {
+    await loadSettings(true);
+  } else if (changed && editor.settings && networkEnhanced()) {
+    // Resume status-only polling without refilling the form.
+    networkStatus.loaded = true;
+    updateSettingsDirty();
+    syncNetworkStatusPoll();
+  }
+}
+
 async function loadSettings(silent = false, signal) {
   const generation = deviceCapabilityGeneration();
   const networkRevision = networkStatus.revision;
+  const csiRequest = ++wifiCsiRequest;
   const draft = networkDraftReadRevision();
   const form = settingsFormSnapshot();
   const staleDraft = () => draft === null || draft !== networkDraftReadRevision() || form !== settingsFormSnapshot();
@@ -231,6 +255,10 @@ async function loadSettings(silent = false, signal) {
     }
     if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
     if (haRequest < haAccess.applied || haAccess.saving || staleDraft()) return editor.settings;
+    // Publish a new baseline only when the matching form can render in the same turn.
+    await loadI18nLanguage(settings.ui?.language || DEFAULT_UI_LANGUAGE, true, signal);
+    if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
+    if (haRequest < haAccess.applied || haAccess.saving || staleDraft()) return editor.settings;
     if (typeof settings.ha?.enabled !== "boolean" && typeof settings.time?.ha_enabled === "boolean") {
       settings.ha = { ...settings.ha, enabled: settings.time.ha_enabled, epoch: settings.time.ha_epoch };
     }
@@ -238,14 +266,12 @@ async function loadSettings(silent = false, signal) {
     if (userIsAdmin() && hardwareEdit && hardwareEdit !== settledEdit && hardwareEdit.generation === generation) {
       settings.hardware = { ...settings.hardware, ...hardwareEdit.values };
     }
+    preserveNewerWifiCsiStatus(settings, csiRequest);
     editor.settings = settings;
     networkReceiveSettings(settings, networkRevision);
     haAccess.applied = haRequest;
     haStateChanged(previous);
     receiveTimezoneClock(settings.time, clockRequest);
-    await loadI18nLanguage(editor.settings?.ui?.language || DEFAULT_UI_LANGUAGE, true, signal);
-    if (!userAccess.authenticated || generation !== deviceCapabilityGeneration()) return null;
-    if (staleDraft()) return editor.settings;
     renderSettings();
     resetSettingsDirty();
     renderRestoreNotice();
@@ -300,6 +326,7 @@ function settingsSaveFields() {
     ? [el.settingsWifiSsid, el.settingsWifiPassword, el.settingsWifiCountryCode, el.settingsWifiBssid] : [];
   return [...station,
     ...networkFormFields(),
+    ...wifiCsiSaveFields(),
     el.settingsSonosAlarmVisible, el.settingsSonosAlarmEntity, el.settingsSonosAlarmPlayer, el.settingsSonosAlarmWake,
     el.settingsHaUrl, el.settingsHaToken, el.settingsHaRestEnabled, el.settingsMqttEnabled, el.settingsMqttHost,
     el.settingsMqttPort, el.settingsMqttTls, el.settingsMqttUsername, el.settingsMqttPassword,
@@ -315,17 +342,29 @@ function settingsFormSnapshot() {
 }
 
 function settingsHaveDraft() {
-  // Disabled Wi-Fi credentials stay local and are excluded from the save payload.
-  return editor.settingsDirty || (networkSupported("wifi_ipv4") && !networkStationEnabled("settings") &&
-    (networkWifiChanged("settings") || !!el.settingsWifiPassword.value));
+  if (editor.settingsDirty) return true;
+  // A save without a manifest skips CSI. Protect that delta even after discovery
+  // recovers, excluding visible edits already submitted in a pending trial.
+  const csiSubmitted = networkStatus.settle && wifiCsiStationEnabled();
+  if (editor.settings?.wifi_csi && !csiSubmitted && wifiCsiDraft()) return true;
+  return networkSupported("wifi_ipv4") && !networkStationEnabled("settings") &&
+    (networkWifiChanged("settings") || !!el.settingsWifiPassword.value);
+}
+
+function wifiCsiSaveDeferred() {
+  return capabilityMode === "unknown" && !!editor.settings?.wifi_csi && !!wifiCsiDraft();
 }
 
 function updateSettingsDirty() {
-  editor.settingsDirty = editor.settingsBaseline !== undefined && settingsFormSnapshot() !== editor.settingsBaseline;
+  editor.settingsDirty = editor.settingsBaseline !== undefined &&
+    (settingsFormSnapshot() !== editor.settingsBaseline || wifiCsiSaveDeferred());
   if (el.saveSettingsBtn) el.saveSettingsBtn.classList.toggle("unsaved-highlight", editor.settingsDirty);
 }
 
+let settingsBaselineInputs = [];
+
 function resetSettingsDirty() {
+  settingsBaselineInputs = settingsSaveFields();
   editor.settingsBaseline = settingsFormSnapshot();
   updateSettingsDirty();
 }
@@ -477,6 +516,7 @@ async function saveSettings() {
   if (writeWifi) network.wifi = { ...network.wifi, ...wifi, ...(wifiPassword ? { password: wifiPassword } : {}) };
   const payload = {
     ...network,
+    ...wifiCsiPayload(),
     ha: {
       ws_url: haUrl,
       rest_enabled: haRestEnabled,
@@ -517,8 +557,14 @@ async function saveSettings() {
     payload.mqtt.password = mqttPassword;
   }
 
-  const fields = settingsSaveFields().map(input => [input, settingsFieldValue(input)]);
   const before = editor.settingsBaseline;
+  const skippedCsi = wifiCsiSaveDeferred();
+  const inputs = settingsSaveFields();
+  // A missing manifest hides CSI and the enhanced network controls. Retain
+  // their last saved values so undo and Save both work after rediscovery.
+  const retained = skippedCsi && settingsBaselineInputs.length ? JSON.parse(before) : null;
+  const fields = (retained ? settingsBaselineInputs : inputs).map((input, index) =>
+    [input, retained && !inputs.includes(input) ? retained[index] : settingsFieldValue(input)]);
   const generation = deviceCapabilityGeneration();
   networkDraftRevision++;
   settingsSaving = true;
@@ -551,6 +597,7 @@ async function saveSettings() {
             values[apResetIndex] = false;
           }
           confirmServiceSettings(stored, payload);
+          if (payload.wifi_csi) confirmWifiCsi(stored, payload.wifi_csi);
           fields.forEach(([input, value], index) => {
             if (input !== el.settingsHaToken && input !== el.settingsMqttPassword) return;
             values[index] = "";
@@ -562,18 +609,24 @@ async function saveSettings() {
             }
           });
           editor.settingsBaseline = JSON.stringify(values);
+          if (!retained) settingsBaselineInputs = inputs;
         }
         updateSettingsDirty();
       }
       settleDraft(confirmed);
     };
+    const reportSave = key => {
+      if (!skippedCsi) return setStatus(t(key));
+      const notice = key === "status.settings_saved" ? "" : t(key) + " ";
+      setStatus(notice + t("settings.csi.save_pending"), true);
+    };
     if (acceptNetworkSaveResult(result, settled)) {
       syncNetworkFormVisibility();
       renderNetworkDraftInfo();
-      setStatus(t(`network.apply_${result.network_apply.state}`));
+      reportSave(`network.apply_${result.network_apply.state}`);
     } else {
       settled(true);
-      setStatus(t(result?.rebooting === false ? "status.settings_saved" : "status.settings_saved_reboot"));
+      reportSave(result?.rebooting === false ? "status.settings_saved" : "status.settings_saved_reboot");
     }
   } finally {
     settingsSaving = false;

@@ -25,6 +25,7 @@ static int xSemaphoreTake(pthread_mutex_t *mutex, int ticks)
 static ha_lifecycle_t s_lifecycle;
 typedef struct { char *payload; int len; } ha_ws_rx_msg_t;
 static ha_ws_rx_msg_t queue;
+static _Atomic uint32_t s_rx_drops;
 static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER, send_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t *s_send_mutex = &send_lock;
 static struct
@@ -35,7 +36,6 @@ static struct
     int64_t missing_entities_updated_unix_ms;
     uint16_t missing_entities_total, missing_entities_count;
     char missing_entities[HA_DIAGNOSTICS_MISSING_ENTITIES_CAP][APP_MAX_ENTITY_ID_LEN];
-    _Atomic uint32_t rx_drops;
     bool authenticated, layout_needs_ha_energy, pending_energy_stats, pending_energy_prefs, light_discovery_inflight;
     bool layout_needs_weather_forecast, retry_weather_from_layout, rest_enabled;
     int64_t next_weather_forecast_retry_unix_ms;

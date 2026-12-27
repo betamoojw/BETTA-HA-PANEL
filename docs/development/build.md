@@ -40,6 +40,20 @@ the updater unpacks the image in PSRAM and verifies its length and SHA256 before
 Test with `python -m unittest discover -s tests/tools -p test_pack_c6_image.py`
 and `tools/test_host.sh` (native decoding needs zlib development files or the fetched component).
 
+**JC C6 upgrade checks.** For `paneljc` and `paneljc-v2`, run
+`python tests/tools/check_jc_c6.py <variant> release/network_adapter_esp32c6_3.1.0.bin`
+after building. The native tests replay the actual archive through the updater with in-process
+ESP-Hosted substitutes, in both default and diagnostic modes. They cover failed transfers,
+deferred updates, version queries and allocation cleanup. They cannot verify C6 flash rollback.
+
+The release check requires diagnostics off in both the effective sdkconfig and the application BIN.
+For a bench build, enable `APP_JC_C6_UPDATE_DIAGNOSTICS` in the ESP-Hosted menu of the variant's
+`menuconfig`, rebuild and append `--diagnostics` to the check. A matching C6 skips unpacking.
+In `c6_diag`, each `attempt` has its own peak of live decoded and zlib blocks in bytes. At
+`release`, both `raw` and `zlib` should be zero. Each heap pair is free/largest. DMA and internal
+RAM may overlap. The internal low-water mark covers the boot, and the stack minimum covers the task.
+Check the running version after restart in `/api/version` under `components.esp32_c6_running`.
+
 **Panel10 and both ETH-2RO profiles.** Back up existing sdkconfig, regenerate from maintained
 defaults and compare local overrides before flashing. Measure final OTA headroom directly.
 Individual savings do not add up to the finished image size. Partitions stay unchanged.

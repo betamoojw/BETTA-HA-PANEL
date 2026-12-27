@@ -35,7 +35,6 @@ if (( $# )) && [[ $# != 3 || $1 != --c6-only ]]; then
 fi
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-c6_test="$out/test_c6_image"
 zlib_dir="managed_components/espressif__zlib/zlib"
 zlib_sources=(); zlib_flags=(); zlib_libs=()
 if [ -f "$zlib_dir/inflate.c" ]; then
@@ -51,14 +50,20 @@ elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists zlib; then
 else
   echo 'zlib development files or the fetched zlib component are required' >&2; exit 2
 fi
-cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/c6_image_stubs -I tests/host/stubs \
-  "${zlib_flags[@]}" tests/host/test_c6_image.c main/net/c6_image.c main/util/sha256_soft.c \
-  "${zlib_sources[@]}" "${zlib_libs[@]}" -o "$c6_test"
-if (( $# )); then
-  "$c6_test" "$2" "$3"
-  exit 0
-fi
-"$c6_test"
+c6_args=("${@:2}")
+run_c6_test() {
+  local test=$1
+  shift
+  cc -std=c11 -Wall -Wextra -Werror "$@" -I "$out" -I main -I tests/host/c6_image_stubs -I tests/host/stubs \
+    "${zlib_flags[@]}" "tests/host/$test.c" main/net/c6_image.c main/util/sha256_soft.c \
+    "${zlib_sources[@]}" "${zlib_libs[@]}" -o "$out/$test"
+  "$out/$test" "${c6_args[@]}"
+}
+run_c6_test test_c6_image
+python3 tests/host/extract_c6_update.py > "$out/c6_update.inc"
+run_c6_test test_c6_update
+run_c6_test test_c6_update -DCONFIG_APP_JC_C6_UPDATE_DIAGNOSTICS=1 -I tests/host/c6_image_stubs/diag
+if (( $# )); then exit 0; fi
 
 # Replay synthetic channel profiles without a radio or FreeRTOS.
 csi_test="${TMPDIR:-/tmp}/betta-test-wifi-csi-$$"

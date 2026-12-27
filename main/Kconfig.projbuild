@@ -287,6 +287,14 @@ config APP_HOSTED_AUTO_UPDATE_C6_FW
         firmware image whenever running C6 firmware differs from host version,
         including 0.0.0/unknown coprocessor firmware recovery.
 
+config APP_JC_C6_UPDATE_DIAGNOSTICS
+    bool "Trace JC C6 update memory use"
+    depends on APP_PANEL_VARIANT_10INCH_JC && APP_HOSTED_AUTO_UPDATE_C6_FW
+    default n
+    help
+        Log P4 heap snapshots, decoder allocations and task stack headroom
+        during C6 updates. This does not force an update.
+
 endmenu
 
 menu "Home Assistant"

@@ -66,21 +66,49 @@ class JCArchiveTest(unittest.TestCase):
         app.write_bytes(bytes(80) + project.encode().ljust(32, b"\0") + b"BC6Z" + self.packed)
         commands = [{"file": "/repo/main/net/wifi_mgr.c", "command": "cc -DAPP_HAVE_HOSTED_C6_FW_IMAGE=1 " + flags}]
         (build / "compile_commands.json").write_text(json.dumps(commands), encoding="utf-8")
+        (build / "config").mkdir(exist_ok=True)
+        (build / "config/sdkconfig.json").write_text('{"APP_JC_C6_UPDATE_DIAGNOSTICS": false}', encoding="utf-8")
         return build, archive, app
+
+    @patch("check_jc_c6.print")
+    def test_diagnostic_config_and_binary_must_match_requested_mode(self, _print):
+        for variant in ("paneljc", "paneljc-v2"):
+            build, _, app = self.build(variant)
+            config = build / "config/sdkconfig.json"
+            normal = app.read_bytes()
+            app.write_bytes(normal + b"c6_diag\0")
+            with self.assertRaisesRegex(ValueError, "diagnostics"):
+                check_build(build, variant, image())
+            config.write_text('{"APP_JC_C6_UPDATE_DIAGNOSTICS": true}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "diagnostics"):
+                check_build(build, variant, image())
+            check_build(build, variant, image(), diagnostics=True)
+            app.write_bytes(normal)
+            with self.assertRaisesRegex(ValueError, "diagnostics"):
+                check_build(build, variant, image(), diagnostics=True)
+            config.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "diagnostics"):
+                check_build(build, variant, image())
 
     @patch("check_jc_c6.print")
     def test_both_revisions_use_their_own_archive_and_require_native_comparison(self, _print):
         marker = "C6 native decode: 1024 bytes match the original byte for byte\n"
+        default = "C6 OTA simulation: all scenarios passed (default, 1024 bytes)\n"
+        diagnostics = "C6 OTA simulation: all scenarios passed (diagnostics, 1024 bytes)\n"
         for variant in ("paneljc", "paneljc-v2"):
             _, archive, _ = self.build(variant)
             with self.subTest(variant=variant), patch("check_jc_c6.subprocess.run") as run:
-                run.return_value.stdout = marker
+                run.return_value.stdout = marker + default + diagnostics
                 verify(variant, self.source, self.root)
                 self.assertEqual(run.call_args.args[0][-3:], ["--c6-only", archive.as_posix(), self.source.as_posix()])
                 self.assertTrue(run.call_args.kwargs["check"])
                 for output in ("C6 archive: 64 checks passed\n", marker * 2):
                     run.return_value.stdout = output
                     with self.assertRaisesRegex(ValueError, "native C6 comparison"):
+                        verify(variant, self.source, self.root)
+                for output in (default, diagnostics, default * 2 + diagnostics, default + diagnostics.replace("1024", "4096")):
+                    run.return_value.stdout = marker + output
+                    with self.assertRaisesRegex(ValueError, "C6 OTA simulation"):
                         verify(variant, self.source, self.root)
                 run.side_effect = subprocess.CalledProcessError(1, "decoder")
                 with self.assertRaises(subprocess.CalledProcessError):

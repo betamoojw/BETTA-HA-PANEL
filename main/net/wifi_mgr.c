@@ -919,6 +919,7 @@ static void hosted_release_embedded_c6_fw(const uint8_t *data)
 {
 #    if APP_HOSTED_C6_FW_COMPRESSED
     heap_caps_free((void *) data);
+    c6_image_trace_released();
 #    else
     (void) data;
 #    endif
@@ -1153,6 +1154,7 @@ static void wifi_mgr_maybe_auto_update_c6_fw(const esp_hosted_coprocessor_fwver_
     ui_boot_splash_set_status("Please wait...");
     ui_boot_splash_set_progress(0);
 
+    c6_image_trace("begin", 0);
     esp_err_t err = esp_hosted_slave_ota_begin();
     if (err != ESP_OK)
     {
@@ -1174,9 +1176,16 @@ static void wifi_mgr_maybe_auto_update_c6_fw(const esp_hosted_coprocessor_fwver_
             ui_boot_splash_set_status("C6 update write failed");
             ui_boot_splash_hide();
             (void) esp_hosted_slave_ota_end();
+            c6_image_trace("write_failed", offset);
             goto release_image;
         }
         offset += chunk_len;
+#    if CONFIG_APP_JC_C6_UPDATE_DIAGNOSTICS
+        if (offset - chunk_len < fw_len / 2 && offset >= fw_len / 2)
+        {
+            c6_image_trace("transfer", offset);
+        }
+#    endif
         uint8_t progress = (uint8_t) ((offset * 100U) / fw_len);
         if (progress != last_progress)
         {
@@ -1186,6 +1195,7 @@ static void wifi_mgr_maybe_auto_update_c6_fw(const esp_hosted_coprocessor_fwver_
     }
 
     err = esp_hosted_slave_ota_end();
+    c6_image_trace(err == ESP_OK ? "end" : "end_failed", offset);
     if (err != ESP_OK)
     {
         ESP_LOGW(TAG_WIFI, "esp_hosted_slave_ota_end failed: %s", esp_err_to_name(err));
@@ -1198,6 +1208,7 @@ static void wifi_mgr_maybe_auto_update_c6_fw(const esp_hosted_coprocessor_fwver_
     if (activate_supported)
     {
         err = esp_hosted_slave_ota_activate();
+        c6_image_trace(err == ESP_OK ? "activate" : "activate_failed", offset);
         if (err != ESP_OK)
         {
             ESP_LOGW(TAG_WIFI, "esp_hosted_slave_ota_activate failed: %s", esp_err_to_name(err));

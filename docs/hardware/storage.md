@@ -57,10 +57,10 @@ Settings publish a new generation only after its complete secret record is commi
 `main/CMakeLists.txt` embeds `release/network_adapter_esp32c6_<version>.bin` in the P4 app.
 The 3.1.0 artifact fetched on 2026-11-23 is 1,472,016 bytes, SHA256
 `4ac31b47eb3bf7e239e657173dcb317433a2cc7799a4ec518aeda9856d06d614`.
-Tab5, Panel10 and both ETH-2RO profiles use BC6Z. The compressed artifact above is 869,719 bytes.
-Only an actual C6 update needs the contiguous 1,472,016-byte PSRAM buffer and temporary
-zlib state. The updater checks the decoded length and SHA256 before transfer and frees the
-buffer on success or failure. Other profiles embed the raw image.
+Tab5, Panel10, both JC revisions and both ETH-2RO profiles use BC6Z (869,719 bytes for this image).
+If the C6 version differs or cannot be read at startup, checking this image needs a contiguous
+1,472,016-byte PSRAM buffer and temporary zlib state. The updater verifies length and SHA256
+before transfer and frees the buffer even if it skips or defers the update. Panel4 embeds the raw image.
 An earlier local 3.1.0 artifact was 1,385,536 bytes; that is a historical measurement,
 not the current payload budget. Release assets can change under the same version name:
 verify the file hash against the [build instructions](../development/build.md#set-up).

@@ -719,8 +719,8 @@ endif()
 
 if(HOSTED_C6_FW_BIN)
     set(HOSTED_C6_FW_EMBED "${HOSTED_C6_FW_EMBED_DIR}/hosted_c6_fw.bin")
-    # Tab5 and the voice profiles already link zlib. Unpack only for a C6 update.
-    if(CONFIG_APP_FEATURE_VOICE_ASSISTANT OR CONFIG_APP_PANEL_VARIANT_TAB5_1280)
+    # These boards already link zlib. Matching C6 versions skip decompression.
+    if(CONFIG_APP_FEATURE_VOICE_ASSISTANT OR CONFIG_APP_PANEL_VARIANT_TAB5_1280 OR CONFIG_APP_PANEL_VARIANT_10INCH_JC)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${HOSTED_C6_FW_BIN}" "${CMAKE_SOURCE_DIR}/tools/pack_c6_image.py")
         execute_process(COMMAND "${PYTHON}" "${CMAKE_SOURCE_DIR}/tools/pack_c6_image.py"

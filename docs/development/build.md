@@ -34,10 +34,10 @@ shasum -a 256 release/network_adapter_esp32c6_3.1.0.bin   # 4ac31b47eb3bf7e239e6
 
 P4 builds embed it for SDIO updates. If missing, the build warns and skips the updater
 ([adapter policy](https://github.com/andre68723/BETTA-HA-PANEL/blob/main/release/README.md#esp-hosted-c6-firmware-source)).
-On `tab5`, `panel10`, `panel86-v1` and `panel86-v3`, `tools/pack_c6_image.py` validates and losslessly
-compresses it. Only a version mismatch triggers PSRAM expansion. The updater verifies exact length
-and SHA256 before transfer and frees the buffer on success or failure. Other profiles keep their
-existing embedding. Test with `python -m unittest discover -s tests/tools -p test_pack_c6_image.py`
+On Tab5, Panel10, both JC revisions and both ETH-2RO profiles, `tools/pack_c6_image.py` validates
+and losslessly compresses the image. If the C6 version differs or cannot be read at startup,
+the updater unpacks the image in PSRAM and verifies its length and SHA256 before transfer.
+Test with `python -m unittest discover -s tests/tools -p test_pack_c6_image.py`
 and `tools/test_host.sh` (native decoding needs zlib development files or the fetched component).
 
 **Panel10 and both ETH-2RO profiles.** Back up existing sdkconfig, regenerate from maintained

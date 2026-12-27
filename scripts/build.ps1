@@ -17,10 +17,12 @@ if ($Variant -in 'panels3', 'panels3-ws4') {
     if ($Variant -eq 'panels3-ws4') { $defaults += ';config/sdkconfig.defaults.panels3-ws4' }
 } elseif ($Variant -match '^panel86-(v[13])$') {
     $defaults = 'config/sdkconfig.defaults;config/sdkconfig.defaults.panel4;config/sdkconfig.defaults.panel86.' + $Matches[1]
-    # The ETH-2RO component include paths exceed the Windows process command-line limit.
-    $IdfArguments = @('-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON') + $IdfArguments
 } elseif ($Variant -eq 'paneljc-v2') {
     $defaults = 'config/sdkconfig.defaults;config/sdkconfig.defaults.paneljc;config/sdkconfig.defaults.paneljc.v2'
+}
+if ($Variant -in 'panel10', 'panel86-v1', 'panel86-v3') {
+    # The generated ELF target's include paths can exceed the Windows command-line limit.
+    $IdfArguments = @('-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON') + $IdfArguments
 }
 if ($env:EXTRA_DEFAULTS) { $defaults += ';' + $env:EXTRA_DEFAULTS }
 if (-not $env:IDF_PATH -or -not $env:IDF_PYTHON_ENV_PATH) {

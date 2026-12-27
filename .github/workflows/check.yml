@@ -70,6 +70,14 @@ jobs:
           $env:GIT_CONFIG_KEY_0 = 'core.attributesFile'
           $env:GIT_CONFIG_VALUE_0 = "$env:RUNNER_TEMP/knx.gitattributes"
           'components/esp_knx_ip/** text=auto eol=crlf' | Set-Content $env:GIT_CONFIG_VALUE_0 -Encoding ascii
+          # Optional camera dependencies trigger a fresh solve. Pin registry packages before either pass.
+          $env:IDF_COMPONENT_CONSTRAINTS = @'
+          from pathlib import Path
+          from ruamel.yaml import YAML
+          deps = YAML(typ="safe").load(Path("dependencies.lock.panel10"))["dependencies"]
+          print(";".join(f"{name}=={dep['version']}" for name, dep in deps.items() if dep["source"]["type"] == "service"))
+          '@ | python -
+          if ($LASTEXITCODE -or !$env:IDF_COMPONENT_CONSTRAINTS) { throw 'Cannot load Panel10 constraints' }
           ./scripts/build.ps1 panel10 reconfigure
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/build.ps1 panel10 reconfigure build

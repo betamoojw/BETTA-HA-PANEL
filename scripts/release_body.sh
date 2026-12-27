@@ -25,15 +25,15 @@ The changes are listed in the [release notes]($docs/release-notes.md); installat
 
 ## Images
 
-| Variant | Hardware | Status |
+| Variant | Hardware | Prior device coverage |
 | --- | --- | --- |
 | \`panel4\` | Waveshare ESP32-P4-WIFI6-Touch-LCD-4B | maintainer device |
-| \`panel86-v1\` / \`panel86-v3\` | Waveshare ESP32-P4-86-Panel-ETH-2RO, P4 v1.x / v3.x respectively | compile-checked only |
+| \`panel86-v1\` / \`panel86-v3\` | Waveshare ESP32-P4-86-Panel-ETH-2RO, P4 v1.x / v3.x respectively | [P4 v1.3 boot, Ethernet and touch]($docs/development/panel86-ethernet-boot-validation.md). P4 v3.x compile-checked only. |
 | \`paneljc\` | Guition JC8012P4A1 "V1" | maintainer device |
 | \`tab5\` | M5Stack Tab5 | maintainer device |
-| \`panel10\` | Waveshare 10.1-inch | **compile-checked only, testers wanted** |
+| \`panel10\` | Waveshare 10.1-inch | [Boot, Wi-Fi, display and touch]($docs/hardware/panel10.md) |
 | \`paneljc-v2\` | Guition JC8012P4A1 V2 | **compile-checked only, testers wanted** |
-| \`panels3-ws4\` | Waveshare ESP32-S3-Touch-LCD-4 (touch, 16 MiB flash, GT911) | V2/V3 startup display checked on one unit. Wi-Fi setup still unverified. |
+| \`panels3-ws4\` | Waveshare ESP32-S3-Touch-LCD-4 (touch, 16 MiB flash, GT911) | Startup display, [Wi-Fi setup and editor access]($docs/development/panels3-ws4-wifi-validation.md) checked on one V2/V3 unit. |
 | \`panels3\` | Guition ESP32-S3-4848S040 (16 MiB flash, GT911) | ESP32-S3 rev 0.2: brightness persistence and external camera binding checked |
 
 Use \`*.factory.bin\` for a first USB installation and \`*.ota.bin\` for an update from the panel. Verify downloads with

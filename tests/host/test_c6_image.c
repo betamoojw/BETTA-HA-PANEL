@@ -47,6 +47,10 @@ static uint8_t *read_file(const char *name, size_t *size)
 }
 int main(int argc, char **argv)
 {
+    if (argc != 1 && argc != 3) {
+        fprintf(stderr, "Expected either no arguments or ARCHIVE ORIGINAL\n");
+        return 2;
+    }
     uint8_t original[4096];
     for (size_t i = 0; i < sizeof(original); i++) original[i] = (uint8_t)(i * 73U);
     uint8_t archive[8192] = "BC6Z";
@@ -80,6 +84,7 @@ int main(int argc, char **argv)
         CHECK(size == expected_size && memcmp(raw, expected, size) == 0);
         heap_caps_free(raw); free(packed); free(expected);
         CHECK(live == 0);
+        printf("C6 native decode: %zu bytes match the original byte for byte\n", size);
     }
     printf("C6 archive: %u checks passed (round trip, corruption, bounds, allocation failure and cleanup)\n", checks);
     return 0;

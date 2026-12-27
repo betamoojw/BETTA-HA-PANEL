@@ -31,6 +31,7 @@ jobs:
         shell: bash
     env:
       VARIANT: ${{ matrix.variant }}
+      C6_IMAGE: release/network_adapter_esp32c6_3.1.0.bin
       IDF_COMPONENT_CHECK_NEW_VERSION: '0'
     strategy:
       fail-fast: false
@@ -44,8 +45,8 @@ jobs:
         if: ${{ !startsWith(matrix.variant, 'panels3') }}
         run: |
           curl -L --fail https://github.com/esphome/esp-hosted-firmware/releases/download/v3.1.0/network_adapter_esp32c6.bin \
-            -o release/network_adapter_esp32c6_3.1.0.bin
-          echo "4ac31b47eb3bf7e239e657173dcb317433a2cc7799a4ec518aeda9856d06d614  release/network_adapter_esp32c6_3.1.0.bin" | sha256sum -c -
+            -o "$C6_IMAGE"
+          echo "4ac31b47eb3bf7e239e657173dcb317433a2cc7799a4ec518aeda9856d06d614  $C6_IMAGE" | sha256sum -c -
       - name: Build
         run: |
           . "$IDF_PATH/export.sh"
@@ -63,6 +64,9 @@ jobs:
           scripts/build.sh "$VARIANT" reconfigure build
       - name: Verify all dependency locks
         run: git diff --exit-code HEAD -- 'dependencies.lock*'
+      - name: Verify JC BC6Z embedding and native C6 byte comparison
+        if: matrix.variant == 'paneljc' || matrix.variant == 'paneljc-v2'
+        run: python3 tests/tools/check_jc_c6.py "$VARIANT" "$C6_IMAGE"
       - name: Package and verify release images
         run: |
           . "$IDF_PATH/export.sh"

@@ -28,8 +28,14 @@ esac
 
 cjson_sources=()
 
-# The bundled coprocessor archive must reject corruption and release failed allocations.
-c6_test="${TMPDIR:-/tmp}/betta-test-c6-image-$$"
+# Firmware jobs replay their actual C6 archive with the same zlib as the board.
+if (( $# )) && [[ $# != 3 || $1 != --c6-only ]]; then
+  echo 'usage: tools/test_host.sh [--c6-only ARCHIVE ORIGINAL]' >&2
+  exit 2
+fi
+out="$(mktemp -d)"
+trap 'rm -rf "$out"' EXIT
+c6_test="$out/test_c6_image"
 zlib_dir="managed_components/espressif__zlib/zlib"
 zlib_sources=(); zlib_flags=(); zlib_libs=()
 if [ -f "$zlib_dir/inflate.c" ]; then
@@ -37,6 +43,8 @@ if [ -f "$zlib_dir/inflate.c" ]; then
   for source in adler32 crc32 compress deflate trees uncompr inflate inffast inftrees zutil; do
     zlib_sources+=("$zlib_dir/$source.c")
   done
+elif (( $# )); then
+  echo 'C6 firmware check requires the managed zlib sources from the build' >&2; exit 2
 elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists zlib; then
   read -r -a zlib_flags <<< "$(pkg-config --cflags zlib)" || true
   read -r -a zlib_libs <<< "$(pkg-config --libs zlib)"
@@ -46,8 +54,11 @@ fi
 cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host/c6_image_stubs -I tests/host/stubs \
   "${zlib_flags[@]}" tests/host/test_c6_image.c main/net/c6_image.c main/util/sha256_soft.c \
   "${zlib_sources[@]}" "${zlib_libs[@]}" -o "$c6_test"
+if (( $# )); then
+  "$c6_test" "$2" "$3"
+  exit 0
+fi
 "$c6_test"
-rm -f "$c6_test"
 
 # Replay synthetic channel profiles without a radio or FreeRTOS.
 csi_test="${TMPDIR:-/tmp}/betta-test-wifi-csi-$$"
@@ -79,8 +90,6 @@ else
   echo "need managed_components/espressif__cjson or the system libcjson development package"
   exit 2
 fi
-out="$(mktemp -d)"
-trap 'rm -rf "$out"' EXIT
 cc -std=gnu11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -I main -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
   tests/host/test_layout_capacity.c main/ui/nav_layout.c main/ui/display_geometry.c \
   main/layout/layout_validate.c main/layout/layout_orientation.c main/layout/widget_types.c \

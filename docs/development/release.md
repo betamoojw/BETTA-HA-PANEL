@@ -78,6 +78,12 @@ node --test .\tests\webui\users.test.mjs
 
 Merging a pull request into `main` publishes the release; nothing is pushed or released without the owner's request.
 The build workflow packages seven ESP32-P4 defaults and two ESP32-S3 profiles, `panels3` and `panels3-ws4`.
+
+For `paneljc` and `paneljc-v2`, CI checks the updater's compile flags and the complete BC6Z archive
+in the application BIN. It builds the native decoder with the board's locked zlib and compares
+the decoded bytes with the SHA-256-checked C6 image. To repeat after building, run
+`python3 tests/tools/check_jc_c6.py <variant> release/network_adapter_esp32c6_3.1.0.bin`.
+
 Both S3 jobs check the compiler, configuration and shared S3 lock, use the same 16 MiB partition table
 and skip ESP-Hosted C6 and voice resources. Each S3 app must carry its own project name.
 For each S3 build, local and CI packaging use `--build-root` to check the generated

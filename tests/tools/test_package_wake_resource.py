@@ -420,9 +420,13 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('scripts/package_release.sh "$version" "$VARIANT"', workflow)
         guard = "git diff --exit-code HEAD -- 'dependencies.lock*'"
         after_build = workflow.split('scripts/build.sh "$VARIANT" reconfigure build', 1)[1]
-        lock_check = after_build.split('- name: Package and verify release images', 1)[0]
+        checks = after_build.split('- name: Package and verify release images', 1)[0]
+        lock_check, jc = checks.split('- name: Verify JC BC6Z embedding and native C6 byte comparison', 1)
         self.assertIn(guard, lock_check)
         self.assertNotIn('if:', lock_check)
+        self.assertIn("if: matrix.variant == 'paneljc' || matrix.variant == 'paneljc-v2'", jc)
+        self.assertIn('run: python3 tests/tools/check_jc_c6.py "$VARIANT" "$C6_IMAGE"', jc)
+        self.assertNotIn('continue-on-error', jc)
         windows = (ROOT / '.github/workflows/check.yml').read_text(encoding='utf-8')
         self.assertIn(guard, windows.split('./scripts/build.ps1 panel10 reconfigure build', 1)[1])
         self.assertNotIn('CONFIG_LCD_RGB_RESTART_IN_VSYNC', workflow)

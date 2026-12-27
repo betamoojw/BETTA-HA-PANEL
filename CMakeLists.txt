@@ -90,7 +90,25 @@ elseif(_PV_SUFFIX STREQUAL "-10.1")
     idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.panel10)
 elseif(_PV_SUFFIX STREQUAL "-tab5")
     idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock.tab5)
+else()
+    idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock)
 endif()
+
+# Optional dependencies can make IDF solve again even with a matching manifest.
+# Apply the selected lock before project() on every configure, including Ninja reruns.
+idf_build_get_property(_panel_lock DEPENDENCIES_LOCK)
+set(_lock_reader "${CMAKE_CURRENT_LIST_DIR}/tools/check_component_updates.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/${_panel_lock}" "${_lock_reader}")
+execute_process(
+    COMMAND "${PYTHON}" "${_lock_reader}" --constraints-from "${CMAKE_CURRENT_LIST_DIR}/${_panel_lock}"
+    RESULT_VARIABLE _lock_result OUTPUT_VARIABLE _constraints OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT _lock_result EQUAL 0 OR NOT _constraints)
+    message(FATAL_ERROR "Cannot pin components from ${_panel_lock}")
+endif()
+set(ENV{IDF_COMPONENT_CONSTRAINTS} "${_constraints}")
+list(LENGTH _constraints _pin_count)
+message(STATUS "Pinned ${_pin_count} registry components from ${_panel_lock}")
 project(${_PROJECT_NAME})
 
 # A cached sdkconfig overrides defaults. Never label an image for a different

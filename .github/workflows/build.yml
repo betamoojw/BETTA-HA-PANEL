@@ -31,6 +31,7 @@ jobs:
         shell: bash
     env:
       VARIANT: ${{ matrix.variant }}
+      IDF_COMPONENT_CHECK_NEW_VERSION: '0'
     strategy:
       fail-fast: false
       matrix:
@@ -60,9 +61,8 @@ jobs:
           # too late for that run's component requirements. A second configure sees the patched files.
           scripts/build.sh "$VARIANT" reconfigure
           scripts/build.sh "$VARIANT" reconfigure build
-      - name: Verify shared S3 dependency lock
-        if: startsWith(matrix.variant, 'panels3')
-        run: git diff --exit-code HEAD -- dependencies.lock.panels3
+      - name: Verify all dependency locks
+        run: git diff --exit-code HEAD -- 'dependencies.lock*'
       - name: Package and verify release images
         run: |
           . "$IDF_PATH/export.sh"

@@ -36,13 +36,16 @@ REGISTRY = "https://components.espressif.com/api/components/{ns}/{name}"
 # Silicon/display revisions of a board can share one manifest and dependency set.
 VARIANTS = {
     "paneljc": ("dependencies.lock.paneljc", "main/idf_component.paneljc.yml"),
+    "paneljc-v2": ("dependencies.lock.paneljc", "main/idf_component.paneljc.yml"),
     "panel4": ("dependencies.lock", "main/idf_component.panel4.yml"),
     "panel86-v1": ("dependencies.lock.panel86", "main/idf_component.panel86.yml"),
     "panel86-v3": ("dependencies.lock.panel86", "main/idf_component.panel86.yml"),
     "panel10": ("dependencies.lock.panel10", "main/idf_component.panel10.yml"),
+    "panels3": ("dependencies.lock.panels3", "main/idf_component.panels3.yml"),
+    "panels3-ws4": ("dependencies.lock.panels3", "main/idf_component.panels3.yml"),
     "tab5": ("dependencies.lock.tab5", "main/idf_component.tab5.yml"),
 }
-DEFAULT_VARIANTS = ["paneljc", "panel4", "panel86-v1", "panel10", "tab5"]
+DEFAULT_VARIANTS = ["paneljc", "panel4", "panel86-v1", "panel10", "tab5", "panels3"]
 
 # Components whose major version is followed on purpose (esp_hosted: the v2.x release line, and the ESP32-C6 firmware must match it):
 # newer majors are not offered for them.
@@ -321,7 +324,16 @@ def main():
     ap.add_argument("--json", action="store_true", help="print JSON instead of tables")
     ap.add_argument("--prerelease", action="store_true", help="also consider pre-release versions")
     ap.add_argument("--fail-on-updates", action="store_true", help="exit 1 if an update fits the constraints")
+    ap.add_argument("--constraints-from", metavar="LOCK", help="emit ESP-IDF registry pins offline and exit")
     args = ap.parse_args()
+
+    if args.constraints_from:
+        packages = parse_lock(args.constraints_from)
+        pins = [f"{name}=={version}" for name, (version, source) in packages.items() if source == "service"]
+        if not pins:
+            ap.error(f"no registry components in {args.constraints_from}")
+        print(";".join(pins))
+        return
 
     variants = args.variants or DEFAULT_VARIANTS
     for v in variants:

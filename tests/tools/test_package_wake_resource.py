@@ -418,7 +418,13 @@ class ReleasePackagingTests(unittest.TestCase):
         variants = re.search(r'variant: \[([^\]]+)\]', workflow).group(1)
         self.assertCountEqual([v.strip() for v in variants.split(',')], PROJECTS)
         self.assertIn('scripts/package_release.sh "$version" "$VARIANT"', workflow)
-        self.assertIn('git diff --exit-code HEAD -- dependencies.lock.panels3', workflow)
+        guard = "git diff --exit-code HEAD -- 'dependencies.lock*'"
+        after_build = workflow.split('scripts/build.sh "$VARIANT" reconfigure build', 1)[1]
+        lock_check = after_build.split('- name: Package and verify release images', 1)[0]
+        self.assertIn(guard, lock_check)
+        self.assertNotIn('if:', lock_check)
+        windows = (ROOT / '.github/workflows/check.yml').read_text(encoding='utf-8')
+        self.assertIn(guard, windows.split('./scripts/build.ps1 panel10 reconfigure build', 1)[1])
         self.assertNotIn('CONFIG_LCD_RGB_RESTART_IN_VSYNC', workflow)
         preview, publish = workflow.split('\n  release:\n')
         self.assertNotIn('contents: write', preview)

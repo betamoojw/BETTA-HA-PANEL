@@ -224,6 +224,9 @@ and early diagnostic snapshots. These tests do not measure Wi-Fi reliability.
 ### Variant lock files
 
 Root `CMakeLists.txt` selects the committed lock for dependency resolution and `/api/version` reporting.
+Before `project()` it passes exact registry versions, including revisions, to `IDF_COMPONENT_CONSTRAINTS`.
+This keeps optional camera dependencies from upgrading unrelated packages during a fresh solve.
+Git and local sources retain their own pins. Windows and release CI reject changes to any tracked lock.
 
 | Variant | Lock file |
 | --- | --- |

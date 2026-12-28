@@ -71,6 +71,12 @@ class ProbeTests(unittest.TestCase):
             (path, "bench-only") for path in ("/api/ota/status", "/api/version?tasks=1", "/api/ha/diagnostics",
                                              "/api/settings?time_only=1", "/api/ha/energy")])
 
+    def test_energy_config_timeout(self):
+        health = dict(HEALTH, failed_request="energy_config")
+        self.assertEqual(self.probe("diagnostics", dict(requests=health)), health)
+        self.assertEqual(serial_event("W ha_client: HA energy_config request timed out (id=481)"),
+                         dict(event="timeout", kind="energy_config", id=481))
+
     def test_reject_mismatch_or_missing_evidence(self):
         for version, ota in ((dict(VERSION, project="betta-ha-panel-s3-ws4"), OTA),
                              (dict(VERSION, screen_w=720), OTA), (dict(VERSION, ota_image_state="pending"), OTA),

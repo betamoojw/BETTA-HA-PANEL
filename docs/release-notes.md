@@ -37,6 +37,11 @@ its recovery into a wake. S3 panels resolve simultaneous data and acknowledgemen
 consistent order. The editor warns when a save skips motion settings, protects network trials during
 backup restore and keeps the latest CSI reading when requests complete out of order.
 
+[Home Assistant Energy](home-assistant.md#energy-dashboard-page) pages remain in the
+layout when the integration is missing. The panel checks for it every 15 minutes
+without reporting an HA fault. Manual sensor pages and closed editor previews
+no longer start ongoing Energy requests.
+
 ### Widgets: new and changed
 
 **New** means a type added since v0.9.2; **Changed** means an existing type was updated. No widget type is new in this release.

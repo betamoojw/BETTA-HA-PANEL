@@ -20,6 +20,7 @@ typedef enum
     HA_REQUEST_NONE,         /**< Free slot or no match. */
     HA_REQUEST_COMMAND,      /**< Generic callback registration. */
     HA_REQUEST_WEATHER,      /**< Layout forecast bootstrap. */
+    HA_REQUEST_ENERGY_CONFIG, /**< Check loaded components before requesting Energy. */
     HA_REQUEST_ENERGY_PREFS, /**< Configured energy sources. */
     HA_REQUEST_ENERGY_STATS, /**< One batch of statistics. */
 } ha_request_kind_t;
@@ -31,6 +32,7 @@ typedef enum
     HA_RESULT_REJECTED,    /**< Result without a positive success flag. */
     HA_RESULT_SEND_FAILED, /**< Serialization or transport failed. */
     HA_RESULT_TIMEOUT,     /**< Deadline elapsed before completion. */
+    HA_RESULT_OPTIONAL,    /**< Discovery or optional data unavailable, no change to shared health. */
     HA_RESULT_CANCELLED,   /**< Owner retired or session ended. */
 } ha_request_result_t;
 

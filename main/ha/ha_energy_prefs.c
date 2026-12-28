@@ -8,6 +8,25 @@
 
 #include <string.h>
 
+bool ha_energy_component_missing(const cJSON *result)
+{
+    const cJSON *components = cJSON_GetObjectItemCaseSensitive(result, "components");
+    if (!cJSON_IsArray(components))
+    {
+        return false;
+    }
+    const cJSON *entry = NULL;
+    cJSON_ArrayForEach(entry, components)
+    {
+        const char *name = cJSON_GetStringValue(entry);
+        if (!name || !*name || strcmp(name, "energy") == 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static const char *json_string(const cJSON *obj, const char *key)
 {
     const cJSON *item = cJSON_IsObject(obj) ? cJSON_GetObjectItemCaseSensitive(obj, key) : NULL;

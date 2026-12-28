@@ -60,6 +60,18 @@ int main(void)
 {
     ha_energy_stat_ref_t refs[HA_ENERGY_STAT_REF_MAX];
 
+    /* Only exact, complete component lists can rule out Energy. */
+    const char *configs[] = {
+        "{\"components\":[\"recorder\",\"energy_meter\"]}", "{\"components\":[]}",
+        "{\"components\":[\"energy\"]}", "{}", "{\"components\":false}",
+        "{\"components\":[\"sensor\",null]}", "{\"components\":[\"\"]}",
+    };
+    for (size_t i = 0; i < sizeof(configs) / sizeof(configs[0]); i++) {
+        cJSON *config = cJSON_Parse(configs[i]);
+        CHECK(config && ha_energy_component_missing(config) == (i < 2));
+        cJSON_Delete(config);
+    }
+
     size_t n = parse(REAL, refs, HA_ENERGY_STAT_REF_MAX);
     CHECK(n == 8);
     CHECK(has(refs, n, HA_ENERGY_STAT_GRID_FROM, "sensor.meter_total_in"));

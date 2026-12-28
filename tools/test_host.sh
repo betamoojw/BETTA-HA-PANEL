@@ -251,7 +251,8 @@ cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I tests/host/stubs "${variant_fl
 # HA worker and JSON sender with a deterministic clock and a fake WebSocket.
 python3 tests/host/generate_ha_request_fixture.py "$out/ha_request_fixture.h"
 cc -std=gnu11 -Wall -Wextra -Werror -g -I main -I "$out" -I tests/host/stubs "${variant_flags[@]}" "${cjson_flags[@]}" \
-  tests/host/test_ha_requests.c main/ha/ha_requests.c main/ha/ha_service_request.c "${cjson_sources[@]}" "${cjson_libs[@]}" \
+  tests/host/test_ha_requests.c main/ha/ha_requests.c main/ha/ha_service_request.c main/ha/ha_energy_prefs.c \
+  "${cjson_sources[@]}" "${cjson_libs[@]}" \
   -pthread -lm -o "$out/test_ha_requests"
 "$out/test_ha_requests"
 

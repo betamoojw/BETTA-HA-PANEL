@@ -120,6 +120,14 @@ resizable widget and needs no Energy page.
 
 ??? info "Statistics, gaps and estimated source shares"
 
+    The page stays in your layout even if Home Assistant Energy is missing or
+    has no supported sources. The panel checks again every 15 minutes and on
+    reconnect. Other Home Assistant widgets keep working. Choose **Manual live
+    sensors** to display readings without the Energy integration.
+
+    If access to Energy preferences is denied, check the account permissions.
+    The panel retries after 1, 2, 4 and 8 minutes, then every 15 minutes.
+
     The panel reads Home Assistant long-term statistics
     (`recorder/statistics_during_period`, hourly `change`), up to two counters per
     request, and refreshes every 15 minutes. Missing records stay gaps; **Outdated**

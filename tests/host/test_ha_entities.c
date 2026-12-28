@@ -82,6 +82,12 @@ void test_ha_layout_entities(void)
     CHECK_INT((int)set.count, 1);
     CHECK(!set.need_weather_forecast);
     CHECK(ha_layout_entities_contains(set.ids, set.count, "sensor.manual"));
+    cJSON *energy_page = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(layout, "pages"), 0);
+    cJSON *energy = cJSON_GetObjectItemCaseSensitive(energy_page, "energy");
+    cJSON *source = cJSON_AddStringToObject(energy, "source", "manual_live");
+    CHECK(!ha_layout_needs_ha_energy(layout));
+    CHECK(cJSON_SetValuestring(source, "ha_energy") != NULL);
+    CHECK(ha_layout_needs_ha_energy(layout));
     cJSON_Delete(layout);
 
     /* Stocks & ETFs: the first quote and the list after it. */

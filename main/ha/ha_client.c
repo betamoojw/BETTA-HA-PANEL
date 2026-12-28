@@ -103,10 +103,7 @@ typedef enum {
  * counts and logs all of them; only the first N get stored by entity_id. */
 #define HA_MISSING_ENTITIES_REPORT_MAX 16
 #define HA_SVC_TRACE_CAPACITY          48U
-/* Energy statistics are daily kWh aggregates that tick slowly.
- * 15 minutes is responsive enough for a wall panel and keeps TLS / WS
- * pressure low; the UI additionally forces a refresh whenever the user
- * navigates to the energy page (see ui_runtime energy page show hook). */
+/* Only saved HA Energy pages poll periodically. The editor can request one preview. */
 #define HA_ENERGY_SYNC_INTERVAL_MS (15 * 60 * 1000)
 #define HA_ENERGY_SYNC_RETRY_MS    (60 * 1000)
 
@@ -207,6 +204,8 @@ typedef struct {
     bool pending_energy_prefs;
     bool pending_energy_stats;
     uint8_t energy_stats_batch_offset;
+    ha_energy_support_t energy_support;
+    uint32_t energy_reject_delay_ms;
     int64_t next_energy_sync_unix_ms;
     ha_requests_t requests;
     int64_t aux_http_pressure_until_unix_ms;
@@ -312,10 +311,32 @@ static bool ha_client_heavy_in_flight_locked(void)
     return s_client.requests.pending.id || s_client.light_discovery_inflight;
 }
 
+static bool ha_client_is_energy_request(ha_request_kind_t kind)
+{
+    return kind == HA_REQUEST_ENERGY_CONFIG || kind == HA_REQUEST_ENERGY_PREFS || kind == HA_REQUEST_ENERGY_STATS;
+}
+
 static bool ha_client_energy_in_flight_locked(void)
 {
-    ha_request_kind_t kind = s_client.requests.pending.kind;
-    return kind == HA_REQUEST_ENERGY_PREFS || kind == HA_REQUEST_ENERGY_STATS;
+    return ha_client_is_energy_request(s_client.requests.pending.kind);
+}
+
+static ha_request_kind_t ha_client_energy_due_locked(int64_t now_ms)
+{
+    if (now_ms < s_client.next_energy_sync_unix_ms || ha_client_energy_in_flight_locked())
+    {
+        return HA_REQUEST_NONE;
+    }
+    if (s_client.pending_energy_stats)
+    {
+        return HA_REQUEST_ENERGY_STATS;
+    }
+    if (!s_client.layout_needs_ha_energy && !s_client.pending_energy_prefs)
+    {
+        return HA_REQUEST_NONE;
+    }
+    return s_client.energy_support == HA_ENERGY_CHECK || s_client.energy_support == HA_ENERGY_MISSING ? HA_REQUEST_ENERGY_CONFIG
+                                                                                                      : HA_REQUEST_ENERGY_PREFS;
 }
 
 static const int64_t HA_WS_RESTART_INTERVAL_MS = 12000;
@@ -455,7 +476,10 @@ static bool ha_client_capture_layout_snapshot(uint32_t *out_signature, uint16_t 
 static bool ha_client_rest_enabled(void);
 static esp_err_t ha_client_send_subscribe_single_entity(const char *entity_id, uint32_t *out_req_id);
 static esp_err_t ha_client_send_weather_daily_forecast_ws(const char *entity_id, ha_request_t request);
-static esp_err_t ha_client_send_energy_prefs_ws(ha_request_t request);
+static esp_err_t ha_client_send_energy_query_ws(ha_request_t request);
+static void ha_client_energy_clear_refs_locked(void);
+static void ha_client_energy_parse_prefs_locked(cJSON *result);
+static bool ha_client_energy_apply_stats_locked(cJSON *result, int64_t now_ms);
 static esp_err_t ha_client_send_energy_stats_ws(ha_request_t request);
 static esp_err_t ha_client_send_light_discovery_request(ha_light_discovery_phase_t phase);
 static void ha_client_mark_entities_seen(const char *entity_id);
@@ -2999,12 +3023,11 @@ static ha_request_t ha_client_reserve(ha_request_kind_t kind, uint32_t epoch, ha
 {
     ha_request_t request = {.kind = kind, .epoch = epoch, .cb = cb, .user = user};
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    const bool energy = kind == HA_REQUEST_ENERGY_STATS || kind == HA_REQUEST_ENERGY_PREFS;
+    const bool energy = ha_client_is_energy_request(kind);
+    const int64_t now_ms = ha_client_now_ms();
     request.id = ha_client_peek_message_id_locked();
-    if (s_client.authenticated && ha_lifecycle_current(&s_lifecycle, epoch) &&
-        (!energy || (s_client.layout_needs_ha_energy && s_client.pending_energy_stats == (kind == HA_REQUEST_ENERGY_STATS))) &&
-        ha_requests_begin(&s_client.requests, request, ha_client_now_ms(), s_client.light_discovery_inflight,
-                          s_client.aux_http_pressure_until_unix_ms))
+    if (s_client.authenticated && ha_lifecycle_current(&s_lifecycle, epoch) && (!energy || ha_client_energy_due_locked(now_ms) == kind) &&
+        ha_requests_begin(&s_client.requests, request, now_ms, s_client.light_discovery_inflight, s_client.aux_http_pressure_until_unix_ms))
     {
         s_client.next_message_id = request.id;
         if (energy)
@@ -3025,13 +3048,48 @@ static ha_request_t ha_client_reserve(ha_request_kind_t kind, uint32_t epoch, ha
     return request;
 }
 
-static void ha_client_retry_energy_locked(int64_t now_ms)
+static void ha_client_retry_energy_locked(int64_t now_ms, bool prefs_rejected)
 {
+    /* A failed capability probe must not permanently gate a working Energy API. */
+    if (s_client.energy_support == HA_ENERGY_CHECK || s_client.energy_support == HA_ENERGY_MISSING)
+    {
+        s_client.energy_support = HA_ENERGY_TRY_PREFS;
+    }
+    uint32_t delay_ms = HA_ENERGY_SYNC_RETRY_MS;
+    if (prefs_rejected && s_client.energy_reject_delay_ms)
+    {
+        delay_ms = 2 * s_client.energy_reject_delay_ms;
+        if (delay_ms > HA_ENERGY_SYNC_INTERVAL_MS)
+        {
+            delay_ms = HA_ENERGY_SYNC_INTERVAL_MS;
+        }
+    }
+    s_client.energy_reject_delay_ms = prefs_rejected ? delay_ms : 0;
     s_client.energy_stats_batch_offset = 0;
     memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
     s_client.pending_energy_stats = false;
     s_client.pending_energy_prefs = s_client.layout_needs_ha_energy;
-    s_client.next_energy_sync_unix_ms = now_ms + HA_ENERGY_SYNC_RETRY_MS;
+    s_client.next_energy_sync_unix_ms = now_ms + delay_ms;
+}
+
+/* Only log fixed categories. HA error messages and unrecognized codes may contain user data. */
+static const char *ha_client_energy_error_code(const cJSON *root)
+{
+    static const char *const known[] = {"not_found", "unauthorized", "unknown_command", "invalid_format", "id_reuse", "unknown_error"};
+    const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
+    const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(error, "code"));
+    if (!code)
+    {
+        return "missing_code";
+    }
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); ++i)
+    {
+        if (strcmp(code, known[i]) == 0)
+        {
+            return known[i];
+        }
+    }
+    return "other";
 }
 
 static void ha_client_request_failed(ha_request_t request)
@@ -3039,9 +3097,9 @@ static void ha_client_request_failed(ha_request_t request)
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
     int64_t now_ms = ha_client_now_ms();
     ha_request_t failed = ha_requests_finish(&s_client.requests, request.epoch, request.id, HA_RESULT_SEND_FAILED, now_ms);
-    if (failed.kind == HA_REQUEST_ENERGY_PREFS || failed.kind == HA_REQUEST_ENERGY_STATS)
+    if (ha_client_is_energy_request(failed.kind))
     {
-        ha_client_retry_energy_locked(now_ms);
+        ha_client_retry_energy_locked(now_ms, false);
     }
     if (failed.kind == HA_REQUEST_WEATHER)
     {
@@ -3054,6 +3112,82 @@ static void ha_client_request_failed(ha_request_t request)
     }
 }
 
+/* Process discovery and preferences under the same lock as matching the request.
+ * An editor preview gets one chain, whereas a saved Energy page keeps polling. */
+static ha_request_result_t ha_client_energy_query_result_locked(ha_request_kind_t kind, bool ok, cJSON *root, int64_t now_ms,
+                                                                bool *reset_model, const char **failure)
+{
+    cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "result");
+    ha_energy_support_t support;
+    const char *reason;
+    if (kind == HA_REQUEST_ENERGY_CONFIG)
+    {
+        if (!ok || !ha_energy_component_missing(result))
+        {
+            /* Older servers may not supply a component list. Try the actual command. */
+            s_client.energy_support = HA_ENERGY_TRY_PREFS;
+            s_client.pending_energy_prefs = true;
+            s_client.next_energy_sync_unix_ms = now_ms + HA_WS_HEAVY_MIN_GAP_MS;
+            const char *code = ok ? NULL : ha_client_energy_error_code(root);
+            if (code && strcmp(code, "unknown_command") != 0)
+            {
+                *failure = code;
+                return HA_RESULT_REJECTED;
+            }
+            return HA_RESULT_OPTIONAL;
+        }
+        support = HA_ENERGY_MISSING;
+        reason = "component not loaded";
+    }
+    else if (!ok || !cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(result, "energy_sources")))
+    {
+        bool rejected = !ok && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(root, "success"));
+        reason = rejected ? ha_client_energy_error_code(root) : "malformed_result";
+        if (strcmp(reason, "unknown_command") == 0)
+        {
+            support = HA_ENERGY_UNSUPPORTED;
+        }
+        else if (strcmp(reason, "not_found") == 0)
+        {
+            support = HA_ENERGY_UNCONFIGURED;
+        }
+        else
+        {
+            *failure = reason;
+            ha_client_retry_energy_locked(now_ms, rejected);
+            return HA_RESULT_REJECTED;
+        }
+    }
+    else
+    {
+        ha_client_energy_parse_prefs_locked(result);
+        if (s_client.energy_stat_ref_count)
+        {
+            s_client.energy_support = HA_ENERGY_TRY_PREFS;
+            s_client.energy_reject_delay_ms = 0;
+            s_client.energy_stats_batch_offset = 0;
+            memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
+            s_client.pending_energy_stats = true;
+            s_client.next_energy_sync_unix_ms = now_ms + 2000;
+            ESP_LOGI(TAG_HA_CLIENT, "HA energy preferences loaded (%u statistics)", (unsigned) s_client.energy_stat_ref_count);
+            return HA_RESULT_OK;
+        }
+        support = HA_ENERGY_UNCONFIGURED;
+        reason = "no supported statistics";
+    }
+
+    if (s_client.energy_support != support)
+    {
+        ESP_LOGI(TAG_HA_CLIENT, "HA Energy unavailable (%s)", reason);
+        ha_client_energy_clear_refs_locked();
+        *reset_model = true;
+    }
+    s_client.energy_support = support;
+    s_client.energy_reject_delay_ms = 0;
+    s_client.next_energy_sync_unix_ms = now_ms + HA_ENERGY_SYNC_INTERVAL_MS;
+    return HA_RESULT_OPTIONAL;
+}
+
 /* Poll on every worker pass (id 0) and before accepting a result. A long
  * receive batch can cross the deadline between two messages. */
 static ha_request_kind_t ha_client_poll_requests(uint32_t id, bool ok, cJSON *root, char *weather_entity)
@@ -3062,14 +3196,35 @@ static ha_request_kind_t ha_client_poll_requests(uint32_t id, bool ok, cJSON *ro
     int64_t now_ms = ha_client_now_ms();
     ha_request_t done = ha_requests_expire(&s_client.requests, now_ms);
     bool timed_out = done.id != 0;
+    bool reset_model = false;
+    bool published = false;
+    const char *energy_failure = NULL;
     if (!timed_out && id)
     {
-        done = ha_requests_finish(&s_client.requests, ha_client_epoch(), id, ok ? HA_RESULT_OK : HA_RESULT_REJECTED, now_ms);
+        const uint32_t epoch = ha_client_epoch();
+        const ha_request_t pending = s_client.requests.pending;
+        if (pending.kind == HA_REQUEST_ENERGY_STATS && ok)
+        {
+            ok = cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(root, "result"));
+        }
+        ha_request_result_t outcome = ok ? HA_RESULT_OK : HA_RESULT_REJECTED;
+        if (pending.id == id && pending.epoch == epoch &&
+            (pending.kind == HA_REQUEST_ENERGY_CONFIG || pending.kind == HA_REQUEST_ENERGY_PREFS))
+        {
+            outcome = ha_client_energy_query_result_locked(pending.kind, ok, root, now_ms, &reset_model, &energy_failure);
+        }
+        done = ha_requests_finish(&s_client.requests, epoch, id, outcome, now_ms);
+        if (done.kind == HA_REQUEST_ENERGY_STATS && ok)
+        {
+            /* Commit the batch and deadline before another preview can see the free slot. */
+            published = ha_client_energy_apply_stats_locked(cJSON_GetObjectItemCaseSensitive(root, "result"), now_ms);
+        }
     }
-    if ((timed_out || !ok) && (done.kind == HA_REQUEST_ENERGY_PREFS || done.kind == HA_REQUEST_ENERGY_STATS))
+    if ((timed_out && ha_client_is_energy_request(done.kind)) || (!ok && done.kind == HA_REQUEST_ENERGY_STATS))
     {
-        ha_client_retry_energy_locked(now_ms);
+        ha_client_retry_energy_locked(now_ms, false);
     }
+    const uint32_t retry_ms = energy_failure ? (uint32_t) (s_client.next_energy_sync_unix_ms - now_ms) : 0;
     if (done.kind == HA_REQUEST_WEATHER)
     {
         if (!timed_out)
@@ -3095,6 +3250,28 @@ static ha_request_kind_t ha_client_poll_requests(uint32_t id, bool ok, cJSON *ro
     if (timed_out)
     {
         ESP_LOGW(TAG_HA_CLIENT, "HA %s request timed out (id=%u)", ha_request_kind_name(done.kind), (unsigned) done.id);
+    }
+    else if (!ok && done.kind == HA_REQUEST_ENERGY_STATS)
+    {
+        ESP_LOGW(TAG_HA_CLIENT, "HA energy statistics request failed");
+        return HA_REQUEST_NONE;
+    }
+    if (energy_failure && done.kind == HA_REQUEST_ENERGY_CONFIG)
+    {
+        ESP_LOGW(TAG_HA_CLIENT, "HA component query failed (code=%s), trying preferences", energy_failure);
+    }
+    else if (energy_failure)
+    {
+        ESP_LOGW(TAG_HA_CLIENT, "HA energy preferences request failed (code=%s, backoff=%us)", energy_failure,
+                 (unsigned) (retry_ms / 1000));
+    }
+    if (reset_model)
+    {
+        ha_energy_model_reset();
+    }
+    if (reset_model || published)
+    {
+        ha_client_publish_event(EV_HA_ENERGY_CHANGED, NULL);
     }
     if (done.cb)
     {
@@ -3345,7 +3522,7 @@ static bool ha_client_format_energy_period_iso(char *start_buf, size_t start_siz
            strftime(end_buf, end_size, "%Y-%m-%dT%H:%M:%SZ", &utc_end) > 0;
 }
 
-static esp_err_t ha_client_send_energy_prefs_ws(ha_request_t request)
+static esp_err_t ha_client_send_energy_query_ws(ha_request_t request)
 {
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
@@ -3353,13 +3530,14 @@ static esp_err_t ha_client_send_energy_prefs_ws(ha_request_t request)
     }
 
     esp_err_t err = ESP_ERR_NO_MEM;
-    if (cJSON_AddNumberToObject(root, "id", request.id) && cJSON_AddStringToObject(root, "type", "energy/get_prefs"))
+    const char *type = request.kind == HA_REQUEST_ENERGY_CONFIG ? "get_config" : "energy/get_prefs";
+    if (cJSON_AddNumberToObject(root, "id", request.id) && cJSON_AddStringToObject(root, "type", type))
     {
         err = ha_client_send_json_impl(root, true, request.epoch, request.id);
     }
     cJSON_Delete(root);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG_HA_CLIENT, "Failed to request HA energy preferences");
+        ESP_LOGW(TAG_HA_CLIENT, "Failed to send HA %s", type);
     }
     return err;
 }
@@ -3449,28 +3627,24 @@ static float ha_client_energy_sum_change(cJSON *series) {
     return (float) total;
 }
 
-static void ha_client_energy_handle_stats_result(cJSON *result, bool is_final_batch) {
-    ha_energy_stat_ref_t refs[HA_ENERGY_STAT_REF_MAX] = {0};
-    uint8_t ref_count = 0;
-    uint8_t batch_offset = 0;
-    uint8_t batch_end = 0;
-    xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    ref_count = s_client.energy_stat_ref_count;
-    batch_offset = s_client.energy_stats_batch_offset;
-    batch_end = batch_offset + HA_ENERGY_STATS_BATCH_SIZE;
-    if (batch_end > ref_count) {
+static bool ha_client_energy_apply_stats_locked(cJSON *result, int64_t now_ms)
+{
+    const ha_energy_stat_ref_t *refs = s_client.energy_stat_refs;
+    const uint8_t ref_count = s_client.energy_stat_ref_count;
+    const uint8_t batch_offset = s_client.energy_stats_batch_offset;
+    uint8_t batch_end = batch_offset + HA_ENERGY_STATS_BATCH_SIZE;
+    if (batch_end > ref_count)
+    {
         batch_end = ref_count;
     }
-    if (ref_count > 0) {
-        memcpy(refs, s_client.energy_stat_refs, sizeof(ha_energy_stat_ref_t) * ref_count);
-    }
-    xSemaphoreGive(s_client.mutex);
 
     /* Accumulate only the refs that were in this batch */
-    for (uint8_t i = batch_offset; i < batch_end; i++) {
+    for (uint8_t i = batch_offset; i < batch_end; i++)
+    {
         cJSON *series = cJSON_IsObject(result) ? cJSON_GetObjectItemCaseSensitive(result, refs[i].id) : NULL;
         float value = ha_client_energy_sum_change(series);
-        switch (refs[i].kind) {
+        switch (refs[i].kind)
+        {
             case HA_ENERGY_STAT_GRID_FROM:
                 s_client.energy_staging.has_grid = true;
                 s_client.energy_staging.from_grid_kwh += value;
@@ -3494,14 +3668,16 @@ static void ha_client_energy_handle_stats_result(cJSON *result, bool is_final_ba
             case HA_ENERGY_STAT_GAS:
                 s_client.energy_staging.has_gas = true;
                 s_client.energy_staging.gas_value += value;
-                if (s_client.energy_staging.gas_unit[0] == '\0') {
+                if (s_client.energy_staging.gas_unit[0] == '\0')
+                {
                     safe_copy_cstr(s_client.energy_staging.gas_unit, sizeof(s_client.energy_staging.gas_unit), refs[i].unit);
                 }
                 break;
             case HA_ENERGY_STAT_WATER:
                 s_client.energy_staging.has_water = true;
                 s_client.energy_staging.water_value += value;
-                if (s_client.energy_staging.water_unit[0] == '\0') {
+                if (s_client.energy_staging.water_unit[0] == '\0')
+                {
                     safe_copy_cstr(s_client.energy_staging.water_unit, sizeof(s_client.energy_staging.water_unit), refs[i].unit);
                 }
                 break;
@@ -3510,13 +3686,24 @@ static void ha_client_energy_handle_stats_result(cJSON *result, bool is_final_ba
         }
     }
 
-    /* Only publish to model after the final batch */
-    if (is_final_batch) {
-        s_client.energy_staging.available = ref_count > 0;
-        s_client.energy_staging.updated_unix_ms = esp_timer_get_time() / 1000;
-        ha_energy_model_update(&s_client.energy_staging);
-        ha_client_publish_event(EV_HA_ENERGY_CHANGED, NULL);
+    if (batch_end < ref_count)
+    {
+        s_client.energy_stats_batch_offset = batch_end;
+        s_client.pending_energy_stats = true;
+        s_client.next_energy_sync_unix_ms = now_ms + HA_ENERGY_STATS_BATCH_DELAY_MS;
+        ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics batch done (offset %u/%u), next batch in %u ms", (unsigned) batch_end,
+                 (unsigned) ref_count, (unsigned) HA_ENERGY_STATS_BATCH_DELAY_MS);
+        return false;
     }
+
+    s_client.energy_staging.available = ref_count > 0;
+    s_client.energy_staging.updated_unix_ms = esp_timer_get_time() / 1000;
+    ha_energy_model_update(&s_client.energy_staging);
+    s_client.energy_stats_batch_offset = 0;
+    memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
+    s_client.next_energy_sync_unix_ms = now_ms + HA_ENERGY_SYNC_INTERVAL_MS;
+    ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics updated (%u refs)", (unsigned) ref_count);
+    return true;
 }
 
 static const char *ha_client_light_discovery_ws_type(ha_light_discovery_phase_t phase) {
@@ -4504,7 +4691,7 @@ static void ha_client_handle_result_message(cJSON *root) {
     bool entities_sub_failed = false;
     char weather_entity_id[APP_MAX_ENTITY_ID_LEN] = {0};
     ha_request_kind_t kind = ha_client_poll_requests(msg_id, cJSON_IsTrue(success_item), root, weather_entity_id);
-    if (kind == HA_REQUEST_COMMAND)
+    if (kind == HA_REQUEST_COMMAND || ha_client_is_energy_request(kind))
     {
         return;
     }
@@ -4587,73 +4774,6 @@ static void ha_client_handle_result_message(cJSON *root) {
         } else {
             ESP_LOGD(TAG_HA_CLIENT, "WS weather forecast response was ignored for %s", weather_entity_id);
         }
-    }
-
-    if (kind == HA_REQUEST_ENERGY_PREFS)
-    {
-        if (cJSON_IsBool(success_item) && cJSON_IsTrue(success_item)) {
-            cJSON *result_obj = cJSON_GetObjectItemCaseSensitive(root, "result");
-            uint8_t ref_count = 0;
-            xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-            ha_client_energy_parse_prefs_locked(result_obj);
-            ref_count = s_client.energy_stat_ref_count;
-            s_client.pending_energy_stats = (ref_count > 0);
-            s_client.energy_stats_batch_offset = 0;
-            memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
-            if (ref_count == 0) {
-                s_client.next_energy_sync_unix_ms = ha_client_now_ms() + HA_ENERGY_SYNC_RETRY_MS;
-            } else {
-                /* Minimal spacing after prefs before we start the stats batch
-                 * sequence.  The central WS/TLS gate (HA_WS_HEAVY_MIN_GAP_MS)
-                 * already prevents overlap with weather forecast or any other
-                 * heavy WS response, so the old 20 s safety window is no
-                 * longer needed — 2 s is enough for the prefs payload to be
-                 * fully parsed + freed before the first stats batch goes out. */
-                s_client.next_energy_sync_unix_ms = ha_client_now_ms() + 2000;
-            }
-            xSemaphoreGive(s_client.mutex);
-            if (ref_count > 0) {
-                ESP_LOGI(TAG_HA_CLIENT, "HA energy preferences loaded (%u statistics)", (unsigned) ref_count);
-            } else {
-                ha_energy_model_reset();
-                ha_client_publish_event(EV_HA_ENERGY_CHANGED, NULL);
-                ESP_LOGW(TAG_HA_CLIENT, "HA energy preferences contain no supported statistics");
-            }
-        } else {
-            ESP_LOGW(TAG_HA_CLIENT, "HA energy preferences request failed");
-        }
-        return;
-    }
-
-    if (kind == HA_REQUEST_ENERGY_STATS)
-    {
-        if (cJSON_IsBool(success_item) && cJSON_IsTrue(success_item)) {
-            cJSON *result_obj = cJSON_GetObjectItemCaseSensitive(root, "result");
-            xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-            uint8_t next_offset = s_client.energy_stats_batch_offset + HA_ENERGY_STATS_BATCH_SIZE;
-            bool is_final = next_offset >= s_client.energy_stat_ref_count;
-            xSemaphoreGive(s_client.mutex);
-            ha_client_energy_handle_stats_result(result_obj, is_final);
-            xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-            if (!is_final) {
-                /* More batches to fetch */
-                s_client.energy_stats_batch_offset = next_offset;
-                s_client.pending_energy_stats = true;
-                s_client.next_energy_sync_unix_ms = ha_client_now_ms() + HA_ENERGY_STATS_BATCH_DELAY_MS;
-                ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics batch done (offset %u/%u), next batch in %u ms", (unsigned) next_offset,
-                         (unsigned) s_client.energy_stat_ref_count, (unsigned) HA_ENERGY_STATS_BATCH_DELAY_MS);
-            } else {
-                /* All batches complete */
-                s_client.energy_stats_batch_offset = 0;
-                memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
-                s_client.next_energy_sync_unix_ms = ha_client_now_ms() + HA_ENERGY_SYNC_INTERVAL_MS;
-                ESP_LOGI(TAG_HA_CLIENT, "HA energy statistics updated (%u refs)", (unsigned) s_client.energy_stat_ref_count);
-            }
-            xSemaphoreGive(s_client.mutex);
-        } else {
-            ESP_LOGW(TAG_HA_CLIENT, "HA energy statistics request failed");
-        }
-        return;
     }
 
     cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "result");
@@ -4920,6 +5040,8 @@ static void ha_client_handle_text_message(const char *data, int len) {
         s_client.layout_needs_ha_energy = layout_needs_ha_energy_now;
         s_client.pending_energy_prefs = layout_needs_ha_energy_now;
         s_client.pending_energy_stats = false;
+        s_client.energy_support = HA_ENERGY_CHECK;
+        s_client.energy_reject_delay_ms = 0;
         s_client.energy_stats_batch_offset = 0;
         memset(&s_client.energy_staging, 0, sizeof(s_client.energy_staging));
         /* Initial post-auth kickoff for energy prefs.  The central WS/TLS
@@ -5367,9 +5489,7 @@ static void ha_client_task(void *arg) {
         uint8_t ws_short_session_strikes = 0;
         bool pending_force_wifi_recover = false;
         bool layout_needs_weather_forecast = false;
-        bool layout_needs_ha_energy = false;
-        bool pending_energy_stats = false;
-        int64_t next_energy_sync_unix_ms = 0;
+        ha_request_kind_t energy_due = HA_REQUEST_NONE;
         bool rest_enabled = false;
         uint32_t ws_error_streak = 0;
         int64_t ws_priority_boost_until_unix_ms = 0;
@@ -5457,9 +5577,7 @@ static void ha_client_task(void *arg) {
         ws_short_session_strikes = s_client.ws_short_session_strikes;
         pending_force_wifi_recover = s_client.pending_force_wifi_recover;
         layout_needs_weather_forecast = s_client.layout_needs_weather_forecast;
-        layout_needs_ha_energy = s_client.layout_needs_ha_energy;
-        pending_energy_stats = s_client.pending_energy_stats;
-        next_energy_sync_unix_ms = s_client.next_energy_sync_unix_ms;
+        energy_due = ha_client_energy_due_locked(now_ms);
         rest_enabled = s_client.rest_enabled;
         ws_error_streak = s_client.ws_error_streak;
         ws_priority_boost_until_unix_ms = s_client.ws_priority_boost_until_unix_ms;
@@ -5772,14 +5890,14 @@ static void ha_client_task(void *arg) {
                 xSemaphoreGive(s_client.mutex);
             }
         }
-        if (connected && authenticated && layout_needs_ha_energy && now_ms >= next_energy_sync_unix_ms &&
+        if (connected && authenticated && energy_due != HA_REQUEST_NONE &&
             (!sub_state_via_entities || entities_sub_sent_count >= entities_sub_target_count))
         {
-            ha_request_kind_t kind = pending_energy_stats ? HA_REQUEST_ENERGY_STATS : HA_REQUEST_ENERGY_PREFS;
-            ha_request_t request = ha_client_reserve(kind, ha_client_epoch(), NULL, NULL, NULL);
+            ha_request_t request = ha_client_reserve(energy_due, ha_client_epoch(), NULL, NULL, NULL);
             if (request.id)
             {
-                esp_err_t err = pending_energy_stats ? ha_client_send_energy_stats_ws(request) : ha_client_send_energy_prefs_ws(request);
+                esp_err_t err = energy_due == HA_REQUEST_ENERGY_STATS ? ha_client_send_energy_stats_ws(request)
+                                                                      : ha_client_send_energy_query_ws(request);
                 if (err != ESP_OK)
                 {
                     ha_client_request_failed(request);
@@ -6526,6 +6644,8 @@ static void ha_client_suspend(void)
     s_client.layout_needs_ha_energy = false;
     s_client.pending_energy_prefs = false;
     s_client.pending_energy_stats = false;
+    s_client.energy_support = HA_ENERGY_CHECK;
+    s_client.energy_reject_delay_ms = 0;
     s_client.next_energy_sync_unix_ms = 0;
     ha_client_energy_clear_refs_locked();
     s_client.layout_entity_signature = 0;
@@ -6601,6 +6721,7 @@ esp_err_t ha_client_notify_layout_updated(void) {
         if (energy_capability_changed || (new_need_ha_energy && s_client.next_energy_sync_unix_ms == 0)) {
             s_client.pending_energy_prefs = new_need_ha_energy;
             s_client.pending_energy_stats = false;
+            s_client.energy_reject_delay_ms = 0;
             if (ha_client_energy_in_flight_locked())
             {
                 ha_request_t pending = s_client.requests.pending;
@@ -6760,25 +6881,15 @@ esp_err_t ha_client_request_energy_refresh(void) {
     }
 
     int64_t now_ms = ha_client_now_ms();
-    bool scheduled = false;
     xSemaphoreTake(s_client.mutex, portMAX_DELAY);
-    if (s_client_started && s_client.authenticated)
+    const bool available = s_client_started && s_client.authenticated;
+    if (available && !s_client.layout_needs_ha_energy && !s_client.pending_energy_stats && !ha_client_energy_in_flight_locked() &&
+        s_client.next_energy_sync_unix_ms <= now_ms)
     {
-        s_client.layout_needs_ha_energy = true;
-        if (!s_client.pending_energy_prefs && !s_client.pending_energy_stats && !ha_client_energy_in_flight_locked() &&
-            (s_client.next_energy_sync_unix_ms == 0 || s_client.next_energy_sync_unix_ms <= now_ms))
-        {
-            s_client.pending_energy_prefs = true;
-            s_client.next_energy_sync_unix_ms = now_ms;
-            scheduled = true;
-        }
-        else
-        {
-            scheduled = true;
-        }
+        s_client.pending_energy_prefs = true;
     }
     xSemaphoreGive(s_client.mutex);
-    return scheduled ? ESP_OK : ESP_ERR_INVALID_STATE;
+    return available ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
 bool ha_client_is_connected(void) {

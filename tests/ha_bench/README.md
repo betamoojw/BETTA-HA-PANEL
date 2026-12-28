@@ -25,7 +25,9 @@ python -X utf8 scripts/ha_bench.py replay --trace <run-directory>/events.jsonl
 
 The default mode opens two ephemeral listeners on 127.0.0.1. A synthetic panel
 uses a real WebSocket and serves synthetic GET responses. It learns the scenario
-only from the wire. The client uses a 20× clock, 20 s deadline, 60 s failure delay,
+only from the wire. Before the first preference request, it sends `get_config`
+once and checks that `result.components` includes `energy`.
+The client uses a 20× clock, 20 s deadline, 60 s failure delay,
 2 s before statistics and 400 ms between batches. Healthy cycles wait 10 model
 seconds, or 190 for the long run. The measured gaps include host scheduling.
 These tests do not run the embedded client or measure physical memory.
@@ -43,7 +45,7 @@ revision once and import exactly 7, 8, 9, … kWh from three grid statistics.
 | L | Send A while B is pending, hold B for 3 s, replay A after completion | B remains busy, no old statistic requested, no premature recovery |
 | D | Repeat the final positive statistics reply after 4 s | Snapshot revision, timestamp and total stay unchanged |
 | S | Stage 40+2, withhold the second batch, send its stale 100 during and after the new second batch | A fresh preference fetch and both batches, no partial or mixed publication |
-| R | Return a negative preference result immediately | One rejection, no timeout, later successful retry |
+| R | Reject the first preference request with `unauthorized` | One rejection, no timeout, successful retry after 60 s |
 
 The server probes responsiveness with a JSON ping and a subscribed state event.
 It keeps processing frames while a reply is withheld. Statistics retries can clear
@@ -87,7 +89,7 @@ settings dump or entity names are retained. `summary.json` contains cycle verdic
 and memory comparisons. Replay uses no network. Missing evidence or a failed check
 returns a nonzero exit status. Review failures against raw timing before diagnosis.
 
-The energy GET can schedule a refresh on a cache miss. Only probe it after the
+The energy GET can schedule a preview when the refresh interval has elapsed. Only probe it after the
 peer has sent the final batch, about +1 s and +7 s. An unavailable snapshot stops
 the trial. A sampled timeout at 19–22 s and retry around 80 s (60 s for R) are
 idle-bench review windows. Only the firmware's reservation clock defines expiry.

@@ -35,7 +35,7 @@ ha_request_t ha_requests_finish(ha_requests_t *state, uint32_t epoch, uint32_t i
         }
         health->degraded = false;
     }
-    else if (result != HA_RESULT_CANCELLED)
+    else if (result != HA_RESULT_CANCELLED && result != HA_RESULT_OPTIONAL)
     {
         health->degraded = true;
         health->failed_request = request.kind;
@@ -79,6 +79,8 @@ const char *ha_request_kind_name(ha_request_kind_t kind)
             return "command";
         case HA_REQUEST_WEATHER:
             return "weather";
+        case HA_REQUEST_ENERGY_CONFIG:
+            return "energy_config";
         case HA_REQUEST_ENERGY_PREFS:
             return "energy_preferences";
         case HA_REQUEST_ENERGY_STATS:

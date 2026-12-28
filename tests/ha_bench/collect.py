@@ -18,7 +18,7 @@ PATHS = {
 MAX_BYTES = 128 * 1024
 PROJECT = "betta-ha-panel-s3"
 BOARD = "Guition ESP32-S3-4848S040"
-KINDS = ("energy_preferences", "energy_statistics", "command", "weather")
+KINDS = ("energy_config", "energy_preferences", "energy_statistics", "command", "weather")
 TASKS = ("ha_client", "websocket_task", "httpd", "ha_cover")
 
 

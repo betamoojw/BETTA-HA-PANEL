@@ -169,6 +169,11 @@ class LoopPanel:
                     await self._receive(self._now() + 2)
                     if not reply or not reply["success"] or not self.initial:
                         raise ValueError("missing initial subscription state")
+                if cycles:
+                    config = await self._request("energy_config", "get_config")
+                    components = config.get("components") if isinstance(config, dict) else None
+                    if not isinstance(components, list) or "energy" not in components:
+                        raise ValueError("missing Energy integration")
                 for _ in range(cycles):
                     if not await self._refresh():
                         await self._receive(self._now() + 60)

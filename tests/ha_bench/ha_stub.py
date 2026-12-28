@@ -125,6 +125,9 @@ class Session:
             await self.send(result(mid, {}))
         elif kind == "config/entity_registry/list_for_display":
             await self.send(result(mid, {"entities": []}))
+        elif kind == "get_config" and set(msg) == {"id", "type"}:
+            await self.send(result(mid, {"components": ["energy"]}))
+            self.log("energy_config", id=mid)
         elif kind == PREFS:
             await self.preferences(mid)
         elif kind == STATS and set(msg.get("statistic_ids", ())).intersection(GRID + ["sensor.bench_old"]):
@@ -147,8 +150,8 @@ class Session:
                 self.stage = "retry"
                 self.first = result(mid, prefs(["sensor.bench_old"]))
                 if self.case == "R":
-                    await self.send(error(mid, "not_found"))
-                    self.log("negative", id=mid)
+                    await self.send(error(mid, "unauthorized"))
+                    self.log("negative", id=mid, code="unauthorized")
                 else:
                     await self.drop(mid, "energy_preferences")
                 return

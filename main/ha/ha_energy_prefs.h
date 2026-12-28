@@ -12,6 +12,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "cJSON.h"
@@ -20,6 +21,19 @@
 /* Equal to APP_MAX_ENTITY_ID_LEN and APP_MAX_UNIT_LEN, which ha_client.c asserts; app_config.h needs sdkconfig.h. */
 #define HA_ENERGY_STAT_ID_LEN   96
 #define HA_ENERGY_STAT_UNIT_LEN 24
+
+/** @brief Per-session Energy discovery and optional availability. */
+typedef enum
+{
+    HA_ENERGY_CHECK,
+    HA_ENERGY_MISSING,
+    HA_ENERGY_TRY_PREFS,
+    HA_ENERGY_UNSUPPORTED,
+    HA_ENERGY_UNCONFIGURED,
+} ha_energy_support_t;
+
+/** @brief Only a valid get_config component list can establish that Energy is absent. */
+bool ha_energy_component_missing(const cJSON *result);
 
 typedef enum
 {

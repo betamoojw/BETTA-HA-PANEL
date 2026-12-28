@@ -88,10 +88,7 @@ static void ui_runtime_apply_widget_current_state(ui_widget_instance_t *widget, 
 static void ui_runtime_load_alerts(cJSON *root);
 static void ui_runtime_check_alerts(const char *entity_id);
 
-/* Invoked by ui_pages whenever the active page changes.
- * If the newly shown page is an energy dashboard, ask the HA client to
- * refresh the statistics immediately so the user sees fresh kWh values
- * instead of waiting for the next HA_ENERGY_SYNC_INTERVAL_MS tick. */
+/* Page changes repaint cached readings. The saved layout controls HA Energy polling. */
 /* The refresh of the newly shown page (energy statistics, re-applying every
  * widget's state) takes 60 to 110 ms on the 10". It runs from an async call so
  * the page is drawn first; only what actually changed is repainted afterwards. */
@@ -124,7 +121,6 @@ static void ui_runtime_deferred_refresh_cb(void *arg)
         {
             if (strncmp(s_energy_pages[i].page_id, page_id, APP_MAX_PAGE_ID_LEN) == 0)
             {
-                (void) ha_client_request_energy_refresh();
                 (void) ui_energy_page_apply_all_states(&s_energy_pages[i]);
                 break;
             }

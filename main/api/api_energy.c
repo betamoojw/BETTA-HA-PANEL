@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-FNCL-1.1
  * Copyright (c) 2026 Cpt_Kirk
+ * Modified 2026 by andre68723 in the andre68723/BETTA-HA-PANEL fork, see docs/release-notes.md
  */
 /** @file
  * @brief Editor discovery of Home Assistant Energy sources.
@@ -17,13 +18,13 @@ static void set_json_headers(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
 }
 
-/** @brief Return the cached Energy snapshot and request an asynchronous refresh if unavailable. */
+/** @brief Return cached values and request a preview if the Energy refresh interval has elapsed. */
 esp_err_t api_ha_energy_get_handler(httpd_req_t *req)
 {
     ha_energy_snapshot_t snapshot = {0};
     const bool active = ha_client_active();
     bool available = active && ha_energy_model_get_snapshot(&snapshot);
-    if (active && (!available || !snapshot.available))
+    if (active)
     {
         (void) ha_client_request_energy_refresh();
     }

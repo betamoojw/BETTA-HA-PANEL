@@ -23,6 +23,14 @@ class RecoveryTests(unittest.TestCase):
         asyncio.run(loopback(trace))
         cls.rows = [json.loads(line) for line in saved.getvalue().splitlines()]
 
+    def test_energy_config_before_first_preferences(self):
+        config, = select(self.rows, "energy_config")
+        first = select(self.rows, "begin")[0]
+        self.assertEqual(config["cycle"], 0)
+        self.assertLess(config["id"], first["id"])
+        rejection, = select(self.rows, "negative")
+        self.assertEqual(rejection["code"], "unauthorized")
+
     def test_recovery(self):
         summary = evaluate(self.rows)
         self.assertEqual(summary["verdict"], "PASS", summary)
